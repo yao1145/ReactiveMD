@@ -33,11 +33,11 @@ export class LocalExpressionError extends Error {
 const BUILTIN_FUNCTIONS = [
   'abs', 'sqrt', 'floor', 'ceil', 'round', 'min', 'max', 'pow',
   'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log',
-  'len', 'contains', 'clamp',
-  'sum', 'average', 'minOf', 'maxOf',
+  'len', 'contains', 'clamp', 'number', 'string',
+  'sum', 'average', 'minOf', 'maxOf', 'range', 'join', 'split',
   'formatNumber', 'formatPercent', 'formatScientific', 'formatCurrency',
   'trim', 'lower', 'upper', 'startsWith', 'endsWith', 'replace', 'slice',
-  'dateCompare', 'dateDiff',
+  'dateCompare', 'dateDiff', 'dateAdd', 'formatDate',
 ] as const;
 
 export type BuiltinName = (typeof BUILTIN_FUNCTIONS)[number];

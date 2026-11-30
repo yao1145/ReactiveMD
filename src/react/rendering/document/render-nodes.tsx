@@ -34,6 +34,8 @@ import { ExtendedHtmlFragment } from './ExtendedHtmlFragment';
 import { StaticExternalSlot } from './StaticExternalSlot';
 import { StaticHostData } from './StaticHostData';
 import { splitHtmlDetailsChildren } from '../../../local/html/html-details';
+import { nextConditionalSiblingIndex } from '../../../local/parsing/conditional-branches';
+import { LocalBranchContext } from '../../component-utils';
 
 function headingTag(depth: number | undefined): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' {
   const level = Math.min(6, Math.max(1, depth ?? 1));
@@ -159,6 +161,58 @@ const LocalBlock = memo(function LocalBlock({ node, index, visible, env }: Local
   return renderNode(env, node, index, visible, true);
 }, blockPropsEqual);
 
+/** Index of the `<else>` sibling paired with the `<if>` at `index`, if any. */
+function conditionalElseIndex(nodes: readonly LocalNode[], index: number): number {
+  const node = nodes[index];
+  if (node?.type !== 'component' || node.name !== 'if') return -1;
+  const next = nextConditionalSiblingIndex(nodes, index);
+  const candidate = next >= 0 ? nodes[next] : undefined;
+  return candidate?.type === 'component' && candidate.name === 'else' ? next : -1;
+}
+
+/**
+ * Evaluated `<if>` condition for a pair. `null` means the condition is missing
+ * or cannot be evaluated, so neither branch is shown.
+ */
+function branchSelection(env: ProjectionEnv, node: LocalNode): boolean | null {
+  const raw = node.attrs?.when;
+  if (raw === undefined) return null;
+  if ('runtime' in env) {
+    if (!FULL_EXPRESSION.test(raw) && raw !== 'true' && raw !== 'false') return null;
+    const read = readBooleanAttr(env.runtime, node, 'when', false);
+    return read.ok ? read.value : null;
+  }
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return null;
+}
+
+/**
+ * Runtime-free static fallback for the alternative branch. It mirrors the
+ * direct static `<if>` rendering so a literal pair needs no component renderer.
+ */
+function renderStaticElse(
+  env: ProjectionEnv,
+  node: LocalNode,
+  key: string,
+  visible: boolean,
+  selection: boolean | null,
+): ReactNode {
+  const shown = selection === false;
+  return (
+    <div
+      key={key}
+      className="local-if md-if local-else"
+      role="group"
+      aria-label={env.t('Alternative content', '否则内容')}
+      hidden={!shown}
+      aria-hidden={!shown}
+    >
+      {shown ? renderNodes(env, node.children, visible) : null}
+    </div>
+  );
+}
+
 export function renderNodes(
   env: ProjectionEnv,
   nodes: LocalNode[] | undefined,
@@ -166,8 +220,28 @@ export function renderNodes(
   block = true,
 ): ReactNode {
   if (!nodes || nodes.length === 0) return null;
+  if (!('runtime' in env)) {
+    const output: ReactNode[] = [];
+    for (let index = 0; index < nodes.length; index += 1) {
+      const node = nodes[index];
+      const elseIndex = conditionalElseIndex(nodes, index);
+      if (elseIndex < 0) {
+        output.push(renderNode(env, node, index, visible, block));
+        continue;
+      }
+      const elseNode = nodes[elseIndex];
+      output.push(
+        <Fragment key={nodeKey(env, node, index)}>
+          {renderNode(env, node, index, visible, block)}
+          {renderStaticElse(env, elseNode, nodeKey(env, elseNode, elseIndex), visible, branchSelection(env, node))}
+        </Fragment>,
+      );
+      index = elseIndex;
+    }
+    return output;
+  }
   // Inline content gets no boundary: it is recreated inside its owning block.
-  if (!block || !('runtime' in env)) return nodes.map((node, index) => renderNode(env, node, index, visible, block));
+  if (!block) return nodes.map((node, index) => renderNode(env, node, index, visible, false));
   // Read the snapshot once per call; an unreadable snapshot makes every block
   // in this batch a wildcard, exactly like an undecidable dependency entry.
   let currentState: Readonly<Record<string, LocalValue>> | null = null;
@@ -179,7 +253,7 @@ export function renderNodes(
     currentState = null;
   }
   const state = currentState;
-  return nodes.map((node, index) => {
+  const renderOne = (node: LocalNode, index: number): ReactNode => {
     const deps: NodeDependencies | undefined = env.dependencies.get(node.id);
     const depValues = deps == null || state === null || resetTokens === null
       ? null : deps.map((key) => state[key]);
@@ -195,7 +269,25 @@ export function renderNodes(
         resetToken={resetToken}
       />
     );
-  });
+  };
+  const output: ReactNode[] = [];
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    const elseIndex = conditionalElseIndex(nodes, index);
+    if (elseIndex < 0) {
+      output.push(renderOne(node, index));
+      continue;
+    }
+    const elseNode = nodes[elseIndex];
+    output.push(
+      <LocalBranchContext.Provider key={nodeKey(env, node, index)} value={branchSelection(env, node)}>
+        {renderOne(node, index)}
+        {renderOne(elseNode, elseIndex)}
+      </LocalBranchContext.Provider>,
+    );
+    index = elseIndex;
+  }
+  return output;
 }
 
 /**

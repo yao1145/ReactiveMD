@@ -62,7 +62,7 @@ When a clause restating existing behavior conflicts with the syntax specificatio
 
 ### CP-SCOPE-05 Scope (boundary)
 
-This protocol applies to the 49 tag names of `local-draft-3`, their compilation, runtime and reference rendering behavior, and the process for submitting new components or changing existing ones to the repository.
+This protocol applies to the 52 tag names of `local-draft-3`, their compilation, runtime and reference rendering behavior, and the process for submitting new components or changing existing ones to the repository.
 
 This document defines contribution and acceptance contracts. The author tutorial and host API have separate documents; see CP-CORE-03 for the portable HTML scope and CP-CORE-05 for extension interface boundaries.
 
@@ -70,20 +70,20 @@ This document defines contribution and acceptance contracts. The author tutorial
 
 ### CP-MODEL-01 Component classification (existing)
 
-`local-draft-3` fixes 49 tag names in the following groups:
+`local-draft-3` fixes 52 tag names in the following groups:
 
 | Category | Components | Notes |
 | --- | --- | --- |
 | Input controls | `input`, `textarea`, `number`, `slider`, `range-slider`, `coordinate`, `toggle`, `checkbox`, `date`, `select`, `choices`, `radio-group`, `multi-select`, `option` | Read reader input and optionally expose parameters |
 | Self-operating controls | `counter`, `timer`, `checklist`, `progress` | Provide increment/decrement, timing, checking or progress display |
-| Organization and structure | `panel`, `card`, `grid`, `tabs`, `tab`, `steps`, `step`, `accordion`, `disclosure`, `if` | Layout, switching, collapsing, guided reading and conditional display |
+| Organization and structure | `panel`, `card`, `grid`, `gallery`, `gallery-item`, `tabs`, `tab`, `steps`, `step`, `accordion`, `disclosure`, `if`, `else` | Layout, switching, collapsing, guided reading and conditional display |
 | Navigation and prose | `jump`, `anchor`, `text`, `section` | Jumps, explicit anchors and bounded foreground colors |
 | Assessment | `quiz` | Choice or numeric self-study questions; no public binding |
 | Feedback | `alert`, `badge`, `tooltip` | Alerts and inline explanations |
 | Declarations | `external`, `computed`, `const`, `validation` | Parsed tags that are not rendered controls; `external` is a read-only host-data declaration |
 | Generated data and visualization | `data-table`, `column`, `table`, `chart`, `plot`, `timeline`, `diagram`, `node`, `edge` | Generated rows, tables, charts, function curves, timelines and diagrams |
 
-`option`, `tab`, `disclosure`, `node`, `edge`, `step` and `column` are structural children that appear only inside their specified parent components. `computed` and `const` are invisible declarations; `validation` produces accessible hints when its rule fails. The leading `<theme>` declaration is document metadata, not a component. See [section 12 of the syntax specification](../reference/local-interaction-syntax-en.md#12-component-reference-and-syntax-scope) for the complete names and purposes.
+`option`, `tab`, `gallery-item`, `disclosure`, `node`, `edge`, `step` and `column` are structural children that appear only inside their specified parent components. `computed` and `const` are invisible declarations; `validation` produces accessible hints when its rule fails. The leading `<theme>` declaration is document metadata, not a component. See [section 12 of the syntax specification](../reference/local-interaction-syntax-en.md#12-component-reference-and-syntax-scope) for the complete names and purposes.
 
 ### CP-MODEL-02 Three shapes (existing)
 
@@ -118,7 +118,7 @@ Default component data lives in `src/presets/default-semantics.ts`, with its loc
 
 ### CP-MODEL-04 Name set (existing)
 
-The 49 names of `local-draft-3` are the complete set for the current syntax. Adding, removing or changing the meaning of a name is an author-visible change and is handled under section 10. Implementations may use undocumented node types internally, but authors can only use the names listed here and in the syntax specification.
+The 52 names of `local-draft-3` are the complete set for the current syntax. Adding, removing or changing the meaning of a name is an author-visible change and is handled under section 10. Implementations may use undocumented node types internally, but authors can only use the names listed here and in the syntax specification.
 
 ### CP-MODEL-05 Raw-body containers (required)
 
@@ -193,7 +193,7 @@ Whether `label` is required, optional or not applicable is determined by the com
 | Formulas | One or more `$$...$$` formula blocks | `plot` |
 | Content | A task list or static notes | `checklist`, `node` |
 | General content | Markdown and components, with component-specific rules | `panel`, `card`, `tab`, `step`, `if`, `alert`, `section` |
-| Raw body | One lazy raw text body; no Markdown, interpolation or child components | SDK or host containers declaring `raw-body`; none of the 48 author tags |
+| Raw body | One lazy raw text body; no Markdown, interpolation or child components | SDK or host containers declaring `raw-body`; none of the 49 author tags |
 
 The `checklist` body must be exactly one level of Markdown task list; `node` notes may contain text interpolation but must not contain interactive components. A `choice` quiz accepts `option` children and a `number` quiz has an empty body. Compilation fails when a structural child appears under the wrong parent, a container lacks a required child, or a child type does not match.
 
@@ -516,7 +516,7 @@ Components that reuse public rules need a definition, implementation and registr
 
 This revision describes contribution requirements and the legacy host interface in section 14. `LOCAL_COMPONENTS` is an internal compatibility projection of the default preset. `hostComponents` accepts plain schema data for one compilation and adapts it to the shared kernel, with implementations supplied by the host.
 
-The source tree's [extension SDK](../integration/extension-sdk-en.md) has shipped since `reactive-md@0.8.0` and uses a separate `reactive-md-component/v1` data contract and instance configuration for registration validation, React implementations, editor catalogs, offline builds, versioned restoration and public compliance tools. All 48 default rendered and structural components use this contract. Hosts explicitly install component code; document declarations never load it.
+The source tree's [extension SDK](../integration/extension-sdk-en.md) has shipped since `reactive-md@0.8.0` and uses a separate `reactive-md-component/v1` data contract and instance configuration for registration validation, React implementations, editor catalogs, offline builds, versioned restoration and public compliance tools. All 49 default rendered and structural components use this contract. Hosts explicitly install component code; document declarations never load it.
 
 ## 10. Compatibility, name governance, revisions and migration
 
@@ -547,7 +547,7 @@ Editorial changes do not raise the protocol revision. Protocol revisions can shi
 
 ### CP-COMPAT-04 Name governance (required)
 
-- New names must be lowercase kebab-case, semantically clear, and avoid conflicts with the existing 49 names.
+- New names must be lowercase kebab-case, semantically clear, and avoid conflicts with the existing 52 names.
 - Do not use HTML names such as `script`, `style`, `div`, `span` or `a`, and do not use `on-*`, `class` or `style` as author attributes.
 - Within `component-protocol-1`, the existing 48 names are reserved for existing semantics; reusing a name is a breaking change.
 - No implicit aliases. An alias needs its own name, documentation and acceptance evidence.
@@ -601,7 +601,7 @@ The runner must:
 
 `initial` and `reset.expectedState` use partial matching; `bindingNames` checks the complete public binding name set; `text` and `expectedText` must appear in pairs.
 
-The frozen author-component set covers representative `slider`, `tabs` and `plot` cases and at least one complete unknown-tag fallback case. It remains a representative gate, not full certification of the 49 tag names; host components have no portable machine cases.
+The frozen author-component set covers representative `slider`, `tabs` and `plot` cases and at least one complete unknown-tag fallback case. It remains a representative gate, not full certification of the 52 tag names; host components have no portable machine cases.
 
 ### CP-ACCEPT-03 Component-level evidence (required)
 
@@ -653,7 +653,7 @@ Only SHOULD clauses can be exempted; exemptions must record the rationale, alter
 
 ### CP-IMPL-02 Current coverage (existing / boundary)
 
-The current implementation covers parsing, declarations, compilation, runtime, React rendering, resource budgets and release checks. Real keyboard input, IME, 375px layout and timer pause require corresponding automated browser checks or manual checks; general SSR hydration outside the single-file export is unverified. The machine data of `component-protocol-1` is a representative gate, not certification of all 49 tag names.
+The current implementation covers parsing, declarations, compilation, runtime, React rendering, resource budgets and release checks. Real keyboard input, IME, 375px layout and timer pause require corresponding automated browser checks or manual checks; general SSR hydration outside the single-file export is unverified. The machine data of `component-protocol-1` is a representative gate, not certification of all 52 tag names.
 
 ### CP-IMPL-03 Extension interfaces (boundary)
 

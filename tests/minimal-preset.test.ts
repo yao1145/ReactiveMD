@@ -20,7 +20,7 @@ describe('minimal and optional official presets', () => {
   it('registers exactly the agreed core tags and preserves source for an unmounted tag', () => {
     const host = createReactHost();
     const expected = ['input', 'textarea', 'number', 'slider', 'toggle', 'date', 'select', 'option',
-      'text', 'if', 'alert', 'badge', 'panel', 'card', 'grid', 'section', 'jump', 'anchor'].sort();
+      'text', 'if', 'else', 'alert', 'badge', 'panel', 'card', 'grid', 'section', 'jump', 'anchor'].sort();
     expect(host.config.registry.map((component) => component.name).sort()).toEqual(expected);
     expect(host.reactConfig.implementations.map((implementation) => implementation.definition.name).sort()).toEqual(expected);
     expect(minimalPreset.components.map((component) => component.name).sort()).toEqual(expected);

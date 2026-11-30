@@ -452,4 +452,11 @@ describe('authoring entry', () => {
     expect(edit.value).toContain('<number bind="quantity"');
     expect(edit.selection.start).toBeGreaterThan(0);
   });
+
+  it('offers the else branch in the insertion catalog', () => {
+    const catalog = getNativeComponentCatalog('en');
+    const branch = catalog.components.find((component) => component.id === 'else');
+    expect(branch).toBeDefined();
+    expect(renderNativeSnippet(branch!, '')).toContain('<else>');
+  });
 });

@@ -507,6 +507,14 @@ export const LOCAL_DIAGNOSTIC_MESSAGES = {
     en: '<{name}> can only appear directly inside {parents}.',
     zh: '<{name}> 只能直接位于 {parents} 内。',
   },
+  'else.withoutIf': {
+    en: '<else> must directly follow an <if> in the same container.',
+    zh: '<else> 必须紧跟在同一容器内的 <if> 之后。',
+  },
+  'else.duplicate': {
+    en: 'An <if> accepts only one <else>; nest another <if> for additional branches.',
+    zh: '一个 <if> 只能有一个 <else>；更多分支请嵌套 <if>。',
+  },
   'structure.noBody': {
     en: '<{name}> does not accept body content.',
     zh: '<{name}> 不接受正文内容。',
@@ -836,6 +844,8 @@ export const LOCAL_DIAGNOSTIC_TEMPLATE_ALIASES = {
   'local.selection.key.duplicate': 'selection.keyDuplicate',
   'local.selection.key.initial': 'initial.selectionNotValue',
   'local.structure.parent': 'structure.parent',
+  'local.else.without-if': 'else.withoutIf',
+  'local.else.duplicate': 'else.duplicate',
   'local.structure.no-body': 'structure.noBody',
   'local.structure.inline-only': 'structure.inlineOnly',
   'local.structure.no-nested-components': 'structure.noNestedComponents',

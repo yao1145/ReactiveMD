@@ -46,7 +46,7 @@ export function Reader({ source }: { source: string }) {
 }
 ```
 
-默认预设保持启用。宿主也可从 `reactive-md/presets/default` 显式导入 `defaultPreset` 并传入 `presets: [defaultPreset]`。预设包含 48 个经过公开契约校验的组件；新增组件与默认组件共用编译和渲染机制。注册时拒绝同名覆盖。
+默认预设保持启用。宿主也可从 `reactive-md/presets/default` 显式导入 `defaultPreset` 并传入 `presets: [defaultPreset]`。预设包含 49 个经过公开契约校验的组件；新增组件与默认组件共用编译和渲染机制。注册时拒绝同名覆盖。
 
 配置创建时检查重复名称与 id、保留名称、协议、依赖和预算，并复制、冻结数据。`readLocalConfig` 对 Worker 或导出载荷中的配置重新校验，重新计算语义摘要。React 实现的 manifest 摘要必须与配置匹配。组件集合变化时创建新配置。
 

@@ -36,13 +36,14 @@ export interface LocalMigrationResult extends LocalUpgradeReport {
 const NEW_NAMES = new Set([
   'sum', 'average', 'minOf', 'maxOf', 'formatNumber', 'formatPercent', 'formatScientific',
   'formatCurrency', 'trim', 'lower', 'upper', 'startsWith', 'endsWith', 'replace', 'slice', 'dateCompare', 'dateDiff',
+  'number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate',
 ]);
 const NEW_TAGS = new Set([
   'jump', 'anchor', 'text', 'section', 'multi-select', 'range-slider', 'coordinate', 'quiz', 'steps', 'step',
-  'computed', 'const', 'validation', 'data-table', 'column', 'external',
+  'computed', 'const', 'validation', 'data-table', 'column', 'external', 'else',
 ]);
 /** Tags that were inert in local-draft-2 and activate in local-draft-3. */
-const DRAFT3_TAGS = new Set(['external']);
+const DRAFT3_TAGS = new Set(['external', 'else']);
 const ACCEPTED_SOURCES = new Set(['local-draft-1', 'local-draft-2', LOCAL_SYNTAX_VERSION]);
 const CURRENT_DECLARATION = `<!-- reactive-md: ${LOCAL_SYNTAX_VERSION} -->`;
 

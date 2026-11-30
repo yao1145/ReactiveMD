@@ -1,7 +1,8 @@
 import { LocalFunctionError } from './formatting';
+import { MAX_LOCAL_ARRAY_LENGTH } from '../../../contracts/limits';
 
 /**
- * Deterministic aggregates for numeric arrays in the local expression
+ * Deterministic aggregates and numeric ranges for the local expression
  * language. Inputs are already validated as finite numbers by the evaluator;
  * these helpers only guard the computed result. Empty-array semantics live
  * here so `sum([])` is `0` while the other aggregates return `null`.
@@ -51,4 +52,37 @@ export function maxNumberArray(values: readonly number[]): number | null {
     if (value > result) result = value;
   }
   return result;
+}
+
+/**
+ * Start-inclusive, end-exclusive numeric range. A positive step walks upward
+ * and a negative step walks downward; a step that cannot advance produces an
+ * empty array. The item limit is checked before construction.
+ */
+export function rangeNumbers(start: number, end: number, step: number): number[] {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(step)) {
+    throw new LocalFunctionError('expression-value', 'range bounds and step must be finite numbers.');
+  }
+  if (step === 0) {
+    throw new LocalFunctionError('expression-domain', 'range step must not be zero.');
+  }
+  const span = step > 0 ? end - start : start - end;
+  if (!(span > 0)) return [];
+  const count = Math.ceil(span / Math.abs(step));
+  if (!Number.isFinite(count) || count > MAX_LOCAL_ARRAY_LENGTH) {
+    throw new LocalFunctionError(
+      'expression-budget',
+      `range result would exceed the ${MAX_LOCAL_ARRAY_LENGTH}-item limit.`,
+    );
+  }
+  const values: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const value = start + index * step;
+    if (!Number.isFinite(value)) {
+      throw new LocalFunctionError('expression-number', 'The range value is not a finite number.');
+    }
+    if (step > 0 ? value >= end : value <= end) break;
+    values.push(value);
+  }
+  return values;
 }

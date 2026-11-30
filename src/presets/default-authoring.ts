@@ -371,6 +371,19 @@ const AUTHORING_DATA = {
         zh: '<if when="{{ {{select:true}} }}">\n{{selection:示例内容}}\n</if>',
       },
     },
+    else: {
+      title: { en: 'Else branch', zh: '否则分支' },
+      description: {
+        en: 'Show alternative contents when the directly preceding <if> is false.',
+        zh: '当前面紧邻的 <if> 为假时显示另一段内容。',
+      },
+      category: 'layout',
+      keywords: { en: ['else', 'otherwise', 'fallback', 'condition'], zh: ['否则', '其他', '分支', '条件'] },
+      insertText: {
+        en: '<else>\n{{selection:Alternative content}}\n</else>',
+        zh: '<else>\n{{selection:否则内容}}\n</else>',
+      },
+    },
     gallery: {
       title: { en: 'Gallery', zh: '横向画廊' },
       description: { en: 'Browse images, cards and Markdown in a horizontal strip.', zh: '横向浏览图片、卡片与 Markdown 内容。' },

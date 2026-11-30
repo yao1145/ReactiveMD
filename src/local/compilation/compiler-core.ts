@@ -39,6 +39,7 @@ import {
   extensionRequirements,
   reportUnmatchedHostComponents,
   validateChildren,
+  validateConditionalBranches,
   type ReportDiagnostic,
 } from './compiler-structure';
 import { attachTableShapes, computeSelections, validateTables } from './compiler-tables';
@@ -378,6 +379,7 @@ function compileParsedLocal(
   const rejectAttribute = reportForNode && ((node: LocalNode) =>
     reportForNode(node)('local.embedding.attribute', { key: 'local.embedding.attribute' }, node.range.start, node.range.end));
 
+  validateConditionalBranches(state);
   if (fallbacks?.size) state.nodes = replaceEmbeddingNodes(state.nodes, node => {
     const reason = fallbacks.get(node.id);
     return reason && embeddingFallback(state, node, optionCheck.embedding, reason.code, reason.message, reason.details);

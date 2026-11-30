@@ -565,6 +565,11 @@ const ifDef = definition('if', 'container', {
   rules: rules({ kind: 'require-full-interpolation', attributes: ['when'] }),
 });
 
+const elseDef = definition('else', 'container', {
+  props: {},
+  structure: structure({ rule: 'any', label: 'none' }),
+});
+
 const alertDef = definition('alert', 'container', {
   props: {
     title: optionalTitle(),
@@ -824,6 +829,7 @@ export const DEFAULT_SEMANTIC_COMPONENTS: readonly LocalComponentDefinition[] = 
   accordionDef,
   disclosureDef,
   ifDef,
+  elseDef,
   alertDef,
   badgeDef,
   tooltipDef,

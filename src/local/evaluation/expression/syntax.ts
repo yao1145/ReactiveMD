@@ -144,17 +144,18 @@ export type Ast =
   | { kind: 'call'; name: BuiltinName; args: Ast[]; start: number };
 
 const ARITY: Readonly<Record<BuiltinName, readonly [number, number]>> = {
-  abs: [1, 1], sqrt: [1, 1], floor: [1, 1], ceil: [1, 1], round: [1, 1],
+  abs: [1, 1], sqrt: [1, 1], floor: [1, 1], ceil: [1, 1], round: [1, 2],
   min: [1, Number.MAX_SAFE_INTEGER], max: [1, Number.MAX_SAFE_INTEGER],
   pow: [2, 2], sin: [1, 1], cos: [1, 1], tan: [1, 1],
   asin: [1, 1], acos: [1, 1], atan: [1, 1], exp: [1, 1], log: [1, 1],
-  len: [1, 1], contains: [2, 2], clamp: [3, 3],
+  len: [1, 1], contains: [2, 2], clamp: [3, 3], number: [1, 1], string: [1, 1],
   sum: [1, 1], average: [1, 1], minOf: [1, 1], maxOf: [1, 1],
+  range: [2, 3], join: [1, 2], split: [2, 2],
   formatNumber: [1, 4], formatPercent: [1, 3], formatScientific: [1, 3],
   formatCurrency: [1, 4],
   trim: [1, 1], lower: [1, 1], upper: [1, 1], startsWith: [2, 2],
   endsWith: [2, 2], replace: [3, 3], slice: [2, 3],
-  dateCompare: [2, 2], dateDiff: [2, 3],
+  dateCompare: [2, 2], dateDiff: [2, 3], dateAdd: [2, 3], formatDate: [1, 2],
 };
 
 function astDepth(ast: Ast): number {

@@ -27,7 +27,7 @@ Themes and components can be loaded from `theme/` and `plugin/` with `reactiveMd
 | --- | --- |
 | Authoring | `.reactive.md` with HTML-style tags and `{{ expressions }}` |
 | Runtime | Local-first state; no backend required |
-| Views | 51 built-in tags, 5 chart kinds, tables, plots, diagrams, galleries, steps and quizzes |
+| Views | 52 built-in tags, 5 chart kinds, tables, plots, diagrams, galleries, steps and quizzes |
 | Integration | TypeScript core, React 19 renderer, CM6 source editor, CLI |
 | Extensions | npm component packages, themes, authoring catalog, offline bundles |
 | Sharing | Single-file interactive HTML, static HTML, versioned state files |

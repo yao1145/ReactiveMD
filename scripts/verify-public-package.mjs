@@ -320,7 +320,7 @@ assert.equal(typeof createLocalBrowserStateStorage, 'function');
 assert.ok([httpSubmit, sseStream, webSocketChannel, webRtcChannel].every(factory => typeof factory === 'function'));
 assert.equal(typeof useSwipe, 'function');
 assert.equal(layoutPack.id, 'reactive-md/default-layout');
-assert.equal(createMinimalHost().config.registry.length, 18);
+assert.equal(createMinimalHost().config.registry.length, 19);
 assert.equal(createReactHost().config.registry.some(item => item.name === 'submit-button'), false);
 assert.equal(createMinimalHost().config.registry.some(item => item.name === 'submit-button'), false);
 assert.ok(createMinimalHost({ presets: [minimalReactPresetPackage, navigation] }).config.registry.some(item => item.name === 'tabs'));

@@ -158,7 +158,6 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
         case 'sqrt':
         case 'floor':
         case 'ceil':
-        case 'round':
         case 'sin':
         case 'cos':
         case 'tan':
@@ -168,6 +167,12 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
         case 'exp':
         case 'log':
           requireKind(args[0], 'number', ast.start, `Function ${ast.name} requires a number`);
+          return 'number';
+        case 'round':
+          requireKind(args[0], 'number', ast.start, 'Function round requires a number');
+          if (args[1] !== undefined) {
+            requireKind(args[1], 'number', ast.start, 'Function round requires numeric fraction digits');
+          }
           return 'number';
         case 'min':
         case 'max':
@@ -191,6 +196,29 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
           }
           typeError(`Function contains requires a string or array, got ${kindName(args[0])}.`, ast.start);
           break;
+        case 'number':
+          requireKind(args[0], 'string', ast.start, 'Function number requires a string');
+          return 'number';
+        case 'string':
+          if (args[0] !== 'string' && args[0] !== 'number' && args[0] !== 'boolean' && args[0] !== 'null') {
+            typeError(`Function string requires a string, number, boolean or null, got ${kindName(args[0])}.`, ast.start);
+          }
+          return 'string';
+        case 'join':
+          if (args[0] !== 'array' && args[0] !== 'number-array') {
+            typeError(`Function join requires a string or numeric array, got ${kindName(args[0])}.`, ast.start);
+          }
+          if (args[1] !== undefined) {
+            requireKind(args[1], 'string', ast.start, 'Function join requires a string separator');
+          }
+          return 'string';
+        case 'split':
+          requireKind(args[0], 'string', ast.start, 'Function split requires a string');
+          requireKind(args[1], 'string', ast.start, 'Function split requires a string separator');
+          return 'array';
+        case 'range':
+          for (const arg of args) requireKind(arg, 'number', ast.start, 'Function range requires numbers');
+          return 'number-array';
         case 'sum':
         case 'average':
         case 'minOf':
@@ -262,6 +290,19 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
             requireKind(args[2], 'string', ast.start, 'Function dateDiff requires a string unit');
           }
           return 'number';
+        case 'dateAdd':
+          requireKind(args[0], 'string', ast.start, 'Function dateAdd requires a date string');
+          requireKind(args[1], 'number', ast.start, 'Function dateAdd requires a numeric amount');
+          if (args[2] !== undefined) {
+            requireKind(args[2], 'string', ast.start, 'Function dateAdd requires a string unit');
+          }
+          return 'string';
+        case 'formatDate':
+          requireKind(args[0], 'string', ast.start, 'Function formatDate requires a date string');
+          if (args[1] !== undefined) {
+            requireKind(args[1], 'string', ast.start, 'Function formatDate requires a string locale');
+          }
+          return 'string';
       }
       break;
     }

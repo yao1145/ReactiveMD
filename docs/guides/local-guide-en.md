@@ -149,6 +149,20 @@ Formatted amount: {{ formatCurrency(1234.5, 'USD', 2, 'en-US') }}
 
 `formatCurrency` takes a value, currency code, number of decimal places and locale. `formatNumber`, `formatPercent` and `formatScientific` follow the same pattern.
 
+Conversions, text arrays and dates are also built in:
+
+```markdown
+Parsed: {{ number('12.5') * 2 }}
+Text: {{ string(3) }}
+Rounded: {{ round(1.2345, 2) }}
+Months: {{ join(range(1, 4), ', ') }}
+Second part: {{ split('a,b,c', ',')[1] }}
+Due: {{ dateAdd('2026-01-30', 3) }}
+Readable: {{ formatDate('2026-02-02') }}
+```
+
+`number(text)` accepts decimal or scientific text; `string(value)` converts a scalar back to text. `join` combines a string or numeric array, `split` creates one, and `range(start, end)` creates a numeric array without the end value. `round(value, digits)` rounds numerically, `dateAdd` adds days or another supported time unit, and `formatDate` uses a supported locale.
+
 Division by zero, a type error or a non-finite result shows "Unable to calculate" in that spot while other content keeps updating. In a Markdown table, escape logical OR `||` as `\|\|`.
 
 ## 5. Input controls
@@ -436,7 +450,7 @@ Use inline code or code fences to show literal tags and expressions. Write `\{{ 
 
 ## Complete component reference
 
-The following tables list all 49 tags in `local-draft-3`, grouped by purpose. The "Form" column shows how each tag is written: a no-body component has no closing tag, a container must close explicitly, an inline component can sit inside a sentence, a child tag belongs inside its parent, and a declaration does not render as interface content.
+The following tables list all 52 tags in `local-draft-3`, grouped by purpose. The "Form" column shows how each tag is written: a no-body component has no closing tag, a container must close explicitly, an inline component can sit inside a sentence, a child tag belongs inside its parent, and a declaration does not render as interface content.
 
 Most interactive controls support `label`, optional `bind`, optional `initial` and dynamic `disabled`. The tables list the key attributes only. `number`/`slider` and `date` bounds and `required` may use one interpolation, such as `max="{{ rooms * 4 }}"`; narrowing a range keeps the current value and shows a field error instead of clamping it.
 
@@ -475,11 +489,14 @@ Most interactive controls support `label`, optional `bind`, optional `initial` a
 | `panel` | Container | `title`, `reset=true` | Groups controls; resets their state |
 | `card` | Container | `title` | Content card; body uses Markdown |
 | `grid` | Container | `columns=2` (1–4) | Card grid; direct children must be `card` |
+| `gallery` | Container | `label` required, `item-width=280` (180–480); child `gallery-item` | Horizontal strip with snapping and wheel, keyboard and thumb navigation |
+| `gallery-item` | Child | `label` optional | One Markdown, image or card slide |
 | `tabs` | Container | `label`, `bind`, `initial`; child `tab` | Tabs; first tab by default |
 | `tab` | Child | `label` required, `value` optional | Tab child; `value` is generated in order when omitted |
 | `accordion` | Container | `label`; child `disclosure` | Accordion group |
 | `disclosure` | Child | `label` required, `open=false` | Expandable item; multiple items can be open at once |
 | `if` | Container | `when` required, complete boolean interpolation | Conditional display; hidden when the condition is false |
+| `else` | Container | none | Alternative branch; must directly follow an `if` in the same container |
 
 ### Jumps and inline text styles
 
@@ -529,10 +546,10 @@ Most interactive controls support `label`, optional `bind`, optional `initial` a
 | `node` | Child | `id` required and unique, `label` required, `tone` can be dynamic | Diagram node |
 | `edge` | Child | `from`, `to` required, `label` | Diagram edge |
 
-These 49 tags are the full set. `option`, `tab`, `disclosure`, `node`, `edge`, `step` and `column` are structural children; they must appear inside their matching parent and cannot be used alone.
+These 52 tags are the full set. `option`, `tab`, `gallery-item`, `disclosure`, `node`, `edge`, `step` and `column` are structural children; they must appear inside their matching parent and cannot be used alone.
 
 `table` and `chart` require `key` together with `bind` or `initial`; `key` identifies the selected row. Each `$$...$$` block in a `plot` defines one explicit, parametric or implicit curve, with up to 16 curves per plot.
 
-In addition, `<theme name="default">` before the body selects the document theme. It is document metadata and is not counted among the 49 tags.
+In addition, `<theme name="default">` before the body selects the document theme. It is document metadata and is not counted among the 52 tags.
 
-Default mode also supports P0 HTML elements such as `div`, `span`, `p` and `h1` through `h6`. Among them, `div`, `p` and `h1` through `h6` accept a static `align` value (`left`, `center`, `right` or `justify`). These are HTML elements, not part of the 49 tags above.
+Default mode also supports P0 HTML elements such as `div`, `span`, `p` and `h1` through `h6`. Among them, `div`, `p` and `h1` through `h6` accept a static `align` value (`left`, `center`, `right` or `justify`). These are HTML elements, not part of the 52 tags above.

@@ -26,7 +26,7 @@ The engine ships ESM only and targets Node.js 22.12 or newer in Node builds. Rea
 | `reactive-md/worker-pool` | ESM | No | No | Compile multiple documents with a bounded Worker queue |
 | `reactive-md/react` | ESM | Yes | No | React document renderer and component development API |
 | `reactive-md/react/unstyled` | ESM | Yes | No | The same renderer without the stylesheet side effect |
-| `reactive-md/react/minimal` | ESM | Yes | No | Renderer built on the 18-component minimal preset |
+| `reactive-md/react/minimal` | ESM | Yes | No | Renderer built on the 19-component minimal preset |
 | `reactive-md/react/packed` | ESM | Yes | No | Compose and render explicitly selected React presets |
 | `reactive-md/react/static` | ESM | Yes | No | Render a compiler-proven static document without a runtime or compile session |
 | `reactive-md/react/static/server` | ESM | Yes | Yes | Render the same static view to hydratable server markup |
@@ -34,10 +34,10 @@ The engine ships ESM only and targets Node.js 22.12 or newer in Node builds. Rea
 | `reactive-md/react/runtime` | ESM | Yes | No | Component-facing React hooks: timers, frames, swipe, keys, state |
 | `reactive-md/sdk` | ESM | No | No | Component, preset and theme manifests with validation |
 | `reactive-md/contracts` | ESM | No | No | Pure cross-stage types and helpers: limits, component kernel, schema, colors and HTML names |
-| `reactive-md/presets/default` | ESM | No | No | The 48-component default preset as plain data |
+| `reactive-md/presets/default` | ESM | No | No | The 49-component default preset as plain data |
 | `reactive-md/presets/default/packs` | ESM | No | No | Four named subsets of the default preset |
 | `reactive-md/presets/default/packs/react/<pack>` | ESM | Yes | No | React implementation and CSS resources for `controls`, `layout`, `data` or `visuals` |
-| `reactive-md/presets/minimal` | ESM | No | No | The 18-component minimal preset |
+| `reactive-md/presets/minimal` | ESM | No | No | The 19-component minimal preset |
 | `reactive-md/presets/minimal/react` | ESM | Yes | No | React implementations for the minimal preset |
 | `reactive-md/plugins/*` | ESM | Yes | No | Eight optional official component packages |
 | `reactive-md/authoring` | ESM | No | No | Analysis, completion, rename, formatting, catalog, toolbar commands |
@@ -198,7 +198,7 @@ The identical React surface without importing `styles.css`. Hosts that inject th
 
 ### `reactive-md/react/minimal`
 
-The same two components and helpers, built on the 18-component minimal preset. `createReactHost()` and `createReactConfig()` here pair with `reactive-md/presets/minimal` and `reactive-md/styles/minimal.css`.
+The same two components and helpers, built on the 19-component minimal preset. `createReactHost()` and `createReactConfig()` here pair with `reactive-md/presets/minimal` and `reactive-md/styles/minimal.css`.
 
 ### `reactive-md/react/server`
 
@@ -260,10 +260,10 @@ The pure cross-stage types and helpers shared by the SDK, the language core and 
 
 | Entry | Contents |
 | --- | --- |
-| `reactive-md/presets/default` | `defaultPreset`, id `reactive-md/default`, 48 components: `input`, `textarea`, `number`, `slider`, `range-slider`, `coordinate`, `toggle`, `checkbox`, `date`, `select`, `choices`, `radio-group`, `multi-select`, `option`, `counter`, `timer`, `checklist`, `progress`, `jump`, `anchor`, `text`, `section`, `quiz`, `panel`, `card`, `grid`, `gallery`, `gallery-item`, `tabs`, `tab`, `steps`, `step`, `accordion`, `disclosure`, `if`, `alert`, `badge`, `tooltip`, `validation`, `data-table`, `column`, `table`, `chart`, `plot`, `timeline`, `diagram`, `node`, `edge` |
-| `reactive-md/presets/default/packs` | `controlsPack` (19), `layoutPack` (20), `dataPack` (4), `visualsPack` (5) |
-| `reactive-md/presets/minimal` | `minimalPreset`, id `reactive-md/minimal`, 18 components: `input`, `textarea`, `number`, `slider`, `toggle`, `date`, `select`, `option`, `jump`, `anchor`, `text`, `section`, `panel`, `card`, `grid`, `if`, `alert`, `badge` |
-| `reactive-md/presets/minimal/react` | `minimalReactPresetPackage`: React implementations for those 18 components |
+| `reactive-md/presets/default` | `defaultPreset`, id `reactive-md/default`, 49 components: `input`, `textarea`, `number`, `slider`, `range-slider`, `coordinate`, `toggle`, `checkbox`, `date`, `select`, `choices`, `radio-group`, `multi-select`, `option`, `counter`, `timer`, `checklist`, `progress`, `jump`, `anchor`, `text`, `section`, `quiz`, `panel`, `card`, `grid`, `gallery`, `gallery-item`, `tabs`, `tab`, `steps`, `step`, `accordion`, `disclosure`, `if`, `else`, `alert`, `badge`, `tooltip`, `validation`, `data-table`, `column`, `table`, `chart`, `plot`, `timeline`, `diagram`, `node`, `edge` |
+| `reactive-md/presets/default/packs` | `controlsPack` (19), `layoutPack` (21), `dataPack` (4), `visualsPack` (5) |
+| `reactive-md/presets/minimal` | `minimalPreset`, id `reactive-md/minimal`, 19 components: `input`, `textarea`, `number`, `slider`, `toggle`, `date`, `select`, `option`, `jump`, `anchor`, `text`, `section`, `panel`, `card`, `grid`, `if`, `else`, `alert`, `badge` |
+| `reactive-md/presets/minimal/react` | `minimalReactPresetPackage`: React implementations for those 19 components |
 
 Packs are ordinary presets. Select one or more packs for a packed React host. `visualsPack` declares a dependency on `dataPack`; pass both when using the visuals pack. `column` belongs to `dataPack` because it is a data-table child, so `layoutPack` and `dataPack` can be combined in packed and common React hosts. Hosts still reject duplicate entries with conflicting contracts or implementations.
 

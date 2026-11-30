@@ -18,7 +18,7 @@ const CONTROL_NAMES = new Set([
 
 const LAYOUT_NAMES = new Set([
   'jump', 'anchor', 'text', 'section', 'panel', 'card', 'grid',
-  'tabs', 'tab', 'steps', 'step', 'accordion', 'disclosure', 'if', 'alert',
+  'tabs', 'tab', 'steps', 'step', 'accordion', 'disclosure', 'if', 'else', 'alert',
   'badge', 'tooltip', 'validation', 'gallery', 'gallery-item',
 ]);
 

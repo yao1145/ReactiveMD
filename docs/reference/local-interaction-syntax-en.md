@@ -200,19 +200,22 @@ Interpolation can appear in paragraphs, headings, emphasis, lists, plain table c
 | Comparison | `== != < <= > >=` |
 | Logic | `!`, `&&`, `\|\|` |
 | Conditional | `condition ? trueValue : falseValue` |
-| Math functions | abs, sqrt, floor, ceil, round, min, max, pow, sin, cos, tan, asin, acos, atan, exp, log |
+| Conversion | number, string |
+| Math functions | abs, sqrt, floor, ceil, round (optional digits), min, max, pow, sin, cos, tan, asin, acos, atan, exp, log |
 | Common functions | len, contains, clamp |
 | Formatting | formatNumber, formatPercent, formatScientific, formatCurrency |
 | Strings | trim, lower, upper, startsWith, endsWith, replace, slice |
-| Dates | dateCompare, dateDiff |
-| Array aggregates | sum, average, minOf, maxOf |
+| Arrays | join, split, range, sum, average, minOf, maxOf |
+| Dates | dateCompare, dateDiff, dateAdd, formatDate |
 | Constants | pi, e |
 
 Precedence runs from function calls/parentheses, unary operators, multiplication/division/remainder, addition/subtraction, relational comparison, equality comparison, logical AND, logical OR, to conditional expressions; conditional expressions are right-associative and other binary operators are left-associative. Logic and conditional expressions short-circuit.
 
 `+` accepts two numbers or two strings. Comparisons do not implicitly convert between strings and numbers; relational comparison accepts only two numbers or two strings; logical operations and if conditions must be booleans. Expression string escapes use `\\`, `\'`, `\"`, `\n`, `\t`.
 
-min/max accept one or more numbers; pow takes a base and an exponent; clamp takes a value, lower bound and upper bound. Other math functions take one number, trigonometric functions use radians, and log is the natural logarithm. round rounds half values toward positive infinity. len computes the number of Unicode code points in a string or the length of an array; contains checks a substring or array membership.
+min/max accept one or more numbers; pow takes a base and an exponent; clamp takes a value, lower bound and upper bound. Other math functions take one number, trigonometric functions use radians, and log is the natural logarithm. round rounds half values toward positive infinity; its optional second argument selects 0–20 decimal places with the same tie rule. len computes the number of Unicode code points in a string or the length of an array; contains checks a substring or array membership.
+
+`number(text)` parses trimmed decimal or scientific text; empty text, grouping separators, hexadecimal, Infinity and NaN are domain errors. `string(value)` converts a string, number, boolean or null to text; null becomes an empty string, and arrays are rejected. `join(array, separator?)` joins a string or numeric array and defaults to a comma; `split(text, separator)` splits by a literal separator, and an empty separator splits into Unicode code points. `range(start, end, step?)` returns a start-inclusive, end-exclusive numeric array; step defaults to 1 and may be negative. Ranges are limited to 10,000 items, and all results keep the existing string and array budgets. `dateAdd` and `formatDate` are described with the other date helpers in [5.5](#55-formatting-strings-and-dates).
 
 Multiplication in prose expressions must be written `*`; use `pow` for exponents. LaTeX math regions follow their own mathematical writing rules. Expressions have no assignment, method calls, property access, custom functions or imports, and do not provide legacy runtime contexts such as `event` or `resources`.
 
@@ -289,7 +292,7 @@ All four formatting functions return strings; optional arguments are positional.
 
 `digits` is an integer from 0 to 20 and fixes both minimum and maximum fraction digits, including for currencies such as JPY. `grouping` is a boolean. Supported locales are exactly `en-US`, `zh-CN`, `de-DE`, `fr-FR` and `ja-JP`; omission uses `en-US` regardless of the renderer's UI language or device settings, and an unsupported locale is an error. Currency codes are three uppercase ASCII letters accepted by `Intl.NumberFormat`; the check is syntactic and does not consult a registry of circulating currencies.
 
-Formatting uses decimal `halfExpand` rounding: ties round away from zero, so `formatNumber(1.005)` gives `"1.01"` and `formatNumber(-1.005)` gives `"-1.01"`. Zero displays without a negative sign. Arithmetic still uses finite JavaScript numbers; `round(x)` keeps its `Math.round` rule, with ties toward positive infinity. Formatting changes presentation, not the source number.
+Formatting uses decimal `halfExpand` rounding: ties round away from zero, so `formatNumber(1.005)` gives `"1.01"` and `formatNumber(-1.005)` gives `"-1.01"`. Zero displays without a negative sign. Arithmetic still uses finite JavaScript numbers; `round(x)` and `round(x, digits)` keep the `Math.round` tie rule toward positive infinity. Like other arithmetic, numeric rounding operates on binary floating-point values; use the formatting functions when decimal display rounding is required. Formatting changes presentation, not the source number.
 
 A null value formats as an empty string. Other argument types remain strict, and strings are not converted into numbers, so guard optional dates or text explicitly before applying their functions. Locale-specific punctuation, currency symbols and spacing follow the host's `Intl` data; hosts that need byte-identical text across platforms pin their runtime and locale data.
 
@@ -306,6 +309,13 @@ These functions require strings, including when the value is null. No regular ex
 `dateCompare(a, b)` returns `-1`, `0` or `1`. `dateDiff(a, b, unit)` returns the signed difference **a minus b**; the default unit is `"days"`, and other units are `"hours"`, `"minutes"`, `"seconds"` and `"milliseconds"`.
 
 Both arguments must be valid `YYYY-MM-DD` strings in years `0001` through `9999`, matching date controls. The calendar is Gregorian and leap days are validated. Each date means midnight UTC, so device timezone and daylight saving changes do not change the result: `dateDiff("2026-03-09", "2026-03-08", "hours")` is `24`. Timestamps, timezone suffixes and ambiguous regional date strings are rejected.
+
+`dateAdd(date, amount, unit)` adds a signed finite amount in the same units and returns the resulting UTC calendar date. The default unit is `"days"`, and the result must stay within years `0001`–`9999`; fractional amounts use the UTC instant and then take its calendar date. `formatDate(date, locale)` returns medium-style date text in UTC. Its locale defaults to `"en-US"` and must be one of the supported formatting locales. Neither function accepts an empty or invalid date.
+
+```markdown
+<computed name="due" value="{{ dateAdd(startDate, 90) }}">
+Due date: {{ formatDate(due) }}.
+```
 
 An empty date control contains `""`, which is an absent date rather than epoch zero. Empty or invalid dates produce a domain error, and null produces a type error. Guard optional dates explicitly:
 
@@ -329,14 +339,19 @@ Indexing is zero based: `values[0]` reads the first element. The index must be a
 
 `len` counts both kinds of array. `contains` accepts a string member for a string array, a number for a numeric array, and a substring for a string. Every array is bounded by 10,000 elements; array literals also consume the existing expression-length, AST-node and evaluation budgets. The total contents of a string array keep the existing character budget. Returned runtime arrays are copied, and snapshot arrays are frozen.
 
+`range(start, end, step)` returns a start-inclusive, end-exclusive numeric array; `step` defaults to `1` and may be negative. A step of zero is an error, a step that cannot advance returns an empty array, and results beyond 10,000 items are an error. `join(values, separator)` accepts a string or numeric array and returns a string; the separator defaults to a comma, and numeric members use plain JavaScript number text rather than locale formatting. `split(text, separator)` returns a string array split by a literal separator; an empty separator splits into Unicode code points. `split` and `range` share the 10,000-item array limit, and `join` keeps the 100,000-character string limit.
+
 | Function | Result |
 | --- | --- |
+| `range(start, end, step)` | Start-inclusive, end-exclusive numeric array; step defaults to 1 |
+| `join(values, separator)` | String from a string or numeric array; separator defaults to a comma |
+| `split(text, separator)` | String array split by a literal separator, or by code points for an empty separator |
 | `sum(values)` | Sum of a numeric array; empty input gives `0` |
 | `average(values)` | Arithmetic mean; empty input gives null |
 | `minOf(values)` | Smallest numeric member; empty input gives null |
 | `maxOf(values)` | Largest numeric member; empty input gives null |
 
-Aggregates accept numeric arrays, with no conversion of numeric-looking strings. Results use finite JavaScript numbers; an overflow in the sum or result is an expression error. `average` divides the sum by the count, so an overflowing intermediate sum is also an error. Null from an empty aggregate follows the existing nullable-expression rules, so guard it before numeric operations when needed. Scalar `min`, `max` and `round` keep their existing signatures and behavior.
+Aggregates accept numeric arrays, with no conversion of numeric-looking strings. Results use finite JavaScript numbers; an overflow in the sum or result is an expression error. `average` divides the sum by the count, so an overflowing intermediate sum is also an error. Null from an empty aggregate follows the existing nullable-expression rules, so guard it before numeric operations when needed. Scalar `min` and `max` keep their existing signatures and behavior.
 
 ## 6. Inputs and parameter panels
 
@@ -384,11 +399,14 @@ option.value is a non-empty, static, unique string; the body is the option's inl
 | --- | --- | --- |
 | card | optional title | Regular Markdown; a content card |
 | grid | columns=2 (integer 1–4, maximum column count) | Direct children are card; fewer columns in narrow containers, including nested grids and embedded documents |
+| gallery | label required; item-width=280 (dynamic integer 180–480) | One or more gallery-item in a horizontal strip with snapping and wheel, keyboard and thumb navigation |
+| gallery-item | optional label | One Markdown, image or card slide; the label is the caption |
 | tabs | optional label, bind, initial | One or more tab, first selected by default |
 | tab | label required, optional value | Regular Markdown |
 | accordion | optional label | One or more disclosure |
 | disclosure | label required; open=false | Click to expand; multiple entries can be open at once |
 | if | when required, complete boolean interpolation | Shows Markdown and components when true |
+| else | none | Shows Markdown and components when the directly preceding if is false |
 | alert | optional title; tone=info/success/warning/error, default info | Regular Markdown |
 | badge | tone=neutral/success/warning, default neutral | Inline text |
 | tooltip | text required | Focusable inline explanatory text |
@@ -396,6 +414,19 @@ option.value is a non-empty, static, unique string; the body is the option's inl
 When tab has no value, `tab-1`, `tab-2` and so on are generated in source order; values in the same group must be unique. Without bind, tabs do not name page state; with bind, the current value is exposed publicly. Switching tabs preserves child content state and pauses hidden timers. The initial `open` state inside accordion is restored on reset.
 
 When if's when is false, content is not displayed, but internal parameters are still initialized according to section 4. Unknown variables or type errors in hidden branches are still compile errors.
+
+`else` is a sibling branch: it must directly follow an `<if>` in the same container. Comments and blank lines may separate them; any other content may not. An `<if>` accepts at most one `<else>`; nest another `<if>` inside a branch for more choices. Hidden else content keeps its state and initialized bindings like any other hidden branch, and an unevaluable condition hides both branches.
+
+```markdown
+<toggle bind="annual" label="Annual billing">
+
+<if when="{{ annual }}">
+The 20% annual discount applies.
+</if>
+<else>
+Monthly billing.
+</else>
+```
 
 ### 7.1 Navigation, color and guided reading
 
@@ -665,14 +696,14 @@ Nodes are clickable and keyboard-selectable by default, and the selected notes a
 | --- | --- |
 | Parameter input | input, textarea, number, slider, range-slider, coordinate, toggle, checkbox, date, select, choices, radio-group, multi-select, option |
 | Built-in actions | counter, timer, checklist, progress |
-| Content organization | panel, card, grid, tabs, tab, accordion, disclosure, if |
+| Content organization | panel, card, grid, gallery, gallery-item, tabs, tab, accordion, disclosure, if, else |
 | Navigation and prose | jump, anchor, text, section |
 | Assessment and reading | quiz, steps, step |
 | Hints | alert, badge, tooltip |
 | Declarations and generated data | external, computed, const, validation, data-table, column |
 | Visualization | table, chart, plot, timeline, diagram, node, edge |
 
-49 tag names in total. `option`, `tab`, `disclosure`, `node`, `edge`, `step` and `column` are structural children of parent components. `external`, `computed`, `const` and `validation` are document declarations; they are parsed as tags but are not rendered controls. The leading `<theme>` declaration is metadata and is not counted here. Most articles only need Markdown and two or three input/display components. Plain amounts can be written directly as `{{ total }} USD`; currency formatting and statistic cards are not entry-level requirements.
+52 tag names in total. `option`, `tab`, `gallery-item`, `disclosure`, `node`, `edge`, `step` and `column` are structural children of parent components. `external`, `computed`, `const` and `validation` are document declarations; they are parsed as tags but are not rendered controls. The leading `<theme>` declaration is metadata and is not counted here. Most articles only need Markdown and two or three input/display components. Plain amounts can be written directly as `{{ total }} USD`; currency formatting and statistic cards are not entry-level requirements.
 
 This revision does not accept legacy tags such as form, submit, button, each, list, spinner, stat or value, nor set/reset action attributes or on-* event attributes. The panel reset is a fixed boolean option, not a programmable action.
 

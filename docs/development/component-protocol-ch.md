@@ -62,7 +62,7 @@ Reactive MD 分别维护以下版本轴：
 
 ### CP-SCOPE-05 适用范围（边界）
 
-本协议适用于 `local-draft-3` 的 49 个标签名、它们的编译、运行时和参考渲染行为，以及向仓库提交新组块或修改现有组块的流程。
+本协议适用于 `local-draft-3` 的 52 个标签名、它们的编译、运行时和参考渲染行为，以及向仓库提交新组块或修改现有组块的流程。
 
 本文规定贡献与验收契约。作者教程和宿主 API 各有独立文档，HTML 可移植范围见 CP-CORE-03，扩展接口边界见 CP-CORE-05。
 
@@ -70,20 +70,20 @@ Reactive MD 分别维护以下版本轴：
 
 ### CP-MODEL-01 组块分类（现有）
 
-`local-draft-3` 固定 49 个标签名，分为以下类别：
+`local-draft-3` 固定 52 个标签名，分为以下类别：
 
 | 类别 | 组块 | 说明 |
 | --- | --- | --- |
 | 输入控件 | `input`、`textarea`、`number`、`slider`、`range-slider`、`coordinate`、`toggle`、`checkbox`、`date`、`select`、`choices`、`radio-group`、`multi-select`、`option` | 读取读者输入并可选公开参数 |
 | 自操作控件 | `counter`、`timer`、`checklist`、`progress` | 自带增减、计时、勾选或进度显示 |
-| 组织与结构 | `panel`、`card`、`grid`、`tabs`、`tab`、`steps`、`step`、`accordion`、`disclosure`、`if` | 排版、切换、折叠、分步阅读和条件显示 |
+| 组织与结构 | `panel`、`card`、`grid`、`gallery`、`gallery-item`、`tabs`、`tab`、`steps`、`step`、`accordion`、`disclosure`、`if`、`else` | 排版、切换、折叠、分步阅读和条件显示 |
 | 跳转与正文 | `jump`、`anchor`、`text`、`section` | 跳转、显式锚点和受控前景色 |
 | 练习 | `quiz` | 选择或数字自测题；不公开绑定 |
 | 反馈 | `alert`、`badge`、`tooltip` | 提示和行内说明 |
-| 声明 | `computed`、`const`、`validation` | 按标签解析但不渲染为控件 |
+| 声明 | `external`、`computed`、`const`、`validation` | 按标签解析但不渲染为控件 |
 | 生成数据与可视化 | `data-table`、`column`、`table`、`chart`、`plot`、`timeline`、`diagram`、`node`、`edge` | 生成行、表格、图表、函数曲线、时间轴和图解 |
 
-`option`、`tab`、`disclosure`、`node`、`edge`、`step`、`column` 是结构子项，只在指定父组块内出现。`computed`、`const` 是不可见声明；`validation` 在规则不满足时生成可访问的提示。开头的 `<theme>` 声明是文档元数据，不是组块。完整名称和用途见[语法规范第 12 节](../reference/local-interaction-syntax-ch.md#12-组件速查与语法裁剪)。
+`option`、`tab`、`gallery-item`、`disclosure`、`node`、`edge`、`step`、`column` 是结构子项，只在指定父组块内出现。`computed`、`const` 是不可见声明；`validation` 在规则不满足时生成可访问的提示。开头的 `<theme>` 声明是文档元数据，不是组块。完整名称和用途见[语法规范第 12 节](../reference/local-interaction-syntax-ch.md#12-组件速查与语法裁剪)。
 
 ### CP-MODEL-02 三种形态（现有）
 
@@ -118,7 +118,7 @@ Reactive MD 分别维护以下版本轴：
 
 ### CP-MODEL-04 名称集合（现有）
 
-`local-draft-3` 的 49 个名称是当前语法的完整集合。新增名称、删除名称或改变名称含义都属于作者可见变化，按第 10 节处理。实现可以在内部使用未公开的节点类型，但作者只能使用这里和语法规范列出的名称。
+`local-draft-3` 的 52 个名称是当前语法的完整集合。新增名称、删除名称或改变名称含义都属于作者可见变化，按第 10 节处理。实现可以在内部使用未公开的节点类型，但作者只能使用这里和语法规范列出的名称。
 
 ### CP-MODEL-05 raw 正文容器（要求）
 
@@ -193,7 +193,7 @@ $$ y = x^2 $$
 | 公式 | 一个或多个 `$$...$$` 公式块 | `plot` |
 | 内容 | 任务列表或静态说明 | `checklist`、`node` |
 | 普通内容 | Markdown 和组块，按组块附加规则 | `panel`、`card`、`tab`、`step`、`if`、`alert`、`section` |
-| raw 正文 | 单个惰性原文正文；不解析 Markdown、插值或子组块 | 声明 `raw-body` 的 SDK 或宿主容器；48 个作者标签均不使用 |
+| raw 正文 | 单个惰性原文正文；不解析 Markdown、插值或子组块 | 声明 `raw-body` 的 SDK 或宿主容器；49 个作者标签均不使用 |
 
 `checklist` 的正文必须正好是一层 Markdown 任务列表；`node` 的说明可以包含文本插值，但不得包含交互组块。`choice` 类型的 `quiz` 接受 `option` 子项，`number` 类型的正文为空。结构子项出现在错误父级、容器缺少必需子项或子项类型不符时，编译失败。
 
@@ -515,7 +515,7 @@ range-slider 和 coordinate 的每个数值槽位也独占拥有绑定；范围�
 
 本修订描述组件贡献要求和第 14 节的旧宿主接口。`LOCAL_COMPONENTS` 是默认预设的内部兼容投影；`hostComponents` 为单次编译接受纯 schema 数据，并作为输入适配到统一内核，组件实现由宿主提供。
 
-[扩展 SDK](../integration/extension-sdk-ch.md)自 `reactive-md@0.8.0` 起提供，使用独立的 `reactive-md-component/v1` 数据契约和实例级配置，提供注册校验、React 实现绑定、编辑器目录、离线构建、版本恢复和公开合规工具。48 个默认渲染与结构组件采用同一公开契约。组件代码由宿主主动安装，文档声明不会装载代码。
+[扩展 SDK](../integration/extension-sdk-ch.md)自 `reactive-md@0.8.0` 起提供，使用独立的 `reactive-md-component/v1` 数据契约和实例级配置，提供注册校验、React 实现绑定、编辑器目录、离线构建、版本恢复和公开合规工具。49 个默认渲染与结构组件采用同一公开契约。组件代码由宿主主动安装，文档声明不会装载代码。
 
 ## 10. 兼容、名称治理、修订和迁移
 
@@ -546,7 +546,7 @@ range-slider 和 coordinate 的每个数值槽位也独占拥有绑定；范围�
 
 ### CP-COMPAT-04 名称治理（要求）
 
-- 新名称必须是小写 kebab-case，语义明确，避免与现有 49 个名称冲突。
+- 新名称必须是小写 kebab-case，语义明确，避免与现有 52 个名称冲突。
 - 不使用 `script`、`style`、`div`、`span`、`a` 等 HTML 名称，也不使用 `on-*`、`class`、`style` 作为作者属性。
 - 在 `component-protocol-1` 内，现有 48 个名称保留给现有语义；复用名称表示破坏性变更。
 - 不提供隐式别名。别名需要单独名称、文档和验收证据。
@@ -721,7 +721,7 @@ manifest 与绑定测试使用 `reactive-md/testing`，渲染与生命周期证�
 
 ### CP-HOST-01 宿主组件是可选扩展（现有）
 
-`compileLocal(source, { hostComponents })` 为编译器增加一条宿主拥有的扩展轴。不传 `hostComponents` 时，作者行为不变：49 个作者标签名照常解析，集合之外的标签仍是未知标签，并按 CP-DIAG-03 降级为原文。该选项只改变本次调用识别的标签名，不增加作者语法。协议修订为 `component-protocol-3`。
+`compileLocal(source, { hostComponents })` 为编译器增加一条宿主拥有的扩展轴。不传 `hostComponents` 时，作者行为不变：52 个作者标签名照常解析，集合之外的标签仍是未知标签，并按 CP-DIAG-03 降级为原文。该选项只改变本次调用识别的标签名，不增加作者语法。协议修订为 `component-protocol-3`。
 
 ### CP-HOST-02 宿主 Schema 是普通数据（要求）
 
@@ -729,7 +729,7 @@ manifest 与绑定测试使用 `reactive-md/testing`，渲染与生命周期证�
 
 | 字段 | 内容 |
 | --- | --- |
-| `name` | 小写 kebab-case，在集合内唯一，不能是 49 个作者标签名、P0 HTML 标签名或主题声明名 `theme` |
+| `name` | 小写 kebab-case，在集合内唯一，不能是 52 个作者标签名、P0 HTML 标签名或主题声明名 `theme` |
 | `form` | `'leaf'`、`'inline'` 或 `'container'`；inline 与 container 的正文按普通 Markdown 编译，可包含组件；`body` 可选择 raw 交付 |
 | `props` | 宿主属性表；属性名使用小写 kebab-case |
 | `body` | 可选的容器正文交付方式：`'markdown'`（默认）或 `'raw'`。`'raw'` 按 CP-MODEL-05 降为内部 `raw-body` 结构规则；其他形态会被拒绝 |

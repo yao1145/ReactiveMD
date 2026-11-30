@@ -17,14 +17,19 @@ import {
 import type { Ast } from './syntax';
 import { literalKind } from './inference';
 import { countLocalCodePoints } from '../../source/source-context';
-import { averageNumberArray, maxNumberArray, minNumberArray, sumNumberArray } from './collection-functions';
+import { averageNumberArray, maxNumberArray, minNumberArray, rangeNumbers, sumNumberArray } from './collection-functions';
 import {
+  addDates,
   compareDates,
   diffDates,
   endsWithText,
+  formatCalendarDate,
+  joinValues,
   lowerText,
+  parseNumberText,
   replaceLiteral,
   sliceCodePoints,
+  splitText,
   startsWithText,
   trimText,
   upperText,
@@ -132,6 +137,20 @@ function finiteResult(value: number, offset: number): number {
   if (Number.isNaN(value)) fail('The result is undefined.', offset, 'expression-domain');
   if (!Number.isFinite(value)) fail('The result is not a finite number.', offset, 'expression-number');
   return value;
+}
+
+/** Numeric rounding with `Math.round` tie behavior at the requested decimals. */
+function roundToDigits(value: number, digits: number, offset: number): number {
+  if (!Number.isInteger(digits) || digits < 0 || digits > 20) {
+    fail('Function round digits must be an integer from 0 to 20.', offset, 'expression-domain');
+  }
+  const factor = 10 ** digits;
+  // At this magnitude the requested fractional digits are below the value's
+  // precision; scaling would only lose digits.
+  if (Math.abs(value) >= Number.MAX_SAFE_INTEGER / factor) return value;
+  const scaled = value * factor;
+  if (!Number.isFinite(scaled)) return value;
+  return Math.round(scaled) / factor;
 }
 
 function compareStrings(left: string, right: string): number {
@@ -304,7 +323,6 @@ function evalNode(
         case 'sqrt':
         case 'floor':
         case 'ceil':
-        case 'round':
         case 'sin':
         case 'cos':
         case 'tan':
@@ -325,7 +343,6 @@ function evalNode(
             case 'sqrt': result = Math.sqrt(value); break;
             case 'floor': result = Math.floor(value); break;
             case 'ceil': result = Math.ceil(value); break;
-            case 'round': result = Math.round(value); break;
             case 'sin': result = Math.sin(value); break;
             case 'cos': result = Math.cos(value); break;
             case 'tan': result = Math.tan(value); break;
@@ -336,6 +353,12 @@ function evalNode(
             default: result = Math.log(value); break;
           }
           return finiteResult(result, ast.start);
+        }
+        case 'round': {
+          const value = requireNumber(args[0], ast.start, 'Function round requires a number');
+          if (args[1] === undefined) return finiteResult(Math.round(value), ast.start);
+          const digits = requireNumber(args[1], ast.start, 'Function round requires numeric fraction digits');
+          return roundToDigits(value, digits, ast.start);
         }
         case 'min':
         case 'max': {
@@ -392,6 +415,40 @@ function evalNode(
             fail('Function contains requires a string or numeric member.', ast.start, 'expression-type');
           }
           fail('Function contains requires a string or array.', ast.start, 'expression-type');
+        }
+        case 'number':
+          return runLocalFunction(ast.start, () =>
+            parseNumberText(requireString(args[0], ast.start, 'Function number requires a string')));
+        case 'string': {
+          const value = args[0];
+          if (value === null) return '';
+          if (typeof value === 'string') return value;
+          if (typeof value === 'boolean') return value ? 'true' : 'false';
+          if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+          return fail('Function string requires a string, number, boolean or null.', ast.start, 'expression-type');
+        }
+        case 'join': {
+          const values = args[0];
+          if (!Array.isArray(values)) {
+            fail('Function join requires a string or numeric array.', ast.start, 'expression-type');
+          }
+          const separator = args[1] === undefined
+            ? ','
+            : requireString(args[1], ast.start, 'Function join requires a string separator');
+          return runLocalFunction(ast.start, () => joinValues(values, separator));
+        }
+        case 'split': {
+          const text = requireString(args[0], ast.start, 'Function split requires a string');
+          const separator = requireString(args[1], ast.start, 'Function split requires a string separator');
+          return arrayLiteralValue(runLocalFunction(ast.start, () => splitText(text, separator)), ast.start);
+        }
+        case 'range': {
+          const start = requireNumber(args[0], ast.start, 'Function range requires numbers');
+          const end = requireNumber(args[1], ast.start, 'Function range requires numbers');
+          const step = args[2] === undefined
+            ? 1
+            : requireNumber(args[2], ast.start, 'Function range requires numbers');
+          return arrayLiteralValue(runLocalFunction(ast.start, () => rangeNumbers(start, end, step)), ast.start);
         }
         case 'sum': {
           const values = requireNumberArray(args[0], ast.start, 'Function sum requires a numeric array');
@@ -510,6 +567,21 @@ function evalNode(
             ? 'days'
             : requireString(args[2], ast.start, 'Function dateDiff requires a string unit');
           return runLocalFunction(ast.start, () => diffDates(left, right, unit));
+        }
+        case 'dateAdd': {
+          const date = requireString(args[0], ast.start, 'Function dateAdd requires a date string');
+          const amount = requireNumber(args[1], ast.start, 'Function dateAdd requires a numeric amount');
+          const unit = args[2] === undefined
+            ? 'days'
+            : requireString(args[2], ast.start, 'Function dateAdd requires a string unit');
+          return runLocalFunction(ast.start, () => addDates(date, amount, unit));
+        }
+        case 'formatDate': {
+          const date = requireString(args[0], ast.start, 'Function formatDate requires a date string');
+          const locale = args[1] === undefined
+            ? 'en-US'
+            : requireString(args[1], ast.start, 'Function formatDate requires a string locale');
+          return runLocalFunction(ast.start, () => formatCalendarDate(date, locale));
         }
       }
       break;

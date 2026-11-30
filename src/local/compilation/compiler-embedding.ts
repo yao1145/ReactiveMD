@@ -4,6 +4,7 @@ import { reportWarning, type CompileState } from './compiler-services';
 import { scanInterpolations } from './compiler-values';
 import { kernelRules, kernelValueBinding } from '../../contracts/component-kernel';
 import { hasLiteralComponentAttributes } from './runtime-requirement';
+import { previousConditionalSiblingIndex } from '../parsing/conditional-branches';
 import { validateAttributeRelations, validateAttributes, validateBindingConstraintAttributes } from './compiler-attributes';
 import type { LocalDiagnosticDetails } from '../configuration/diagnostics';
 import type { ReportDiagnostic } from './compiler-structure';
@@ -55,6 +56,26 @@ export function applyEmbedding(state: CompileState, profile: Embedding): void {
   if (!restrictive && profile.onUnsupported === 'error' && !profile.allowExternalSlots) return;
   const parserFallbacks = new Map<string, Diagnostic>();
   const errors = new Set<Diagnostic>();
+  // A literal profile keeps only `<else>` paired with a literal `<if>`; the
+  // branch condition is then fully known without a runtime.
+  const staticElse = new Set<string>();
+  if (literal) {
+    const visit = (nodes: readonly LocalNode[]): void => {
+      for (let index = 0; index < nodes.length; index += 1) {
+        const node = nodes[index];
+        if (node.type === 'component' && node.name === 'else') {
+          const previousIndex = previousConditionalSiblingIndex(nodes, index);
+          const previous = previousIndex >= 0 ? nodes[previousIndex] : undefined;
+          if (previous?.type === 'component' && previous.name === 'if'
+            && (previous.attrs?.when === 'true' || previous.attrs?.when === 'false')) {
+            staticElse.add(node.id);
+          }
+        }
+        if (node.children?.length) visit(node.children);
+      }
+    };
+    visit(state.nodes);
+  }
   for (const item of state.diagnostics) {
     if (item.severity === 'warning' && (item.code === 'local.component.unknown' || item.code === 'local.html.fallback')) {
       parserFallbacks.set(`${item.range.start}:${item.range.end}`, item);
@@ -88,7 +109,8 @@ export function applyEmbedding(state: CompileState, profile: Embedding): void {
       const definition = state.definitionsByName.get(name);
       const schema = state.schemaByName.get(name);
       const staticIf = literal && definition?.id === 'reactive-md/if' && (node.attrs?.when === 'true' || node.attrs?.when === 'false');
-      if (!profile.allowInteractive && !staticIf) {
+      const staticElseNode = literal && definition?.id === 'reactive-md/else' && staticElse.has(node.id);
+      if (!profile.allowInteractive && !staticIf && !staticElseNode) {
         const legacyStatic = schema?.legacyHost && !kernelValueBinding(schema) && (literal || hasLiteralComponentAttributes(node));
         if (definition?.capabilities.interactive || (!definition && node.type === 'hostComponent' && !legacyStatic)) {
           return embeddingFallback(state, node, profile, 'local.embedding.interactive');
@@ -98,7 +120,7 @@ export function applyEmbedding(state: CompileState, profile: Embedding): void {
         return embeddingFallback(state, node, profile, 'local.embedding.declaration');
       }
       if (literal) {
-        if (staticIf) {
+        if (staticIf || staticElseNode) {
           node = { ...node, literalAttributes: true };
         }
         const templates = Object.entries(node.attrs ?? {}).filter(([, value]) => {

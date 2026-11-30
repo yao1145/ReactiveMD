@@ -32,6 +32,7 @@ import {
 import { MAX_LOCAL_ARRAY_LENGTH, MAX_LOCAL_DATA_TABLE_COLUMNS } from '../../contracts/limits';
 import { closestName } from '../../contracts/schema-core';
 import { walkLocalNodes } from '../source/source-context';
+import { previousConditionalSiblingIndex } from '../parsing/conditional-branches';
 import type { CompileState } from './compiler-services';
 import { localComponentRequirement } from '../../sdk/manifest';
 import { reportWarning } from './compiler-services';
@@ -649,6 +650,32 @@ export function validateChildren(entry: Entry, state: StructureState): void {
     );
   }
   void attrs;
+}
+
+/**
+ * `<else>` is a sibling branch, not a child of `<if>`: it must directly follow
+ * an `<if>` in the same container. Pairing is validated once on the parsed
+ * tree, before embedding transforms can replace either side.
+ */
+export function validateConditionalBranches(state: CompileState): void {
+  if (state.definitionsByName.get('if')?.id !== 'reactive-md/if'
+    || state.definitionsByName.get('else')?.id !== 'reactive-md/else') return;
+  const visit = (nodes: readonly LocalNode[]): void => {
+    for (let index = 0; index < nodes.length; index += 1) {
+      const node = nodes[index];
+      if (node.type === 'component' && node.name === 'else') {
+        const previousIndex = previousConditionalSiblingIndex(nodes, index);
+        const previous = previousIndex >= 0 ? nodes[previousIndex] : undefined;
+        if (previous?.type === 'component' && previous.name === 'else') {
+          state.report('local.else', { key: 'local.else.duplicate' }, node.range.start, node.range.end);
+        } else if (!(previous?.type === 'component' && previous.name === 'if')) {
+          state.report('local.else', { key: 'local.else.without-if' }, node.range.start, node.range.end);
+        }
+      }
+      if (node.children?.length) visit(node.children);
+    }
+  };
+  visit(state.nodes);
 }
 
 export function validateChecklist(

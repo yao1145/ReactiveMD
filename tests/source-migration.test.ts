@@ -35,7 +35,10 @@ describe('source upgrade and migration APIs', () => {
 
   it.each([
     ['<number bind="sum" label="Cost">\n\n{{ sum }}', 'local.upgrade.reserved-binding'],
+    ['<number bind="range" label="Range">\n\n{{ range }}', 'local.upgrade.reserved-binding'],
+    ['{{ number("1") }}', 'local.upgrade.expression'],
     ['<text color="red">Previously inert</text>', 'local.upgrade.tag'],
+    ['<else>Previously inert</else>', 'local.upgrade.tag'],
     ['<computed name="total" value="{{ 1 }}">', 'local.upgrade.tag'],
     ['<input bind="name" label="Name" max-length="10">', 'local.upgrade.text-length'],
     ['{{ sum([1, 2]) }}', 'local.upgrade.expression'],
@@ -75,6 +78,12 @@ describe('source upgrade and migration APIs', () => {
     expect(blocked.ok).toBe(false);
     expect(blocked.source).toBe(withExternal);
     expect(blocked.diagnostics.map((item) => item.code)).toContain('local.upgrade.tag');
+
+    const withElse = '<!-- reactive-md: local-draft-2 -->\n\n<else>Previously inert</else>\n';
+    const blockedElse = migrateLocalSource(withElse);
+    expect(blockedElse.ok).toBe(false);
+    expect(blockedElse.source).toBe(withElse);
+    expect(blockedElse.diagnostics.map((item) => item.code)).toContain('local.upgrade.tag');
   });
 
   it('rejects an explicit source-version override conflict and invalid options', () => {

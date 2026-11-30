@@ -14,6 +14,7 @@ import { LocalFontAliasesContext } from '../../react/font-aliases';
 import { useTooltipLayoutEffect, useTooltipPopover } from '../../react/tooltip-layer';
 import { useAuthorComponentRoot,
   FieldError,
+  LocalBranchContext,
   LocalError,
   PrintValue,
   ToneProblem,
@@ -514,6 +515,62 @@ export function IfView(context: LocalComponentContext) {
         {view.render(undefined, visible && when)}
       </div>
     </>
+  );
+}
+
+/**
+ * Alternative branch of the directly preceding `<if>`. The renderer pairs the
+ * two siblings and provides the evaluated condition; without a pair the branch
+ * stays inert here.
+ */
+export function ElseView(context: LocalComponentContext) {
+  const authorRoot = useAuthorComponentRoot(context)();
+  const view = useComponentView(context);
+  const { t, visible } = view;
+  const branch = useContext(LocalBranchContext);
+  const shown = branch === false;
+  const container = useRef<HTMLDivElement>(null);
+  const wasShown = useRef(shown);
+  const hadFocus = useRef(false);
+
+  useEffect(() => {
+    if (wasShown.current && !shown) {
+      if (hadFocus.current) {
+        const target = container.current?.closest('.local-document') as HTMLElement | null;
+        if (target) {
+          target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        }
+      }
+      hadFocus.current = false;
+    }
+    wasShown.current = shown;
+  }, [shown]);
+
+  return (
+    <div
+      style={authorRoot.style}
+      ref={element => {
+        container.current = element;
+        authorRoot.ref?.(element);
+      }}
+      className="local-if md-if local-else"
+      role="group"
+      aria-label={t('Alternative content', '否则内容')}
+      tabIndex={-1}
+      hidden={!shown}
+      aria-hidden={!shown}
+      onFocus={() => {
+        hadFocus.current = true;
+      }}
+      onBlur={(event) => {
+        if (!container.current?.contains(event.relatedTarget as Node | null)) {
+          hadFocus.current = false;
+        }
+      }}
+    >
+      {view.render(undefined, visible && shown)}
+    </div>
   );
 }
 

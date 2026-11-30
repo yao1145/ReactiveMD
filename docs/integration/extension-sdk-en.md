@@ -44,7 +44,7 @@ export function Reader({ source }: { source: string }) {
 }
 ```
 
-The default preset remains enabled. `reactive-md/presets/default` exports `defaultPreset` for explicit configuration. Its 48 components pass the public validator and share compilation and rendering with external components. Registration rejects name overrides.
+The default preset remains enabled. `reactive-md/presets/default` exports `defaultPreset` for explicit configuration. Its 49 components pass the public validator and share compilation and rendering with external components. Registration rejects name overrides.
 
 Registration validates identities, names, protocol, dependencies and budgets, then copies and freezes the data. `readLocalConfig` revalidates serialized configuration and recomputes its semantic key. React implementations must match their registered manifests.
 

@@ -10,7 +10,7 @@
 - `actions` 按 `bind` 查找控件并提交 `value`；存在 `codes` 时表示期望该写入被拒绝，否则期望写入成功。
 - `text` 使用更新后的状态求值，结果应等于 `expectedText`。
 
-运行器位于仓库的 `tests/conformance.test.ts`；运行 `npm test` 即可检查。该套件覆盖共享参数、隐藏初始化、写入约束、代码隔离、诊断、多槽控件、多选、生成表格选择以及一次计算值聚合重算。它不覆盖校验提示、生成表格渲染、HTML 导出、作者工具或浏览器行为；这些有专门的测试和发布门禁。完整的语法一致性还包括其他语言测试和浏览器检查，规则见[语法规范](../../docs/reference/local-interaction-syntax-ch.md)。诊断码的跨版本保证见[兼容性说明](../../docs/compatibility/compatibility-ch.md)。
+运行器位于仓库的 `tests/conformance.test.ts`；运行 `npm test` 即可检查。该套件覆盖共享参数、隐藏初始化、写入约束、代码隔离、诊断、多槽控件、多选、生成表格选择、一次计算值聚合重算，以及类型转换、集合、舍入和日期表达式函数。它不覆盖校验提示、生成表格渲染、HTML 导出、作者工具或浏览器行为；这些有专门的测试和发布门禁。完整的语法一致性还包括其他语言测试和浏览器检查，规则见[语法规范](../../docs/reference/local-interaction-syntax-ch.md)。诊断码的跨版本保证见[兼容性说明](../../docs/compatibility/compatibility-ch.md)。
 
 一致性源文件不带版本号，使用当前的 `local-draft-3` 修订。可选的序言版本声明属于编译元数据，不会改变这些语义用例。版本拒绝与迁移行为有专门的测试和历史 fixture。见[源码修订与迁移](../../docs/compatibility/source-versioning-ch.md)。
 

@@ -26,7 +26,7 @@
 | `reactive-md/worker-pool` | ESM | 否 | 否 | 通过有界 Worker 队列编译多份文档 |
 | `reactive-md/react` | ESM | 是 | 否 | React 文档渲染器与组件开发接口 |
 | `reactive-md/react/unstyled` | ESM | 是 | 否 | 同一渲染器，但不产生样式表副作用 |
-| `reactive-md/react/minimal` | ESM | 是 | 否 | 基于 18 个组件精简预设的渲染器 |
+| `reactive-md/react/minimal` | ESM | 是 | 否 | 基于 19 个组件精简预设的渲染器 |
 | `reactive-md/react/packed` | ESM | 是 | 否 | 组合和渲染宿主选定的 React 预设 |
 | `reactive-md/react/static` | ESM | 是 | 否 | 渲染编译器判定可静态输出的文档，无需运行时或编译会话 |
 | `reactive-md/react/static/server` | ESM | 是 | 是 | 将同一静态视图渲染为可水合的服务端标记 |
@@ -34,10 +34,10 @@
 | `reactive-md/react/runtime` | ESM | 是 | 否 | 面向组件的 React hooks：计时、帧、滑动、按键、状态 |
 | `reactive-md/sdk` | ESM | 否 | 否 | 组件、预设与主题清单定义及校验 |
 | `reactive-md/contracts` | ESM | 否 | 否 | 纯跨阶段类型与辅助函数：资源上限、组件内核、schema、颜色与 HTML 名称 |
-| `reactive-md/presets/default` | ESM | 否 | 否 | 48 个组件的默认预设（纯数据） |
+| `reactive-md/presets/default` | ESM | 否 | 否 | 49 个组件的默认预设（纯数据） |
 | `reactive-md/presets/default/packs` | ESM | 否 | 否 | 默认预设的四个命名子集 |
 | `reactive-md/presets/default/packs/react/<pack>` | ESM | 是 | 否 | `controls`、`layout`、`data` 或 `visuals` 的 React 实现与 CSS 资源 |
-| `reactive-md/presets/minimal` | ESM | 否 | 否 | 18 个组件的精简预设 |
+| `reactive-md/presets/minimal` | ESM | 否 | 否 | 19 个组件的精简预设 |
 | `reactive-md/presets/minimal/react` | ESM | 是 | 否 | 精简预设的 React 实现 |
 | `reactive-md/plugins/*` | ESM | 是 | 否 | 八个可选官方组件包 |
 | `reactive-md/authoring` | ESM | 否 | 否 | 分析、补全、重命名、格式化、目录、工具栏命令 |
@@ -198,7 +198,7 @@ React 接口完全相同，但不导入 `styles.css`。宿主自行注入样式�
 
 ### `reactive-md/react/minimal`
 
-同样两个组件与辅助函数，但基于 18 个组件的精简预设。这里的 `createReactHost()` 与 `createReactConfig()` 搭配 `reactive-md/presets/minimal` 和 `reactive-md/styles/minimal.css`。
+同样两个组件与辅助函数，但基于 19 个组件的精简预设。这里的 `createReactHost()` 与 `createReactConfig()` 搭配 `reactive-md/presets/minimal` 和 `reactive-md/styles/minimal.css`。
 
 ### `reactive-md/react/server`
 
@@ -260,10 +260,10 @@ SDK、语言核心与组件包共用的纯跨阶段类型和辅助函数。该�
 
 | 入口 | 内容 |
 | --- | --- |
-| `reactive-md/presets/default` | `defaultPreset`，id `reactive-md/default`，48 个组件：`input`、`textarea`、`number`、`slider`、`range-slider`、`coordinate`、`toggle`、`checkbox`、`date`、`select`、`choices`、`radio-group`、`multi-select`、`option`、`counter`、`timer`、`checklist`、`progress`、`jump`、`anchor`、`text`、`section`、`quiz`、`panel`、`card`、`grid`、`gallery`、`gallery-item`、`tabs`、`tab`、`steps`、`step`、`accordion`、`disclosure`、`if`、`alert`、`badge`、`tooltip`、`validation`、`data-table`、`column`、`table`、`chart`、`plot`、`timeline`、`diagram`、`node`、`edge` |
-| `reactive-md/presets/default/packs` | `controlsPack`（19）、`layoutPack`（20）、`dataPack`（4）、`visualsPack`（5） |
-| `reactive-md/presets/minimal` | `minimalPreset`，id `reactive-md/minimal`，18 个组件：`input`、`textarea`、`number`、`slider`、`toggle`、`date`、`select`、`option`、`jump`、`anchor`、`text`、`section`、`panel`、`card`、`grid`、`if`、`alert`、`badge` |
-| `reactive-md/presets/minimal/react` | `minimalReactPresetPackage`：上述 18 个组件的 React 实现 |
+| `reactive-md/presets/default` | `defaultPreset`，id `reactive-md/default`，49 个组件：`input`、`textarea`、`number`、`slider`、`range-slider`、`coordinate`、`toggle`、`checkbox`、`date`、`select`、`choices`、`radio-group`、`multi-select`、`option`、`counter`、`timer`、`checklist`、`progress`、`jump`、`anchor`、`text`、`section`、`quiz`、`panel`、`card`、`grid`、`gallery`、`gallery-item`、`tabs`、`tab`、`steps`、`step`、`accordion`、`disclosure`、`if`、`else`、`alert`、`badge`、`tooltip`、`validation`、`data-table`、`column`、`table`、`chart`、`plot`、`timeline`、`diagram`、`node`、`edge` |
+| `reactive-md/presets/default/packs` | `controlsPack`（19）、`layoutPack`（21）、`dataPack`（4）、`visualsPack`（5） |
+| `reactive-md/presets/minimal` | `minimalPreset`，id `reactive-md/minimal`，19 个组件：`input`、`textarea`、`number`、`slider`、`toggle`、`date`、`select`、`option`、`jump`、`anchor`、`text`、`section`、`panel`、`card`、`grid`、`if`、`else`、`alert`、`badge` |
+| `reactive-md/presets/minimal/react` | `minimalReactPresetPackage`：上述 19 个组件的 React 实现 |
 
 packs 是普通预设，可为 packed React 宿主选择一个或多个。`visualsPack` 声明依赖 `dataPack`；使用 visuals pack 时需一并传入。`column` 是 data-table 的子组件，因此归属于 `dataPack`；`layoutPack` 与 `dataPack` 可在 packed 或普通 React 宿主中组合。同名组件的契约或实现冲突时，宿主仍会报配置错误。
 

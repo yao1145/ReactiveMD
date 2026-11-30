@@ -1,4 +1,5 @@
 import {
+  createContext,
   useCallback,
   useEffect,
   useRef,
@@ -26,6 +27,13 @@ import { formatComponentNumber } from './component-api';
  * canonical kernel code; nothing is copied here.
  */
 export * from './component-primitives';
+
+/**
+ * Branch selection shared by one `<if>`/`<else>` pair. `true` shows the `<if>`
+ * content, `false` shows the `<else>` content, and `null` means the condition
+ * could not be evaluated, so neither branch is shown.
+ */
+export const LocalBranchContext = createContext<boolean | null | undefined>(undefined);
 
 /* ------------------------------------------------------------- view shape */
 

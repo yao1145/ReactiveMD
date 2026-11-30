@@ -1,5 +1,5 @@
-import { LocalFunctionError, ensureStringBudget } from './formatting';
-import { MAX_LOCAL_STRING_LENGTH } from '../../../contracts/limits';
+import { LocalFunctionError, ensureStringBudget, requireLocale } from './formatting';
+import { MAX_LOCAL_ARRAY_LENGTH, MAX_LOCAL_STRING_LENGTH } from '../../../contracts/limits';
 
 /**
  * Deterministic string and calendar-date functions for the local expression
@@ -98,6 +98,84 @@ export function sliceCodePoints(text: string, start: number, end: number | undef
   return ensureStringBudget(codePoints.slice(from, to).join(''), 'slice result');
 }
 
+const NUMERIC_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Strict base-10 conversion for `number(text)`. Surrounding whitespace is
+ * ignored; thousands separators, hexadecimal, Infinity and NaN are rejected.
+ */
+export function parseNumberText(text: string): number {
+  const trimmed = text.trim();
+  if (trimmed === '') domain('number requires a non-empty numeric string.');
+  if (!NUMERIC_TEXT.test(trimmed)) domain(`number cannot parse "${text}" as a decimal number.`);
+  const value = Number(trimmed);
+  if (!Number.isFinite(value)) domain('number result must be a finite number.');
+  return value;
+}
+
+/**
+ * Join one homogeneous string or numeric array with a literal separator.
+ * Numeric members use JavaScript number text, never locale formatting.
+ */
+export function joinValues(values: readonly (string | number)[], separator: string): string {
+  let numeric: boolean | null = null;
+  const parts: string[] = [];
+  let total = separator.length * Math.max(0, values.length - 1);
+  for (const value of values) {
+    const isString = typeof value === 'string';
+    if (!isString && !(typeof value === 'number' && Number.isFinite(value))) {
+      throw new LocalFunctionError('expression-type', 'join requires a string or numeric array.');
+    }
+    if (numeric === null) numeric = !isString;
+    else if (numeric !== !isString) {
+      throw new LocalFunctionError('expression-type', 'join requires an array with one member type.');
+    }
+    const text = isString ? value : String(value);
+    parts.push(text);
+    total += text.length;
+    if (total > MAX_LOCAL_STRING_LENGTH) {
+      throw new LocalFunctionError(
+        'expression-budget',
+        `join result would exceed the ${MAX_LOCAL_STRING_LENGTH}-character limit.`,
+      );
+    }
+  }
+  return ensureStringBudget(parts.join(separator), 'join result');
+}
+
+/**
+ * Split by a literal separator. An empty separator splits into Unicode code
+ * points, matching `len()` and `slice()`. Array and member budgets are checked
+ * before the full result is constructed.
+ */
+export function splitText(text: string, separator: string): string[] {
+  if (separator === '') {
+    const codePoints = Array.from(text);
+    if (codePoints.length > MAX_LOCAL_ARRAY_LENGTH) {
+      throw new LocalFunctionError(
+        'expression-budget',
+        `split result would exceed the ${MAX_LOCAL_ARRAY_LENGTH}-item limit.`,
+      );
+    }
+    return codePoints;
+  }
+  let count = 1;
+  let cursor = 0;
+  for (;;) {
+    const index = text.indexOf(separator, cursor);
+    if (index < 0) break;
+    count += 1;
+    cursor = index + separator.length;
+  }
+  if (count > MAX_LOCAL_ARRAY_LENGTH) {
+    throw new LocalFunctionError(
+      'expression-budget',
+      `split result would exceed the ${MAX_LOCAL_ARRAY_LENGTH}-item limit.`,
+    );
+  }
+  return text.split(separator);
+}
+
 /* ------------------------------------------------------------------ */
 /* Dates                                                               */
 /* ------------------------------------------------------------------ */
@@ -144,6 +222,46 @@ export function diffDates(left: string, right: string, unit = 'days'): number {
   const a = parseUtcDate(left);
   const b = parseUtcDate(right);
   return (a - b) / divisor;
+}
+
+/**
+ * Add a signed amount in the requested unit and return the resulting UTC
+ * calendar date. The result must stay within years 0001-9999.
+ */
+export function addDates(date: string, amount: number, unit = 'days'): string {
+  const divisor = DIFF_UNITS.get(unit);
+  if (divisor === undefined) domain(`dateAdd unit must be ${DIFF_UNIT_NAMES}.`);
+  if (!Number.isFinite(amount)) domain('dateAdd amount must be a finite number.');
+  const timestamp = parseUtcDate(date) + amount * divisor;
+  if (!Number.isFinite(timestamp)) domain('dateAdd result must be a valid calendar date.');
+  const result = new Date(timestamp);
+  if (!Number.isFinite(result.getTime())) domain('dateAdd result must be a valid calendar date.');
+  let text: string;
+  try {
+    text = result.toISOString().slice(0, 10);
+  } catch {
+    domain('dateAdd result must be a valid calendar date.');
+  }
+  if (localDateTimestamp(text) === null) domain('dateAdd result must stay within years 0001-9999.');
+  return text;
+}
+
+/** Localized medium date text in UTC, using the explicit supported locales. */
+export function formatCalendarDate(date: string, locale = 'en-US'): string {
+  const validLocale = requireLocale(locale);
+  const timestamp = parseUtcDate(date);
+  let formatter: Intl.DateTimeFormat | undefined;
+  try {
+    formatter = new Intl.DateTimeFormat(validLocale, {
+      dateStyle: 'medium',
+      timeZone: 'UTC',
+      calendar: 'gregory',
+    });
+  } catch {
+    formatter = undefined;
+  }
+  if (formatter === undefined) domain(`Cannot format a date for locale "${validLocale}".`);
+  return ensureStringBudget(formatter.format(new Date(timestamp)), 'Formatted date');
 }
 
 /** Shared Gregorian date-only calendar, compatible with native date inputs. */

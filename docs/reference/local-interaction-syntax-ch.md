@@ -49,7 +49,7 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 
 块组件的开始与结束标签各占一行。开始标签的属性可以跨多行书写。标签内部的 `>` 只有在引号之外才结束标签。缩进只用于可读性：容器内容按共同缩进量去缩进，再按 Markdown 解析；代码围栏内部的缩进保持原样。
 
-行内组件 `badge`、`tooltip`、`jump`、`text` 可以嵌入句子。其他组件为块组件；`option`、`tab`、`disclosure`、`node`、`edge`、`step`、`column` 是限定父容器内的结构子项。
+行内组件 `badge`、`tooltip`、`jump`、`text` 可以嵌入句子。其他组件为块组件；`option`、`tab`、`gallery-item`、`disclosure`、`node`、`edge`、`step`、`column` 是限定父容器内的结构子项。
 
 ### 3.2 两种标签形态
 
@@ -200,19 +200,22 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 | 比较 | `== != < <= > >=` |
 | 逻辑 | `!`、`&&`、`\|\|` |
 | 条件 | `条件 ? 真值 : 假值` |
-| 数学函数 | abs、sqrt、floor、ceil、round、min、max、pow、sin、cos、tan、asin、acos、atan、exp、log |
+| 类型转换 | number、string |
+| 数学函数 | abs、sqrt、floor、ceil、round（可选小数位）、min、max、pow、sin、cos、tan、asin、acos、atan、exp、log |
 | 常用函数 | len、contains、clamp |
 | 格式化 | formatNumber、formatPercent、formatScientific、formatCurrency |
 | 字符串 | trim、lower、upper、startsWith、endsWith、replace、slice |
-| 日期 | dateCompare、dateDiff |
-| 数组聚合 | sum、average、minOf、maxOf |
+| 数组 | join、split、range、sum、average、minOf、maxOf |
+| 日期 | dateCompare、dateDiff、dateAdd、formatDate |
 | 常量 | pi、e |
 
 优先级依次为函数/括号、一元运算、乘除余数、加减、大小比较、相等比较、逻辑与、逻辑或、条件表达式；条件表达式右结合，其余二元运算左结合。逻辑和条件表达式短路求值。
 
 `+` 接受两个数字或两个字符串。比较不做字符串与数字的隐式转换；大小比较只接受两个数字或两个字符串；逻辑操作和 if 条件必须是布尔值。表达式字符串的转义使用 `\\`、`\'`、`\"`、`\n`、`\t`。
 
-min/max 接受一个或多个数字；pow 接受底数和指数；clamp 接受值、下界、上界。其他数学函数接受一个数字，三角函数使用弧度，log 为自然对数。round 的半值向正无穷舍入。len 计算字符串 Unicode 码点数或数组长度；contains 检查字符串子串或数组成员。
+min/max 接受一个或多个数字；pow 接受底数和指数；clamp 接受值、下界、上界。其他数学函数接受一个数字，三角函数使用弧度，log 为自然对数。round 的半值向正无穷舍入；可选第二参数指定 0–20 位小数，舍入方向保持一致。len 计算字符串 Unicode 码点数或数组长度；contains 检查字符串子串或数组成员。
+
+`number(text)` 解析去除首尾空白后的十进制或科学计数文本；空串、分组逗号、十六进制、Infinity 和 NaN 都是域错误。`string(value)` 把字符串、数字、布尔值或 null 转为文本；null 变为空串，数组会被拒绝。`join(array, separator?)` 拼接字符串或数字数组，分隔符默认逗号；`split(text, separator)` 按字面分隔符拆分，空分隔符按 Unicode 码点拆分。`range(start, end, step?)` 返回含起点、不含终点的数字数组，step 默认 1 且可为负数。range 最多 10,000 项，所有结果继续受既有字符串和数组预算限制。`dateAdd` 与 `formatDate` 见 [5.5](#55-格式化字符串与日期) 的日期说明。
 
 正文公式的乘法必须写 `*`，幂使用 `pow`。LaTeX 数学区域单独采用数学书写规则。表达式没有赋值、方法调用、属性访问、自定义函数或导入，也不提供 `event`、`resources` 等旧版运行上下文。
 
@@ -289,7 +292,7 @@ GFM 表格中的竖线须写成 `\|`，例如逻辑或写 `\|\|`。表格解析�
 
 `digits` 必须是 0 至 20 的整数，同时固定最少与最多小数位；JPY 等货币也遵守该规则。`grouping` 必须是布尔值。地区只接受 `en-US`、`zh-CN`、`de-DE`、`fr-FR`、`ja-JP`，省略时固定为 `en-US`，与界面语言、设备设置无关；不支持的地区会报错。货币代码必须是 `Intl.NumberFormat` 接受的三个大写 ASCII 字母，这是代码形式检查，不是流通货币名录验证。
 
-格式化采用十进制 `halfExpand` 舍入，中点向远离零的方向舍入：`formatNumber(1.005)` 为 `"1.01"`，`formatNumber(-1.005)` 为 `"-1.01"`。零不显示负号。表达式运算仍使用有限的 JavaScript 数字；`round(x)` 保留 `Math.round` 的中点向正无穷规则。格式化只改变显示，不改变源数值。
+格式化采用十进制 `halfExpand` 舍入，中点向远离零的方向舍入：`formatNumber(1.005)` 为 `"1.01"`，`formatNumber(-1.005)` 为 `"-1.01"`。零不显示负号。表达式运算仍使用有限的 JavaScript 数字；`round(x)` 与 `round(x, digits)` 保留 `Math.round` 的中点向正无穷规则。与其他算术一样，数值舍入作用于二进制浮点值；需要十进制显示舍入时使用格式化函数。格式化只改变显示，不改变源数值。
 
 null 格式化为空字符串，其余参数严格检查类型，不把字符串自动转为数字；应用函数前先判断可选日期或文本。地区对应的标点、货币符号与空格来自宿主的 `Intl` 数据；跨平台需要逐字一致时，宿主应固定运行时及地区数据版本。
 
@@ -306,6 +309,13 @@ null 格式化为空字符串，其余参数严格检查类型，不把字符串
 `dateCompare(a, b)` 返回 `-1`、`0` 或 `1`。`dateDiff(a, b, unit)` 返回有符号的 **a 减 b**，默认单位为 `"days"`，还支持 `"hours"`、`"minutes"`、`"seconds"`、`"milliseconds"`。
 
 两项输入必须是有效的 `YYYY-MM-DD` 字符串，年份为 `0001` 至 `9999`，与日期控件一致，按公历校验闰日。每个日期表示 UTC 零点，因此设备时区和夏令时不会改变结果：`dateDiff("2026-03-09", "2026-03-08", "hours")` 为 `24`。时间戳、时区后缀和有歧义的地区日期格式会被拒绝。
+
+`dateAdd(date, amount, unit)` 按同一组单位加上有符号的有限数量，返回结果的 UTC 日历日期。默认单位为 `"days"`，结果必须仍位于 `0001`–`9999` 年；小数数量先按 UTC 时刻相加，再取所在日历日期。`formatDate(date, locale)` 返回 UTC 的中等长度日期文本，locale 默认 `"en-US"`，且必须是受支持的格式化 locale。两者都不接受空串或非法日期。
+
+```markdown
+<computed name="due" value="{{ dateAdd(startDate, 90) }}">
+截止日期：{{ formatDate(due) }}。
+```
 
 空日期控件的值为 `""`，表示未选择日期。空串或非法日期产生域错误，null 产生类型错误。可选日期应先判断：
 
@@ -329,14 +339,19 @@ null 格式化为空字符串，其余参数严格检查类型，不把字符串
 
 `len` 支持两种数组；`contains` 在字符串数组中接受字符串，在数字数组中接受数字，原有字符串子串检查不变。每个数组最多 10,000 项；数组字面量还计入既有表达式长度、AST 节点和求值预算。字符串数组内容继续受字符预算限制。运行时返回数组副本，快照数组被冻结。
 
+`range(start, end, step)` 返回含起点、不含终点的数字数组；step 默认 `1`，可为负数。step 为 0 是错误，无法推进方向的 step 返回空数组，超过 10,000 项是错误。`join(values, separator)` 接受字符串或数字数组并返回字符串；分隔符默认逗号，数字成员使用普通 JavaScript 数字文本，不使用地区格式。`split(text, separator)` 按字面分隔符拆分，返回字符串数组；空分隔符按 Unicode 码点拆分。split 和 range 共用 10,000 项数组上限，join 保持 100,000 字符字符串上限。
+
 | 函数 | 结果 |
 | --- | --- |
+| `range(start, end, step)` | 含起点、不含终点的数字数组，step 默认 1 |
+| `join(values, separator)` | 字符串或数字数组拼接为字符串，分隔符默认逗号 |
+| `split(text, separator)` | 按字面分隔符拆分为字符串数组；空分隔符按码点拆分 |
 | `sum(values)` | 数字数组之和，空数组返回 `0` |
 | `average(values)` | 算术平均值，空数组返回 null |
 | `minOf(values)` | 最小项，空数组返回 null |
 | `maxOf(values)` | 最大项，空数组返回 null |
 
-聚合只接受数字数组，不自动转换看起来像数字的字符串。结果使用有限的 JavaScript 数字，求和或结果溢出会产生表达式错误；`average` 先求和再除以项数，中间求和溢出也会报错。空聚合产生的 null 沿用可空表达式规则，需要时先判断再参与数值运算。标量 `min`、`max`、`round` 保持原有签名与行为。
+聚合只接受数字数组，不自动转换看起来像数字的字符串。结果使用有限的 JavaScript 数字，求和或结果溢出会产生表达式错误；`average` 先求和再除以项数，中间求和溢出也会报错。空聚合产生的 null 沿用可空表达式规则，需要时先判断再参与数值运算。标量 `min`、`max` 保持原有签名与行为。
 
 聚合函数名与格式化、字符串、日期函数名都是保留标识符，冲突的旧绑定需要改名。对 `LocalValueKind` 做穷举检查的宿主应加入 `number-array`；可写多选与清单控件仍只接受字符串数组。
 
@@ -386,11 +401,14 @@ option.value 为非空、静态、唯一字符串；正文是选项的行内文�
 | --- | --- | --- |
 | card | 可选 title | 普通 Markdown；一块内容卡片 |
 | grid | columns=2（整数 1–4，表示最大列数） | 直接子项为 card；按容器可用宽度减少列数，适用于嵌套网格和嵌入文档 |
+| gallery | label 必填；item-width=280（动态整数 180–480） | 一个或多个 gallery-item 的横向条带，支持吸附、滚轮、键盘与缩略图导航 |
+| gallery-item | 可选 label | 一项 Markdown、图片或卡片内容；label 作为标题 |
 | tabs | 可选 label、bind、initial | 一个或多个 tab，默认选第一项 |
 | tab | label 必填，可选 value | 普通 Markdown |
 | accordion | 可选 label | 一个或多个 disclosure |
 | disclosure | label 必填；open=false | 点击展开，多个条目可同时打开 |
 | if | when 必填，完整布尔插值 | 为真时显示 Markdown 与组件 |
+| else | 无 | 前面紧邻的 if 为假时显示 Markdown 与组件 |
 | alert | 可选 title；tone=info/success/warning/error，默认 info | 普通 Markdown |
 | badge | tone=neutral/success/warning，默认 neutral | 行内文字 |
 | tooltip | text 必填 | 可聚焦的行内说明文字 |
@@ -398,6 +416,19 @@ option.value 为非空、静态、唯一字符串；正文是选项的行内文�
 tab 未写 value 时，按源码顺序生成 `tab-1`、`tab-2` 等；同组 value 必须唯一。tabs 无 bind 时不用命名页面状态，有 bind 时对外公开当前 value。标签切换保留子内容状态，隐藏计时器暂停。accordion 内 open 初值在重置时恢复。
 
 if 的 when 为假时不显示内容，内部参数仍按第 4 节初始化。未知变量或类型错误在隐藏分支中仍是编译错误。
+
+`else` 是同级分支：必须紧跟在同一容器内的 `<if>` 之后。两者之间允许注释和空行，不允许其他内容。一个 `<if>` 最多一个 `<else>`；更多分支请在分支内嵌套 `<if>`。隐藏的 else 内容与普通隐藏分支一样保留状态并初始化绑定；条件无法计算时两个分支都隐藏。
+
+```markdown
+<toggle bind="annual" label="年度付款">
+
+<if when="{{ annual }}">
+应用 20% 年度折扣。
+</if>
+<else>
+按月付款。
+</else>
+```
 
 ### 7.1 跳转、颜色与分步阅读
 
@@ -667,14 +698,14 @@ node.id 为当前图解内唯一的 `[A-Za-z_][A-Za-z0-9_-]*`。edge 必填 from
 | --- | --- |
 | 参数输入 | input、textarea、number、slider、range-slider、coordinate、toggle、checkbox、date、select、choices、radio-group、multi-select、option |
 | 自带操作 | counter、timer、checklist、progress |
-| 组织内容 | panel、card、grid、tabs、tab、accordion、disclosure、if |
+| 组织内容 | panel、card、grid、gallery、gallery-item、tabs、tab、accordion、disclosure、if、else |
 | 跳转与正文 | jump、anchor、text、section |
 | 练习与分步 | quiz、steps、step |
 | 提示 | alert、badge、tooltip |
 | 声明与生成数据 | external、computed、const、validation、data-table、column |
 | 可视化 | table、chart、plot、timeline、diagram、node、edge |
 
-共 49 个标签名。`option`、`tab`、`disclosure`、`node`、`edge`、`step`、`column` 为父组件的结构子项。`external`、`computed`、`const`、`validation` 是文档声明，按标签解析但不渲染为控件。开头的 `<theme>` 声明是元数据，不计入这里。大部分文章只需 Markdown 和两三个输入/展示组件。普通金额可以直接写 `{{ total }} 元`；货币格式、统计卡片不作为入门必需品。
+共 52 个标签名。`option`、`tab`、`gallery-item`、`disclosure`、`node`、`edge`、`step`、`column` 为父组件的结构子项。`external`、`computed`、`const`、`validation` 是文档声明，按标签解析但不渲染为控件。开头的 `<theme>` 声明是元数据，不计入这里。大部分文章只需 Markdown 和两三个输入/展示组件。普通金额可以直接写 `{{ total }} 元`；货币格式、统计卡片不作为入门必需品。
 
 本规范不接受旧版 form、submit、button、each、list、spinner、stat、value 等标签，也不接受 set/reset 动作属性或 on-* 事件属性。面板的 reset 是固定布尔选项，不是可编程动作。
 

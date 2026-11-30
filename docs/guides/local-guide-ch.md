@@ -149,6 +149,20 @@
 
 `formatCurrency` 的参数依次是数值、货币代码、小数位和地区。`formatNumber`、`formatPercent`、`formatScientific` 的写法类似。
 
+转换、文本数组和日期也已内置：
+
+```markdown
+解析数字：{{ number('12.5') * 2 }}
+转回文本：{{ string(3) }}
+保留两位：{{ round(1.2345, 2) }}
+月份：{{ join(range(1, 4), '、') }}
+第二段：{{ split('a,b,c', ',')[1] }}
+截止：{{ dateAdd('2026-01-30', 3) }}
+可读日期：{{ formatDate('2026-02-02') }}
+```
+
+`number(text)` 接受十进制或科学计数文本，`string(value)` 把标量转回文本。`join` 拼接字符串或数字数组，`split` 生成字符串数组，`range(start, end)` 生成不含终点的数字数组。`round(value, digits)` 按小数位做数值舍入，`dateAdd` 增加天数或其他支持的时间单位，`formatDate` 使用受支持的地区格式。
+
 除零、类型错误或结果不是有限数字时，对应位置显示“无法计算”，其他内容继续更新。在 Markdown 表格中写逻辑或 `||` 时，要转义为 `\|\|`。
 
 ## 5. 输入控件
@@ -436,7 +450,7 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 
 ## 组块全集
 
-下面按用途列出 `local-draft-3` 的全部 49 个标签。“形态”一列说明写法：无正文组件不写结束标签，容器必须显式闭合，行内组件可以放进句子，子项只能出现在指定父容器内，声明不渲染为界面。
+下面按用途列出 `local-draft-3` 的全部 52 个标签。“形态”一列说明写法：无正文组件不写结束标签，容器必须显式闭合，行内组件可以放进句子，子项只能出现在指定父容器内，声明不渲染为界面。
 
 多数交互控件都支持 `label`、可选 `bind`、可选 `initial` 和动态 `disabled`。表中只列出常用的关键属性。
 
@@ -475,11 +489,14 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 | `panel` | 容器 | `title`、`reset=true` | 控件分组；重置内部状态 |
 | `card` | 容器 | `title` | 内容卡片；正文继续使用 Markdown |
 | `grid` | 容器 | `columns=2`（1–4） | 卡片网格；直接子项必须是 `card` |
+| `gallery` | 容器 | `label` 必填、`item-width=280`（180–480）；子项 `gallery-item` | 横向条带，支持吸附、滚轮、键盘与缩略图导航 |
+| `gallery-item` | 子项 | `label` 可选 | 一项 Markdown、图片或卡片内容 |
 | `tabs` | 容器 | `label`、`bind`、`initial`；子项 `tab` | 标签页；默认第一项 |
 | `tab` | 子项 | `label` 必填、`value` 可选 | 标签页子项；省略 `value` 时按顺序生成 |
 | `accordion` | 容器 | `label`；子项 `disclosure` | 折叠条目组 |
 | `disclosure` | 子项 | `label` 必填、`open=false` | 可展开条目；多个可同时打开 |
 | `if` | 容器 | `when` 必填，完整布尔插值 | 条件显示；条件为假时隐藏 |
+| `else` | 容器 | 无 | 否则分支；必须紧跟在同一容器内的 `if` 之后 |
 
 ### 跳转与文字样式
 
@@ -529,10 +546,10 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 | `node` | 子项 | `id` 必填且唯一、`label` 必填、`tone` 可动态 | 图解节点 |
 | `edge` | 子项 | `from`、`to` 必填、`label` | 图解连线 |
 
-以上共 49 个标签。`option`、`tab`、`disclosure`、`node`、`edge`、`step`、`column` 是结构子项，只能放在对应父容器内，不能单独使用。
+以上共 52 个标签。`option`、`tab`、`gallery-item`、`disclosure`、`node`、`edge`、`step`、`column` 是结构子项，只能放在对应父容器内，不能单独使用。
 
 `table` 和 `chart` 的 `bind`、`initial` 需要同时提供 `key`，用于公开选中行的稳定标识。`plot` 的每个 `$$...$$` 块定义一条显式、参数或隐式曲线，每个 `plot` 最多 16 条曲线。
 
-另有 `<theme name="default">`，写在正文之前，用于选择整份文档的主题。它是文档级元数据，不计入 49 个标签。
+另有 `<theme name="default">`，写在正文之前，用于选择整份文档的主题。它是文档级元数据，不计入 52 个标签。
 
-默认模式还支持 P0 HTML 的 `div`、`span`、`p`、`h1` 至 `h6` 等元素。其中 `div`、`p` 和 `h1` 至 `h6` 接受静态 `align`（`left`、`center`、`right`、`justify`）。这些是 HTML 元素，不计入上面的 49 个标签。
+默认模式还支持 P0 HTML 的 `div`、`span`、`p`、`h1` 至 `h6` 等元素。其中 `div`、`p` 和 `h1` 至 `h6` 接受静态 `align`（`left`、`center`、`right`、`justify`）。这些是 HTML 元素，不计入上面的 52 个标签。
