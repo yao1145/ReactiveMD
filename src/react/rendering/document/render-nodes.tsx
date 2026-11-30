@@ -16,7 +16,7 @@ import {
 } from './view-render-context';
 import type { LocalNode, LocalRuntime, LocalValue } from '../../../local/types';
 import { localHtmlAlign, localHtmlLinkRel } from '../../../contracts/html-names';
-import { createElement, Fragment, memo, type ReactNode } from 'react';
+import { createElement, Fragment, memo, useMemo, type ReactNode } from 'react';
 import { tableNumericColumns } from '../table/table-numeric-columns';
 import { HTML_TABLE_NAMES } from '../../../local/html/html-table';
 import { VisualFrame } from '../../../components/shared/visual-frame';
@@ -188,6 +188,25 @@ function branchSelection(env: ProjectionEnv, node: LocalNode): boolean | null {
 }
 
 /**
+ * One pair's branch selection. The value is keyed by the paired `<else>` node,
+ * so an `<else>` whose `<if>` was replaced (for example by an embedding
+ * fallback) cannot consume this pair's selection through the context. The
+ * record is memoized so unchanged pairs do not invalidate context consumers.
+ */
+const LocalBranchProvider = function LocalBranchProvider({
+  elseId,
+  ifShown,
+  children,
+}: {
+  elseId: string;
+  ifShown: boolean | null;
+  children: ReactNode;
+}) {
+  const value = useMemo(() => ({ elseId, ifShown }), [elseId, ifShown]);
+  return <LocalBranchContext.Provider value={value}>{children}</LocalBranchContext.Provider>;
+};
+
+/**
  * Runtime-free static fallback for the alternative branch. It mirrors the
  * direct static `<if>` rendering so a literal pair needs no component renderer.
  */
@@ -280,10 +299,14 @@ export function renderNodes(
     }
     const elseNode = nodes[elseIndex];
     output.push(
-      <LocalBranchContext.Provider key={nodeKey(env, node, index)} value={branchSelection(env, node)}>
+      <LocalBranchProvider
+        key={nodeKey(env, node, index)}
+        elseId={elseNode.id}
+        ifShown={branchSelection(env, node)}
+      >
         {renderOne(node, index)}
         {renderOne(elseNode, elseIndex)}
-      </LocalBranchContext.Provider>,
+      </LocalBranchProvider>,
     );
     index = elseIndex;
   }

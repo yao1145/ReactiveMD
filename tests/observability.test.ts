@@ -30,7 +30,7 @@ describe('local observability', () => {
     expect(JSON.stringify(report)).not.toContain('privateBinding');
     expect(JSON.stringify(report)).not.toContain('C:/Users/name');
     expect(report.document.sourceBytes).toBe(source.length);
-    expect(report.package.syntax).toBe('local-draft-3');
+    expect(report.package.syntax).toBe('local-draft-4');
     expect(report.diagnostics[0]).toMatchObject({
       phase: 'semantic', recoverable: false,
       details: { budget: 'maxCssBytes', limit: 12, actual: 16, unit: 'bytes' },

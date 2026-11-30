@@ -47,7 +47,7 @@ describe('external read-only data', () => {
       expect(runtime.snapshot().state.priceCny).toBeCloseTo(928.8, 10);
       const file = exportLocalState(runtime);
       expect(file.parameters).toEqual({ priceUsd: 129 });
-      expect(file.syntax).toBe('local-draft-3');
+      expect(file.syntax).toBe('local-draft-4');
     } finally {
       runtime.dispose();
     }

@@ -35,7 +35,7 @@
   },
   "protocols": {
     "sdk": "0.7.0",
-    "syntax": "local-draft-3",
+    "syntax": "local-draft-4",
     "component": "component-protocol-3",
     "theme": "reactive-md-theme-1"
   },

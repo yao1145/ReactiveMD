@@ -76,7 +76,7 @@ describe('published migrate command migration', () => {
     const result = run(['migrate', '-'], source);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.startsWith(bom)).toBe(true);
-    expect(result.stdout).toContain('<!-- reactive-md: local-draft-3 -->');
+    expect(result.stdout).toContain('<!-- reactive-md: local-draft-4 -->');
     expect(result.stdout).toContain('# Title\r\n\r\nBody text\r\n');
     expect(result.stdout).not.toContain('local-draft-1');
     expect(result.stderr).toBe('');
@@ -85,8 +85,27 @@ describe('published migrate command migration', () => {
   it('stamps the directive for an unversioned document with an explicit --from', () => {
     const result = run(['migrate', '--from', 'local-draft-1', '-'], '# Legacy\r\n');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('<!-- reactive-md: local-draft-3 -->');
+    expect(result.stdout).toContain('<!-- reactive-md: local-draft-4 -->');
     expect(result.stdout).toContain('# Legacy\r\n');
+  });
+
+  it('migrates local-draft-3 metadata and blocks activating else tags', () => {
+    const draft3 = file('draft3.reactive.md', '<!-- reactive-md: local-draft-3 -->\n\n# Draft three\n');
+    const check = run(['migrate', '--check', draft3]);
+    expect(check.status).toBe(1);
+    expect(check.stdout).toMatch(/local-draft-3 -> local-draft-4/);
+
+    const migrated = run(['migrate', draft3]);
+    expect(migrated.status, migrated.stderr).toBe(0);
+    expect(migrated.stdout).toContain('<!-- reactive-md: local-draft-4 -->');
+    expect(migrated.stdout).toContain('# Draft three');
+
+    const withElse = file('draft3-else.reactive.md', '<!-- reactive-md: local-draft-3 -->\n\n<else>Old literal</else>\n');
+    const blocked = run(['migrate', withElse]);
+    expect(blocked.status).toBe(1);
+    expect(blocked.stderr).toContain('becomes active');
+    expect(blocked.stderr).toContain('Tag else');
+    expect(readFileSync(withElse, 'utf8')).toContain('local-draft-3');
   });
 
   it('never overwrites the input and creates a new output exclusively', () => {
@@ -97,7 +116,7 @@ describe('published migrate command migration', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe('');
     expect(readFileSync(input, 'utf8')).toBe(source);
-    expect(readFileSync(output, 'utf8')).toContain('local-draft-3');
+    expect(readFileSync(output, 'utf8')).toContain('local-draft-4');
 
     const again = run(['migrate', input, '-o', output]);
     expect(again.status).toBe(2);
@@ -112,17 +131,17 @@ describe('published migrate command migration', () => {
 describe('published migrate --check and --json reports', () => {
   it('reports needed changes with exit 1 and current documents with exit 0', () => {
     const old = file('old.reactive.md', '<!-- reactive-md: local-draft-1 -->\n\n# Old\n');
-    const current = file('current.reactive.md', '<!-- reactive-md: local-draft-3 -->\n\n# Current\n');
+    const current = file('current.reactive.md', '<!-- reactive-md: local-draft-4 -->\n\n# Current\n');
     const unversioned = file('unversioned.reactive.md', '# Unversioned\n');
 
     const needs = run(['migrate', '--check', old]);
     expect(needs.status, needs.stderr).toBe(1);
-    expect(needs.stdout).toMatch(/Migration needed: local-draft-1 -> local-draft-3/);
+    expect(needs.stdout).toMatch(/Migration needed: local-draft-1 -> local-draft-4/);
     expect(readFileSync(old, 'utf8')).toContain('local-draft-1');
 
     const upToDate = run(['migrate', '--check', current]);
     expect(upToDate.status).toBe(0);
-    expect(upToDate.stdout).toMatch(/Already current: local-draft-3/);
+    expect(upToDate.stdout).toMatch(/Already current: local-draft-4/);
 
     const implicit = run(['migrate', '--check', unversioned]);
     expect(implicit.status).toBe(1);
@@ -140,7 +159,7 @@ describe('published migrate --check and --json reports', () => {
       ok: expect.any(Boolean),
       needsMigration: true,
       fromVersion: 'local-draft-1',
-      toVersion: 'local-draft-3',
+      toVersion: 'local-draft-4',
     });
     expect(Array.isArray(report.diagnostics)).toBe(true);
     expect(report).not.toHaveProperty('source');
@@ -156,10 +175,10 @@ describe('published migrate --check and --json reports', () => {
       ok: true,
       changed: true,
       fromVersion: 'local-draft-1',
-      toVersion: 'local-draft-3',
+      toVersion: 'local-draft-4',
     });
     expect(Array.isArray(report.edits)).toBe(true);
-    expect(report.source).toContain('<!-- reactive-md: local-draft-3 -->');
+    expect(report.source).toContain('<!-- reactive-md: local-draft-4 -->');
     expect(report.source).toContain('# Json');
   });
 
@@ -171,6 +190,6 @@ describe('published migrate --check and --json reports', () => {
     const report = JSON.parse(result.stdout);
     expect(report.output).toBe(output);
     expect(report).not.toHaveProperty('source');
-    expect(readFileSync(output, 'utf8')).toContain('local-draft-3');
+    expect(readFileSync(output, 'utf8')).toContain('local-draft-4');
   });
 });

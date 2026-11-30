@@ -4,7 +4,7 @@
 
 Add controls to Markdown, and the prose, calculations and charts update as the reader changes them. Open the [online Playground](https://yaozi.raricy.com/) and paste an example into the editor to try it in the preview.
 
-This guide uses the current working tree with syntax revision `local-draft-3`. Each section starts with a runnable example, then explains it. The complete tag reference is at the end.
+This guide uses the current working tree with syntax revision `local-draft-4`. Each section starts with a runnable example, then explains it. The complete tag reference is at the end.
 
 ## 1. Your first interactive document
 
@@ -60,7 +60,7 @@ Tags have two forms:
 
 Every input needs a `label`. Add `bind` when other content needs the value. When nothing reads the control, omit `bind`; for example, `<timer label="Focus" duration="60">` still works on its own.
 
-Parameter names use letters, digits and underscores, start with a letter or underscore, and are case-sensitive. `x`, `y`, `pi`, `e` and built-in function names are reserved. Put display text in `label`.
+Parameter names use letters, digits and underscores, start with a letter or underscore, and are case-sensitive. `x`, `y`, `pi`, `e` and the older built-in function names are reserved. The seven draft-4 helpers (`number`, `string`, `range`, `join`, `split`, `dateAdd`, `formatDate`) may also be parameter names; `name(` calls the function and a bare name reads the parameter. Put display text in `label`.
 
 Controls that share a parameter must have the same type. Numeric controls must also match `min`, `max` and `step`, and the parameter gets only one explicit `initial`.
 
@@ -450,7 +450,7 @@ Use inline code or code fences to show literal tags and expressions. Write `\{{ 
 
 ## Complete component reference
 
-The following tables list all 52 tags in `local-draft-3`, grouped by purpose. The "Form" column shows how each tag is written: a no-body component has no closing tag, a container must close explicitly, an inline component can sit inside a sentence, a child tag belongs inside its parent, and a declaration does not render as interface content.
+The following tables list all 52 tags in `local-draft-4`, grouped by purpose. The "Form" column shows how each tag is written: a no-body component has no closing tag, a container must close explicitly, an inline component can sit inside a sentence, a child tag belongs inside its parent, and a declaration does not render as interface content.
 
 Most interactive controls support `label`, optional `bind`, optional `initial` and dynamic `disabled`. The tables list the key attributes only. `number`/`slider` and `date` bounds and `required` may use one interpolation, such as `max="{{ rooms * 4 }}"`; narrowing a range keeps the current value and shows a field error instead of clamping it.
 

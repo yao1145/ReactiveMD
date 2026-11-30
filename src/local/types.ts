@@ -230,7 +230,7 @@ export interface LocalDocument {
   /** Registry fingerprint carried through compilation, Worker cloning and patches. */
   componentConfigKey?: string;
   /** Effective syntax revision; absent on older hand-built runtime documents. */
-  syntaxVersion?: 'local-draft-3';
+  syntaxVersion?: 'local-draft-4';
   /**
    * Policy on legacy whole-document HTML results. Mixed-source compilers
    * record author content in `capabilities`.
@@ -576,4 +576,4 @@ export const localKey = (node: LocalNode): string => node.attrs?.bind ?? `@${nod
 
 
 /** The local syntax revision accepted and rendered by this build. */
-export const LOCAL_SYNTAX_VERSION = 'local-draft-3' as const;
+export const LOCAL_SYNTAX_VERSION = 'local-draft-4' as const;

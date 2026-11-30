@@ -234,7 +234,9 @@ export function addDates(date: string, amount: number, unit = 'days'): string {
   if (!Number.isFinite(amount)) domain('dateAdd amount must be a finite number.');
   const timestamp = parseUtcDate(date) + amount * divisor;
   if (!Number.isFinite(timestamp)) domain('dateAdd result must be a valid calendar date.');
-  const result = new Date(timestamp);
+  // `new Date` clips a fractional time value toward zero, so -0.5 ms would stay
+  // on the starting day. The containing millisecond is the floor instead.
+  const result = new Date(Math.floor(timestamp));
   if (!Number.isFinite(result.getTime())) domain('dateAdd result must be a valid calendar date.');
   let text: string;
   try {

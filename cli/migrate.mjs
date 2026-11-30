@@ -6,7 +6,7 @@ import { assertDistinctPaths } from './fs-utils.mjs';
 import { migrateHelp } from './help.mjs';
 import { loadCore } from './package.mjs';
 
-const FROM_VERSIONS = ['local-draft-1', 'local-draft-2'];
+const FROM_VERSIONS = ['local-draft-1', 'local-draft-2', 'local-draft-3', 'local-draft-4'];
 
 const MESSAGES = {
   missingInput: {

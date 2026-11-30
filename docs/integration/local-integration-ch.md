@@ -327,7 +327,7 @@ if (result.ok) {
 - 成功：`{ ok: true; document: LocalDocument; diagnostics: Diagnostic[] }`
 - 失败：`{ ok: false; diagnostics: Diagnostic[] }`
 
-语法问题通过诊断返回；当前构建只接受 `local-draft-3`。显式旧修订指令会以 `local.version.*` 诊断拒绝；无指令源码保持当前修订的行为。源码上限为 1,000,000 字符。`document` 是当前运行时对象，不应当作持久化格式。
+语法问题通过诊断返回；当前构建只接受 `local-draft-4`。显式旧修订指令会以 `local.version.*` 诊断拒绝；无指令源码保持当前修订的行为。源码上限为 1,000,000 字符。`document` 是当前运行时对象，不应当作持久化格式。
 
 宿主可以为单次编译设置语法节点预算：
 
@@ -410,7 +410,7 @@ const migrated = migrateLocalSource(source, { fromVersion: 'local-draft-1' });
 
 `inspectLocalSourceVersion` 返回声明修订、用于判定的修订、当前编译器是否支持、指令位置和版本诊断。`checkLocalUpgrade` 返回 `ok`、`fromVersion`、`toVersion`、`needsMigration` 和诊断。`migrateLocalSource` 在此基础上增加 `source`、`changed` 和准确的 `edits`。
 
-`LocalUpgradeOptions` 提供 `fromVersion` 和 `allowSemanticChanges`。无版本声明的历史文档需要 `fromVersion: 'local-draft-1'`。显式 `fromVersion` 与声明不一致时被拒绝。迁移源接受 `local-draft-1`、`local-draft-2` 和 `local-draft-3`。
+`LocalUpgradeOptions` 提供 `fromVersion` 和 `allowSemanticChanges`。无版本声明的历史文档需要匹配的 `fromVersion: 'local-draft-1'`、`'local-draft-2'` 或 `'local-draft-3'`。显式 `fromVersion` 与声明不一致时被拒绝。迁移源接受 `local-draft-1` 至 `local-draft-3` 以及当前的 `local-draft-4`。
 
 迁移只改元数据指令，保留正文原始字节、BOM 和 CRLF，并且幂等。生成结果前会阻止保留绑定、新增可识别标签、编译错误和文本控件长度语义变化。完整检查与 CLI 见[源码修订与迁移](../compatibility/source-versioning-ch.md)。
 
@@ -550,7 +550,7 @@ scheduler.schedule(source);
 
 ### 其他核心导出
 
-- `LOCAL_SYNTAX_VERSION`：当前为字面量 `'local-draft-3'`。用它记录文档所用的语法修订。
+- `LOCAL_SYNTAX_VERSION`：当前为字面量 `'local-draft-4'`。用它记录文档所用的语法修订。
 - `compileExpression(source: string)`：返回带 `source`、`dependencies`、`evaluate(env)` 和 `inferType(env)` 的对象；失败抛出 `LocalExpressionError`。
 - `LocalExpressionError`：包含 `code` 和 `offset`。
 - `compileLatex(source: string)`：返回带 `source`、`dependencies` 和 `evaluate(x, env, budget?)` 的对象；失败抛出带 `code`、`offset` 的错误。

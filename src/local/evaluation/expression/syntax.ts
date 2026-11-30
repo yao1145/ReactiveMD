@@ -7,6 +7,7 @@ import {
   MAX_AST_NODES,
   MAX_PARSE_DEPTH,
   MAX_STRING_LENGTH,
+  RESERVED_NAMES,
   type BuiltinName,
 } from './values';
 import type { LocalValue } from '../../types';
@@ -419,7 +420,9 @@ export class Parser {
       if (FORBIDDEN_NAMES.has(name)) {
         throw new LocalExpressionError('expression-forbidden-name', `Name "${name}" is not allowed.`, token.start);
       }
-      if (BUILTIN_SET.has(name)) {
+      // Built-in function names that are not reserved read as ordinary
+      // variables; only the older names stay call-only.
+      if (BUILTIN_SET.has(name) && RESERVED_NAMES.has(name)) {
         throw new LocalExpressionError('expression-syntax', `Function ${name} must be called with parentheses.`, token.start);
       }
       if (!this.dependencySet.has(name)) {

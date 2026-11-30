@@ -39,11 +39,11 @@ describe('document declaration blocks', () => {
   });
 
   it('shares the leading region with the theme and version declarations', () => {
-    const source = '<!-- reactive-md: local-draft-3 -->\n<theme name="default">\n<css>a{color:red}</css>\n\n# Body';
+    const source = '<!-- reactive-md: local-draft-4 -->\n<theme name="default">\n<css>a{color:red}</css>\n\n# Body';
     const parsed = parseLocal(source);
     expect(parsed.diagnostics).toEqual([]);
     expect(parsed.theme).toBe('default');
-    expect(parsed.versionDeclaration?.version).toBe('local-draft-3');
+    expect(parsed.versionDeclaration?.version).toBe('local-draft-4');
     expect(of(parsed.nodes, 'authorCss')[0].value).toBe('a{color:red}');
   });
 

@@ -2,11 +2,13 @@
 
 **English** · [中文](local-interaction-syntax-ch.md)
 
-Syntax identifier: `local-draft-3`, 2026-10-31. If this is your first time with the syntax, read the [beginner guide](../guides/local-guide-en.md) first; this document is the complete specification. Hosts select local interaction mode through `compileLocal` and `LocalReactiveDocument`, see [integration notes](../integration/local-integration-en.md). See [Versions and compatibility](../compatibility/compatibility-en.md) for package version relationships, 0.x compatibility rules and migration, and [Source revisions and migration](../compatibility/source-versioning-en.md) for the optional revision directive and `reactive-md migrate`. Complete examples are in the [example index](../../examples/local/README.md).
+Syntax identifier: `local-draft-4`, 2026-11-30. If this is your first time with the syntax, read the [beginner guide](../guides/local-guide-en.md) first; this document is the complete specification. Hosts select local interaction mode through `compileLocal` and `LocalReactiveDocument`, see [integration notes](../integration/local-integration-en.md). See [Versions and compatibility](../compatibility/compatibility-en.md) for package version relationships, 0.x compatibility rules and migration, and [Source revisions and migration](../compatibility/source-versioning-en.md) for the optional revision directive and `reactive-md migrate`. Complete examples are in the [example index](../../examples/local/README.md).
 
 ## 1. Positioning and scope
 
 Named values, formatting and date functions, cross-field validation, conditional tones, arrays and bounded table-row generation are part of this revision: [5.4 Named values](#54-named-values), [5.5 Formatting, strings and dates](#55-formatting-strings-and-dates), [5.6 Arrays and aggregates](#56-arrays-and-aggregates), [4.4 Cross-field validation](#44-cross-field-validation), [7.2 Conditional tones](#72-conditional-tones) and [9.5 Generated tables](#95-generated-tables).
+
+`local-draft-4` adds the sibling `<else>` branch and the conversion, collection, rounding and date helpers. Sources that explicitly declared `local-draft-3` must migrate before this engine accepts them; the seven new helper names may still be used as binding and declaration names.
 
 See [Diagnostics and counting rules](diagnostics-counting-en.md) for source positions, text lengths and resource units. String `len()` and text-control length constraints count Unicode code points.
 
@@ -16,7 +18,7 @@ The base language requires only two connection rules: `bind` names an input, and
 
 This revision does not include external service calls, form submission, asynchronous resources, named actions, event handlers, programmable collection edits, general loop templates or arbitrary scripts. Legacy `state/data/computed/actions` configuration blocks are not part of this syntax. Expressions can produce string or numeric arrays; checklist and multi-select components produce string arrays. Tables can use prose Markdown or bounded local row generation through `data-table`.
 
-By default a document only keeps in-memory state for the current instance. Reopening starts from initial values; persistence is not part of the author syntax. No language version declaration, component import or YAML is required. A document may optionally declare its revision with one `<!-- reactive-md: local-draft-3 -->` line in the prologue, before the theme and body; unversioned documents use the current revision. See [Source revisions and migration](../compatibility/source-versioning-en.md). Hosts should explicitly select draft parsing mode and must not guess by mixing old and new syntax.
+By default a document only keeps in-memory state for the current instance. Reopening starts from initial values; persistence is not part of the author syntax. No language version declaration, component import or YAML is required. A document may optionally declare its revision with one `<!-- reactive-md: local-draft-4 -->` line in the prologue, before the theme and body; unversioned documents use the current revision. See [Source revisions and migration](../compatibility/source-versioning-en.md). Hosts should explicitly select draft parsing mode and must not guess by mixing old and new syntax.
 
 Documents may select a theme with `<theme name="default">` before the body; omission uses `default`. This is static metadata, not a component. Custom themes must be registered by the host and support both color schemes; see the [theme protocol](theme-protocol-en.md).
 
@@ -117,7 +119,7 @@ The parser identifies code, math regions and tag boundaries first, then interpre
 
 ### 4.1 Naming and types
 
-`bind` uses `[A-Za-z_][A-Za-z0-9_]*` and is case-sensitive. Variable types are determined by the component, not guessed from text content. `x`, `y`, `pi`, `e`, `true`, `false`, `null` and expression built-in function names are reserved.
+`bind` uses `[A-Za-z_][A-Za-z0-9_]*` and is case-sensitive. Variable types are determined by the component, not guessed from text content. `x`, `y`, `pi`, `e`, `true`, `false`, `null` and the pre-draft-4 expression function names are reserved. The draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` may also be bindings or declarations; a following `(` selects the call form.
 
 | Component | Public value | Default initial value |
 | --- | --- | --- |
@@ -277,7 +279,7 @@ A failed calculation propagates its expression error when a consumer reads it. T
 
 Declaration diagnostics use `local.computation.*`: `placement`, `name`, `reserved`, `duplicate`, `value`, `unknown`, `cycle`, `const`, `expression` and `budget`. Expression type errors keep the existing `local.expression.*` codes, and diagnostics include source ranges, lines and columns. The graph uses an iterative dependency order, so long chains do not require recursive evaluation. Existing source, syntax-node, expression and value budgets still apply, and cycle reports are capped by the diagnostic budget.
 
-Expression function names are reserved identifiers. A binding or declaration cannot use `sum`, `formatNumber`, `dateDiff` or any other function listed in [5.1](#51-expression-set); the compiler reports the conflict with a reserved-name diagnostic. Rename the name and its references.
+The older expression function names are reserved identifiers. A binding or declaration cannot use `sum`, `formatNumber`, `dateDiff` or any other pre-draft-4 function listed in [5.1](#51-expression-set); the compiler reports the conflict with a reserved-name diagnostic. The seven draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` are not reserved: a name followed by `(` is a function call, and a bare name is a variable reference.
 
 ### 5.5 Formatting, strings and dates
 
@@ -339,7 +341,7 @@ Indexing is zero based: `values[0]` reads the first element. The index must be a
 
 `len` counts both kinds of array. `contains` accepts a string member for a string array, a number for a numeric array, and a substring for a string. Every array is bounded by 10,000 elements; array literals also consume the existing expression-length, AST-node and evaluation budgets. The total contents of a string array keep the existing character budget. Returned runtime arrays are copied, and snapshot arrays are frozen.
 
-`range(start, end, step)` returns a start-inclusive, end-exclusive numeric array; `step` defaults to `1` and may be negative. A step of zero is an error, a step that cannot advance returns an empty array, and results beyond 10,000 items are an error. `join(values, separator)` accepts a string or numeric array and returns a string; the separator defaults to a comma, and numeric members use plain JavaScript number text rather than locale formatting. `split(text, separator)` returns a string array split by a literal separator; an empty separator splits into Unicode code points. `split` and `range` share the 10,000-item array limit, and `join` keeps the 100,000-character string limit.
+`range(start, end, step)` returns a start-inclusive, end-exclusive numeric array; `step` defaults to `1` and may be negative. Comparisons use the represented JavaScript numbers. A step of zero or a step too small to advance at the current magnitude is an error, a step pointing away from the end returns an empty array, and results beyond 10,000 items are an error. `join(values, separator)` accepts a string or numeric array and returns a string; the separator defaults to a comma, and numeric members use plain JavaScript number text rather than locale formatting. `split(text, separator)` returns a string array split by a literal separator; an empty separator splits into Unicode code points. `split` and `range` share the 10,000-item array limit, and `join` keeps the 100,000-character string limit.
 
 | Function | Result |
 | --- | --- |

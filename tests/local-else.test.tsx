@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
-import type { LocalDocument, LocalRuntime, LocalValue } from '../src/local/types';
+import type { LocalDocument, LocalNode, LocalRuntime, LocalValue } from '../src/local/types';
 import { LocalDocumentView } from '../src/react/rendering/document/LocalDocumentView';
 import { renderLocalStaticMarkup } from '../src/react/server';
 
@@ -119,6 +119,69 @@ describe('<else> branches', () => {
       expect(tags(next).map(hidden)).toEqual([true, false, false, true]);
       expect(next).toContain('B branch.');
       expect(next).toContain('C branch.');
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('hides an orphan else whose inner if was replaced by a fallback node', () => {
+    // Regression: the outer pair wraps both branches in one context. When the
+    // inner `<if>` is replaced (embedding fallback) but its `<else>` survives,
+    // that inner else must not consume the outer pair's selection.
+    const source = [
+      '<toggle bind="show" label="Show">',
+      '',
+      '<if when="{{ show }}">',
+      'Outer then.',
+      '</if>',
+      '<else>',
+      'Outer else.',
+      '<if when="{{ show }}">',
+      'Inner then.',
+      '</if>',
+      '<else>',
+      'Inner else.',
+      '</else>',
+      '</else>',
+    ].join('\n');
+    const document = compile(source);
+    const runtime = createLocalRuntime(document);
+    const elseTags = (value: string) => [...value.matchAll(/<div[^>]*class="local-if md-if local-else"[^>]*>/g)].map(match => match[0]);
+    try {
+      const before = renderWith(document, runtime);
+      // The intact nested pair shows the inner else while the outer one is shown.
+      expect(elseTags(before).map(hidden)).toEqual([false, false]);
+
+      const replaceInnerIf = (nodes: LocalNode[]): LocalNode[] => nodes.map(node => {
+        if (node.type !== 'component' || node.name !== 'else') return node;
+        return {
+          ...node,
+          children: (node.children ?? []).map(child =>
+            child.type === 'component' && child.name === 'if'
+              ? { ...child, type: 'fallback', value: '<if when="{{ show }}">' }
+              : child),
+        };
+      });
+      const mutated: LocalDocument = { ...document, nodes: replaceInnerIf(document.nodes) };
+      const mutatedRuntime = createLocalRuntime(mutated);
+      try {
+        mutatedRuntime.setParameter('show', false);
+        let html = '';
+        expect(() => {
+          html = renderWith(mutated, mutatedRuntime);
+        }).not.toThrow();
+
+        const tags = elseTags(html);
+        expect(tags).toHaveLength(2);
+        expect(hidden(tags[0])).toBe(false);
+        expect(hidden(tags[1])).toBe(true);
+        expect(html).toContain('Outer else.');
+        expect(html).not.toContain('Inner then.');
+        // The replaced source stays visible as inert fallback text.
+        expect(html).toContain('local-fallback');
+      } finally {
+        mutatedRuntime.dispose();
+      }
     } finally {
       runtime.dispose();
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal, createLocalRuntime, formatLocalDiagnostic } from '../src/local';
 
-const header = '<!-- reactive-md: local-draft-3 -->';
+const header = '<!-- reactive-md: local-draft-4 -->';
 
 describe('source syntax revision gate', () => {
   it('rejects an unsupported explicit version before evaluating declarations', () => {
@@ -11,9 +11,11 @@ describe('source syntax revision gate', () => {
     expect(formatLocalDiagnostic(result.diagnostics[0], 'zh')).toContain('local-draft-99');
   });
 
-  it('requires migration for an explicitly historical revision', () => {
-    expect(compileLocal('<!-- reactive-md: local-draft-1 -->\n# Old').diagnostics)
-      .toEqual([expect.objectContaining({ code: 'local.version.unsupported', severity: 'error' })]);
+  it('requires migration for explicitly historical revisions', () => {
+    for (const revision of ['local-draft-1', 'local-draft-3']) {
+      expect(compileLocal(`<!-- reactive-md: ${revision} -->\n# Old`).diagnostics)
+        .toEqual([expect.objectContaining({ code: 'local.version.unsupported', severity: 'error' })]);
+    }
   });
 
   it('accepts an explicit revision, BOM, comments and a theme without shifting positions', () => {
@@ -21,9 +23,9 @@ describe('source syntax revision gate', () => {
     const result = compileLocal(source);
     expect(result.diagnostics).toEqual([]);
     if (!result.ok) throw new Error('Expected a valid document');
-    expect(result.document.syntaxVersion).toBe('local-draft-3');
+    expect(result.document.syntaxVersion).toBe('local-draft-4');
     expect(result.document.versionDeclaration).toEqual({
-      version: 'local-draft-3', range: { start: source.indexOf(header), end: source.indexOf(header) + header.length },
+      version: 'local-draft-4', range: { start: source.indexOf(header), end: source.indexOf(header) + header.length },
     });
     expect(result.document.nodes.find(node => node.name === 'number')?.range.start).toBe(source.indexOf('<number'));
     const runtime = createLocalRuntime(result.document);
@@ -34,7 +36,7 @@ describe('source syntax revision gate', () => {
     const result = compileLocal('<number bind="n" label="Count">');
     expect(result.diagnostics).toEqual([]);
     if (!result.ok) throw new Error('Expected a valid document');
-    expect(result.document.syntaxVersion).toBe('local-draft-3');
+    expect(result.document.syntaxVersion).toBe('local-draft-4');
     expect(result.document.versionDeclaration).toBeUndefined();
   });
 
@@ -42,7 +44,7 @@ describe('source syntax revision gate', () => {
     [`${header}\n${header}\n# Body`, 'local.version.duplicate'],
     ['<!-- reactive-md: something -->\n# Body', 'local.version.malformed'],
     ['<!-- reactive-md local-draft-99 -->\n# Body', 'local.version.malformed'],
-    ['<!-- reactive-md: local-draft-3\n# Body', 'local.version.malformed'],
+    ['<!-- reactive-md: local-draft-4\n# Body', 'local.version.malformed'],
     [`# Body\n${header}`, 'local.version.placement'],
     [`<theme name="default">\n${header}\n# Body`, 'local.version.placement'],
     [`<panel>\n${header}\n</panel>`, 'local.version.placement'],

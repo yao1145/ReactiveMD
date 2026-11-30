@@ -11,8 +11,8 @@ Reactive MD is currently a 0.x preview. This page covers package versions, synta
 | Package version | `0.9.3` | Stable release, 2026-11-27 |
 | Distribution tags | `latest`: `0.9.3` | `next` is maintained independently; query npm when selecting that channel |
 | SDK contract | `0.7.0` | `LOCAL_SDK_VERSION`; independent of the package version and unchanged by `0.9.3` |
-| Syntax version | `local-draft-3` | `LOCAL_SYNTAX_VERSION`; this revision is the only one accepted by the package |
-| Source revision directive | Optional `<!-- reactive-md: local-draft-3 -->` | One line in the document prologue; unversioned source keeps current-revision behavior |
+| Syntax version | `local-draft-4` | `LOCAL_SYNTAX_VERSION`; this revision is the only one accepted by the working tree. Published `0.9.3` remains `local-draft-3` until the next minor release |
+| Source revision directive | Optional `<!-- reactive-md: local-draft-4 -->` | One line in the document prologue; unversioned source keeps current-revision behavior |
 | Component protocol | `component-protocol-3` | Contribution and acceptance contract, see [Component protocol](../development/component-protocol-en.md); not a runtime version selection parameter |
 | Theme protocol | `reactive-md-theme-1` | Document themes and host CSS integration |
 | Authoring entry | `reactive-md/authoring` | Schema, catalog and editor helpers, without React or CSS |
@@ -39,7 +39,7 @@ One package version corresponds to exactly one syntax revision. Before upgrading
 
 ## Explicit source revisions
 
-A source may declare its revision with one `<!-- reactive-md: local-draft-3 -->` line in the prologue. Unversioned source is read as the current revision, without a new warning. An explicit older (for example `local-draft-1` or `local-draft-2`) or unknown revision is rejected with a `local.version.*` diagnostic and no runtime is created; declaring an old revision does not select an old parser. Malformed, duplicate and misplaced directives are rejected the same way.
+A source may declare its revision with one `<!-- reactive-md: local-draft-4 -->` line in the prologue. Unversioned source is read as the current revision, without a new warning. An explicit older (for example `local-draft-1`, `local-draft-2` or `local-draft-3`) or unknown revision is rejected with a `local.version.*` diagnostic and no runtime is created; declaring an old revision does not select an old parser. Malformed, duplicate and misplaced directives are rejected the same way.
 
 Readers built before this directive existed, including `0.3.1`, treat it as an ordinary comment and do not enforce the check. Migrate old documents before relying on it. `inspectLocalSourceVersion`, `checkLocalUpgrade` and `migrateLocalSource` expose the declaration outside the compiler, and `reactive-md migrate` performs the single-source metadata migration. See [Source revisions and migration](source-versioning-en.md).
 
@@ -86,11 +86,11 @@ Regression data in [the historical corpus](../../examples/conformance/history/v0
 
 `0.4.0` establishes `local-draft-2`. Unversioned source that uses supported `local-draft-1` forms remains valid; an explicit `local-draft-1` declaration is rejected until migrated. The build now recognizes 15 additional tag names: the ten `local-draft-2` components plus `computed`, `const`, `validation`, `data-table` and `column`. Text that previously displayed as an unknown or literal tag now parses as a component or declaration; move literal examples into code spans or fences. The leading `<theme>` declaration is document metadata and is not counted as a component. See [0.4.0 release and migration](../releases/release-0.4.0-en.md) for the complete rename and upgrade checklist.
 
-Author-visible syntax changes establish a new syntax revision, such as `local-draft-3`, and raise the minor version and update `LOCAL_SYNTAX_VERSION`. Changes to the core or React API are also recorded in the changelog. The project does not rewrite document bodies automatically. `reactive-md migrate` moves one source's metadata declaration and blocks body-level conflicts; after upgrading, authors or hosts complete any remaining source changes according to the record.
+Author-visible syntax changes establish a new syntax revision, such as `local-draft-4`, and raise the minor version and update `LOCAL_SYNTAX_VERSION`. Changes to the core or React API are also recorded in the changelog. The project does not rewrite document bodies automatically. `reactive-md migrate` moves one source's metadata declaration and blocks body-level conflicts; after upgrading, authors or hosts complete any remaining source changes according to the record.
 
-Legacy configuration syntax is not part of `local-draft-3`. Common replacements:
+Legacy configuration syntax is not part of `local-draft-4`. Common replacements:
 
-| Old form | What to do in `local-draft-3` |
+| Old form | What to do in `local-draft-4` |
 | --- | --- |
 | Directives such as `:::card`, `:::row` | Tags such as `<card>`, `<grid>` |
 | YAML `state:` declaring parameters | `bind` and `initial` on controls |

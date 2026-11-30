@@ -493,7 +493,7 @@ IIFE 产物，暴露全局 `ReactiveMD`，加载时对 `application/reactive-md+
 | --- | --- | --- |
 | 包版本 | `0.9.3` | 引擎发布 |
 | SDK 契约 | `0.7.0`（`LOCAL_SDK_VERSION`） | 组件、预设与配置清单 |
-| 语法修订 | `local-draft-3`（`LOCAL_SYNTAX_VERSION`） | 文档源码 |
+| 语法修订 | `local-draft-4`（`LOCAL_SYNTAX_VERSION`） | 文档源码 |
 | 状态文件 | `reactive-md-state/v1`（`LOCAL_STATE_FORMAT`） | 导出的参数 |
 | 组件状态 | `reactive-md-component-state/v1` | 组件状态 sidecar |
 | HTML 信封 | `reactive-md-html/v1`、`reactive-md-html/v2` | 单文件导出 |

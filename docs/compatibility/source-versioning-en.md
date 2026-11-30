@@ -9,7 +9,7 @@ This page covers explicit source revisions, how the compiler treats them, and th
 A source declares its revision with one HTML comment on its own line:
 
 ```markdown
-<!-- reactive-md: local-draft-3 -->
+<!-- reactive-md: local-draft-4 -->
 ```
 
 The directive belongs to the document prologue, before the `<theme>` declaration and before any body content. A BOM, blank lines and ordinary Markdown comments may precede it. Exactly one directive is allowed.
@@ -20,9 +20,9 @@ Compilation behavior:
 
 | Source | Result |
 | --- | --- |
-| No directive | Parsed as the current revision `local-draft-3`; no new warning |
-| `local-draft-3` | Parsed normally |
-| `local-draft-1` or `local-draft-2` | Rejected with a `local.version.*` diagnostic; migrate first |
+| No directive | Parsed as the current revision `local-draft-4`; no new warning |
+| `local-draft-4` | Parsed normally |
+| `local-draft-1`, `local-draft-2` or `local-draft-3` | Rejected with a `local.version.*` diagnostic; migrate first |
 
 | Unknown, malformed, duplicate or misplaced directive | Rejected with a `local.version.*` diagnostic |
 
@@ -53,7 +53,7 @@ const info = inspectLocalSourceVersion(source);
 - `range` locates the directive in the original source, or is `null` when there is none.
 - `diagnostics` reports malformed, duplicate, misplaced, old or unknown declarations using the `local.version.*` prefix.
 
-An unversioned source reports `declaredVersion: null`, `effectiveVersion: 'local-draft-3'`, `supported: true` and no version diagnostic.
+An unversioned source reports `declaredVersion: null`, `effectiveVersion: 'local-draft-4'`, `supported: true` and no version diagnostic.
 
 ## Check an upgrade
 
@@ -64,7 +64,7 @@ const check = checkLocalUpgrade(source);
 // {
 //   ok: boolean,
 //   fromVersion: string,
-//   toVersion: 'local-draft-3',
+//   toVersion: 'local-draft-4',
 //   needsMigration: boolean,
 //   diagnostics: Diagnostic[]
 // }
@@ -81,7 +81,7 @@ type LocalUpgradeOptions = {
 const check = checkLocalUpgrade(oldSource, { fromVersion: 'local-draft-1' });
 ```
 
-An unversioned historical document requires `fromVersion: 'local-draft-1'` to receive the draft-1 checks. When an explicit `fromVersion` disagrees with the declaration, the check is rejected. `local-draft-1`, `local-draft-2` and the current `local-draft-3` are accepted as migration sources; legacy YAML revisions and unknown names are rejected.
+An unversioned historical document requires `fromVersion: 'local-draft-1'`, `'local-draft-2'` or `'local-draft-3'` to receive the matching checks. When an explicit `fromVersion` disagrees with the declaration, the check is rejected. `local-draft-1` through `local-draft-3` and the current `local-draft-4` are accepted as migration sources; legacy YAML revisions and unknown names are rejected.
 
 `needsMigration` is `true` when the source needs a new or different directive. An unversioned source needs the current directive stamped; a current source is already complete; a draft-1 source needs its directive replaced. `ok` is `false` when a blocker prevents a safe migration even though the version change itself is recognized.
 
@@ -94,7 +94,7 @@ const result = migrateLocalSource(oldSource, { fromVersion: 'local-draft-1' });
 // {
 //   ok: boolean,
 //   fromVersion: string,
-//   toVersion: 'local-draft-3',
+//   toVersion: 'local-draft-4',
 //   needsMigration: boolean,
 //   diagnostics: Diagnostic[],
 //   source: string,
@@ -105,14 +105,22 @@ const result = migrateLocalSource(oldSource, { fromVersion: 'local-draft-1' });
 
 Migration stamps or replaces the metadata comment and preserves the body. It keeps original body bytes, a UTF-8 BOM and CRLF line endings, and is idempotent: migrating an already current source returns `changed: false` and the same text. `edits` locates each replacement. A blocked migration produces no migrated output, and the caller's input remains unchanged.
 
-Before moving `local-draft-1` source to `local-draft-3`, migration blocks:
+Before moving `local-draft-1` source to `local-draft-4`, migration blocks:
 
-- bindings that use one of the 24 newly reserved expression names: `sum`, `average`, `minOf`, `maxOf`, `formatNumber`, `formatPercent`, `formatScientific`, `formatCurrency`, `trim`, `lower`, `upper`, `startsWith`, `endsWith`, `replace`, `slice`, `dateCompare`, `dateDiff`, `number`, `string`, `range`, `join`, `split`, `dateAdd`, `formatDate`;
+- bindings that use one of the 17 newly reserved expression names: `sum`, `average`, `minOf`, `maxOf`, `formatNumber`, `formatPercent`, `formatScientific`, `formatCurrency`, `trim`, `lower`, `upper`, `startsWith`, `endsWith`, `replace`, `slice`, `dateCompare`, `dateDiff`;
 - the newly recognized tag names outside code: `jump`, `anchor`, `text`, `section`, `multi-select`, `range-slider`, `coordinate`, `quiz`, `steps`, `step`, `computed`, `const`, `validation`, `data-table`, `column`, `external`, `else`;
 - array syntax or calls to newly introduced built-ins in expressions; text inside string literals does not trigger this check;
 - current compile errors in the source.
 
 Diagnostics report precise source positions. Migration does not rename identifiers, rewrite expressions or activate formerly inert tags. Those are source changes for the author.
+
+### Draft-3 to draft-4
+
+An ordinary `local-draft-3` source migrates by replacing the declaration with `local-draft-4`; the body stays unchanged. Draft-4 activates the sibling `<else>` branch and adds the conversion, collection, rounding and date helpers.
+
+Every `<else>` outside code spans, code fences, comments and inert fallback regions blocks migration with `local.upgrade.tag` at its source range, whether or not it follows an `<if>`. The author decides whether to preserve it as literal code or turn it into a real paired branch, then runs migration again. Examples inside code and comments do not block.
+
+The seven new helper names are not reserved: `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` remain valid binding and declaration names. A name followed by `(` is a call and a bare name is a variable reference, so existing documents that used these words as parameters need no rename and are not blocked.
 
 Text controls need one explicit compatibility decision. An `input` or `textarea` with `min-length` greater than zero, or with a `max-length`, changes reader semantics for astral Unicode: draft-2 counts Unicode code points while draft-1 counted UTF-16 code units. Migration blocks these controls unless semantic changes are allowed:
 
@@ -142,7 +150,7 @@ reactive-md migrate old.reactive.md --from local-draft-1 --accept-semantic-chang
 | Option | Meaning |
 | --- | --- |
 | `[file\|-]` | Input file, or `-` for standard input |
-| `--from local-draft-1\|local-draft-2\|local-draft-3` | Source revision; defaults to the declaration or the current revision |
+| `--from local-draft-1\|local-draft-2\|local-draft-3\|local-draft-4` | Source revision; defaults to the declaration or the current revision |
 | `--check` | Report whether migration is needed; never writes |
 | `--json` | Structured report on standard output; the only stdout content |
 | `-o, --output <file>` | Create a new file; refuses any existing path, including the input |
@@ -157,6 +165,6 @@ The command migrates one source at a time. This build has no `--write` mode, no 
 
 ## Scope
 
-Migration handles the declared metadata change and checks whether the body can cross the revision boundary. It is not a legacy reader: it does not interpret YAML `state`/`data`/`computed`/`actions` blocks, directives or other pre-draft syntax, and it does not rewrite the body. Source that already fails to compile under `local-draft-3` stays blocked until the author fixes the reported positions.
+Migration handles the declared metadata change and checks whether the body can cross the revision boundary. It is not a legacy reader: it does not interpret YAML `state`/`data`/`computed`/`actions` blocks, directives or other pre-draft syntax, and it does not rewrite the body. Source that already fails to compile under `local-draft-4` stays blocked until the author fixes the reported positions.
 
-`0.8.0` keeps `local-draft-3` as the only accepted revision and adds no new source revision. The directive rules, migration API and CLI options on this page apply unchanged, so a document that compiles under `0.7.0` needs no migration for `0.8.0`. Migrating from `local-draft-1` or `local-draft-2` still targets `local-draft-3`; migration from `local-draft-2` continues to block newly active `<external>` and `<else>` tags and requires the author to preserve them as literal code first. `0.9.3` is available on `latest` and continues to use `local-draft-3`.
+`0.9.3` is available on `latest` and uses `local-draft-3`. The next minor release introduces `local-draft-4`: ordinary draft-3 sources migrate by metadata replacement, while any `<else>` blocks until the author preserves it as literal code or converts it into a real paired branch. Migration from `local-draft-2` blocks newly active `<external>` and `<else>` tags; migration from `local-draft-1` covers all newer tags. State files record both the syntax revision and source digest, so export a fresh state file after migration.

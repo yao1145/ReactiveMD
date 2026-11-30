@@ -493,7 +493,7 @@ The DOM-free toolbar commands, re-exported from `reactive-md/authoring`, with th
 | --- | --- | --- |
 | Package version | `0.9.3` | Engine releases |
 | SDK contract | `0.7.0` (`LOCAL_SDK_VERSION`) | Component, preset and configuration manifests |
-| Syntax revision | `local-draft-3` (`LOCAL_SYNTAX_VERSION`) | Document source |
+| Syntax revision | `local-draft-4` (`LOCAL_SYNTAX_VERSION`) | Document source |
 | State file | `reactive-md-state/v1` (`LOCAL_STATE_FORMAT`) | Exported parameters |
 | Component state | `reactive-md-component-state/v1` | Component-state sidecar |
 | HTML envelope | `reactive-md-html/v1`, `reactive-md-html/v2` | Single-file export |

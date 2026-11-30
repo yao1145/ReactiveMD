@@ -520,15 +520,17 @@ export function IfView(context: LocalComponentContext) {
 
 /**
  * Alternative branch of the directly preceding `<if>`. The renderer pairs the
- * two siblings and provides the evaluated condition; without a pair the branch
- * stays inert here.
+ * two siblings and provides the selection keyed by this node's id; without a
+ * matching pair the branch stays inert here. A missing or mismatched selection
+ * fails closed, so an `<else>` whose `<if>` was replaced cannot inherit an
+ * ancestor pair's condition.
  */
 export function ElseView(context: LocalComponentContext) {
   const authorRoot = useAuthorComponentRoot(context)();
   const view = useComponentView(context);
-  const { t, visible } = view;
+  const { content, t, visible } = view;
   const branch = useContext(LocalBranchContext);
-  const shown = branch === false;
+  const shown = branch != null && branch.elseId === content.id && branch.ifShown === false;
   const container = useRef<HTMLDivElement>(null);
   const wasShown = useRef(shown);
   const hadFocus = useRef(false);

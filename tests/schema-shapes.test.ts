@@ -12,7 +12,7 @@ import { componentSchemaFromDefinition } from '../src/sdk/registry-core';
 
 /*
  * These literal lists are the tag sets parser.ts hardcoded before deriving
- * them from component forms. They deliberately pin the accepted local-draft-3
+ * them from component forms. They deliberately pin the accepted local-draft-4
  * syntax: a schema form change alters which tags self-close, require a closing
  * tag or inline their content. If such a change is intended, update these
  * lists in the same change and treat it as a syntax change, not a refactor.

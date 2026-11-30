@@ -372,16 +372,22 @@ const AUTHORING_DATA = {
       },
     },
     else: {
-      title: { en: 'Else branch', zh: '否则分支' },
+      title: { en: 'If/else pair', zh: '条件与否则' },
       description: {
-        en: 'Show alternative contents when the directly preceding <if> is false.',
-        zh: '当前面紧邻的 <if> 为假时显示另一段内容。',
+        en: 'Insert a complete if/else pair; the else branch shows when the condition is false.',
+        zh: '一次插入完整的 if/else 配对；条件不成立时显示否则分支。',
       },
       category: 'layout',
-      keywords: { en: ['else', 'otherwise', 'fallback', 'condition'], zh: ['否则', '其他', '分支', '条件'] },
+      keywords: {
+        en: ['else', 'if', 'otherwise', 'fallback', 'condition', 'branch'],
+        zh: ['否则', '如果', '其他', '分支', '条件', '配对'],
+      },
+      // The catalog cannot see the editor caret, so the entry inserts the
+      // whole pair: a lone <else> would be an orphan branch and fail with
+      // local.else. The `if` entry stays a standalone conditional section.
       insertText: {
-        en: '<else>\n{{selection:Alternative content}}\n</else>',
-        zh: '<else>\n{{selection:否则内容}}\n</else>',
+        en: '<if when="{{ {{select:true}} }}">\n{{selection:Sample content}}\n</if>\n<else>\n{{selection:Alternative content}}\n</else>',
+        zh: '<if when="{{ {{select:true}} }}">\n{{selection:示例内容}}\n</if>\n<else>\n{{selection:否则内容}}\n</else>',
       },
     },
     gallery: {

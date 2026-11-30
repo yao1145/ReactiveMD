@@ -2,7 +2,7 @@
 
 **中文** · [English](component-protocol-en.md)
 
-协议修订 `component-protocol-3` · 适用语法 `local-draft-3` · 当前包版本 `0.9.3`
+协议修订 `component-protocol-3` · 适用语法 `local-draft-4` · 当前包版本 `0.9.3`
 
 Reactive MD 的组块就是语言中的组件。本协议规定组块在贡献、实现和验收中的共同契约，连接作者语法、编译器、运行时、React 参考适配器和机器验收数据。作者写文档时以[本地交互语法规范](../reference/local-interaction-syntax-ch.md)为准；宿主接入以[本地模式集成](../integration/local-integration-ch.md)为准；本文供贡献者、评审和测试使用。
 
@@ -23,7 +23,7 @@ Reactive MD 分别维护以下版本轴：
 | 版本轴 | 当前值 | 决定什么 |
 | --- | --- | --- |
 | 包版本 | `0.5.2` | npm 发布、核心与 React 入口、升级兼容规则 |
-| 语法修订 | `local-draft-3` | 作者可以写出的标签、属性和表达式 |
+| 语法修订 | `local-draft-4` | 作者可以写出的标签、属性和表达式 |
 | 协议修订 | `component-protocol-3` | 组块贡献要求、验收门槛和机器数据语义 |
 | 主题协议 | `reactive-md-theme-1` | 主题登记、样式变量、深浅模式与主题验收 |
 
@@ -62,7 +62,7 @@ Reactive MD 分别维护以下版本轴：
 
 ### CP-SCOPE-05 适用范围（边界）
 
-本协议适用于 `local-draft-3` 的 52 个标签名、它们的编译、运行时和参考渲染行为，以及向仓库提交新组块或修改现有组块的流程。
+本协议适用于 `local-draft-4` 的 52 个标签名、它们的编译、运行时和参考渲染行为，以及向仓库提交新组块或修改现有组块的流程。
 
 本文规定贡献与验收契约。作者教程和宿主 API 各有独立文档，HTML 可移植范围见 CP-CORE-03，扩展接口边界见 CP-CORE-05。
 
@@ -70,7 +70,7 @@ Reactive MD 分别维护以下版本轴：
 
 ### CP-MODEL-01 组块分类（现有）
 
-`local-draft-3` 固定 52 个标签名，分为以下类别：
+`local-draft-4` 固定 52 个标签名，分为以下类别：
 
 | 类别 | 组块 | 说明 |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ Reactive MD 分别维护以下版本轴：
 
 ### CP-MODEL-04 名称集合（现有）
 
-`local-draft-3` 的 52 个名称是当前语法的完整集合。新增名称、删除名称或改变名称含义都属于作者可见变化，按第 10 节处理。实现可以在内部使用未公开的节点类型，但作者只能使用这里和语法规范列出的名称。
+`local-draft-4` 的 52 个名称是当前语法的完整集合。新增名称、删除名称或改变名称含义都属于作者可见变化，按第 10 节处理。实现可以在内部使用未公开的节点类型，但作者只能使用这里和语法规范列出的名称。
 
 ### CP-MODEL-05 raw 正文容器（要求）
 
@@ -203,7 +203,7 @@ $$ y = x^2 $$
 
 ### CP-SYNTAX-08 作者能力边界（现有）
 
-作者不能执行脚本、写入可执行 HTML、提供作者 CSS、注册事件处理器或声明网络服务调用。图片与链接受 CP-SEC-02 的宿主 URL 策略约束。`<script>`、`<style>`、`on-*`、`class`、`style` 和旧版 directive 都不属于 `local-draft-3`。完整未知标签按源码降级，结构不完整或无法恢复的标签产生错误。文档内容不会作为任意 HTML 执行。
+作者不能执行脚本、写入可执行 HTML、提供作者 CSS、注册事件处理器或声明网络服务调用。图片与链接受 CP-SEC-02 的宿主 URL 策略约束。`<script>`、`<style>`、`on-*`、`class`、`style` 和旧版 directive 都不属于 `local-draft-4`。完整未知标签按源码降级，结构不完整或无法恢复的标签产生错误。文档内容不会作为任意 HTML 执行。
 
 ## 4. 绑定与状态
 
@@ -531,7 +531,7 @@ range-slider 和 coordinate 的每个数值槽位也独占拥有绑定；范围�
 
 ### CP-COMPAT-02 语法修订（现有）
 
-作者可见的语法变化会建立新的语法修订，例如 `local-draft-3`，同时提升包次版本并更新 `LOCAL_SYNTAX_VERSION`。项目不自动改写源码；升级后由作者或宿主按变更记录迁移。一个包版本只接受一个语法修订。
+作者可见的语法变化会建立新的语法修订，例如 `local-draft-4`，同时提升包次版本并更新 `LOCAL_SYNTAX_VERSION`。项目不自动改写源码；升级后由作者或宿主按变更记录迁移。一个包版本只接受一个语法修订。
 
 ### CP-COMPAT-03 协议修订（要求）
 
@@ -585,7 +585,7 @@ range-slider 和 coordinate 的每个数值槽位也独占拥有绑定；范围�
 
 ### CP-ACCEPT-02 机器验收数据（要求）
 
-机器验收集的根对象只包含 `protocolVersion`、`syntaxVersion` 和非空 `cases`。冻结的作者组块集 `examples/conformance/component-protocol-1.json` 仍为 `component-protocol-1` / `local-draft-2`；当前可移植语法集为 `examples/conformance/local-draft-3.json`。两者都按各自声明的修订校验。
+机器验收集的根对象只包含 `protocolVersion`、`syntaxVersion` 和非空 `cases`。冻结的作者组块集 `examples/conformance/component-protocol-1.json` 仍为 `component-protocol-1` / `local-draft-2`；当前可移植语法集为 `examples/conformance/local-draft-4.json`。两者都按各自声明的修订校验。
 
 每个 case 至少包含唯一字符串 `id`、组块名 `component`、源码 `source`、布尔 `ok` 和去重诊断码集合 `codes`。可选字段 `initial`、`bindingNames`、`actions`、`reset`、`text`、`expectedText`、`htmlIncludes`、`htmlExcludes` 按[语言验收数据说明](../../examples/conformance/README.md)和仓库附带的 JSON Schema 使用。完整格式以该说明和 Schema 为准，本协议只规定语义门槛。
 
@@ -656,7 +656,7 @@ range-slider 和 coordinate 的每个数值槽位也独占拥有绑定；范围�
 
 ### CP-IMPL-03 扩展接口（边界）
 
-第 14 节保留旧 schema 与 renderer 接口；新组件使用[扩展 SDK](../integration/extension-sdk-ch.md)的 manifest、实例配置和适配器。SDK 协议、组件版本、主题协议、恢复载荷与 `local-draft-3` 语法修订分别管理。
+第 14 节保留旧 schema 与 renderer 接口；新组件使用[扩展 SDK](../integration/extension-sdk-ch.md)的 manifest、实例配置和适配器。SDK 协议、组件版本、主题协议、恢复载荷与 `local-draft-4` 语法修订分别管理。
 
 manifest 与绑定测试使用 `reactive-md/testing`，渲染与生命周期证据分别使用 `testing/react` 和 `testing/browser`。组件仍须满足本协议的预算、可访问性与行为要求。宿主显式安装实现并负责其代码权限；SDK 校验契约和资源，不提供第三方代码沙箱。
 
@@ -752,7 +752,7 @@ React 视图把 `hostComponent` 节点分发给 `hostRenderer(node, data, ctx)`�
 
 缺少渲染器、缺少 `${kind}:${ref}` 键或渲染器抛出异常时，显示可见的诊断占位，不得让异常冒出文档或使其余内容变空白。`mode === 'static'` 走同一分发路径，因此宿主未提供渲染器或数据时，静态渲染显示相同的占位。
 
-可移植的机器用例仍是 `examples/conformance/component-protocol-1.json`，它作为作者组块的基线保持冻结；当前语法用例位于 `examples/conformance/local-draft-3.json`。宿主组块不提供可移植验收用例，因为渲染由宿主拥有，普通读者只能看到未知组块降级。
+可移植的机器用例仍是 `examples/conformance/component-protocol-1.json`，它作为作者组块的基线保持冻结；当前语法用例位于 `examples/conformance/local-draft-4.json`。宿主组块不提供可移植验收用例，因为渲染由宿主拥有，普通读者只能看到未知组块降级。
 
 ## 15. 修订记录
 

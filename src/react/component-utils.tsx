@@ -29,11 +29,19 @@ import { formatComponentNumber } from './component-api';
 export * from './component-primitives';
 
 /**
- * Branch selection shared by one `<if>`/`<else>` pair. `true` shows the `<if>`
- * content, `false` shows the `<else>` content, and `null` means the condition
- * could not be evaluated, so neither branch is shown.
+ * Branch selection shared by one `<if>`/`<else>` pair. The pair is identified
+ * by the `<else>` node id, so a detached `<else>` cannot consume an ancestor
+ * pair's selection. `ifShown: true` shows the `<if>` content, `false` shows the
+ * `<else>` content, and `null` means the condition could not be evaluated, so
+ * neither branch is shown.
  */
-export const LocalBranchContext = createContext<boolean | null | undefined>(undefined);
+export interface LocalBranchSelection {
+  readonly elseId: string;
+  readonly ifShown: boolean | null;
+}
+
+export const LocalBranchContext =
+  createContext<LocalBranchSelection | null | undefined>(undefined);
 
 /* ------------------------------------------------------------- view shape */
 

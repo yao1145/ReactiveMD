@@ -57,7 +57,7 @@ const expectedInitialState: Record<string, Record<string, LocalValue>> = {
   },
 };
 
-describe('local-draft-3 examples', () => {
+describe('local-draft-4 examples', () => {
   it('contains thirteen runnable examples and one intentional diagnostic document', () => {
     expect(Object.keys(documents)).toHaveLength(14);
     expect(normalIds.every((id) => documents[id])).toBe(true);

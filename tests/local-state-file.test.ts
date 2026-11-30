@@ -192,10 +192,12 @@ describe('local state file validation', () => {
       expect(resolvedWrongDigest.diagnostics.map((diagnostic) => diagnostic.code)).toContain('local.state.source');
     }
 
-    const wrongSyntax = parseLocalState({ ...base, syntax: 'local-draft-1' });
-    expect(wrongSyntax.ok).toBe(false);
-    if (!wrongSyntax.ok) {
-      expect(wrongSyntax.diagnostics.map((diagnostic) => diagnostic.code)).toContain('local.state.syntax');
+    for (const syntax of ['local-draft-1', 'local-draft-3']) {
+      const wrongSyntax = parseLocalState({ ...base, syntax });
+      expect(wrongSyntax.ok).toBe(false);
+      if (!wrongSyntax.ok) {
+        expect(wrongSyntax.diagnostics.map((diagnostic) => diagnostic.code)).toContain('local.state.syntax');
+      }
     }
 
     const malformedDigest = parseLocalState({ ...base, sourceDigest: 'md5:1234' });
@@ -306,7 +308,7 @@ describe('local state file validation', () => {
 
   it('rejects prototype pollution, oversized payloads, malformed JSON and malformed UTF', () => {
     const polluted = [
-      '{"format":"reactive-md-state/v1","syntax":"local-draft-3",',
+      '{"format":"reactive-md-state/v1","syntax":"local-draft-4",',
       '"sourceDigest":"fnv1a32:00000000",',
       '"parameters":{"__proto__":{"polluted":true}}}',
     ].join('');
@@ -320,7 +322,7 @@ describe('local state file validation', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 
     const nested = [
-      '{"format":"reactive-md-state/v1","syntax":"local-draft-3",',
+      '{"format":"reactive-md-state/v1","syntax":"local-draft-4",',
       '"sourceDigest":"fnv1a32:00000000",',
       '"parameters":{"constructor":{"prototype":{"polluted":true}}}}',
     ].join('');

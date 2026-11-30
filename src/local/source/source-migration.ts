@@ -36,15 +36,17 @@ export interface LocalMigrationResult extends LocalUpgradeReport {
 const NEW_NAMES = new Set([
   'sum', 'average', 'minOf', 'maxOf', 'formatNumber', 'formatPercent', 'formatScientific',
   'formatCurrency', 'trim', 'lower', 'upper', 'startsWith', 'endsWith', 'replace', 'slice', 'dateCompare', 'dateDiff',
-  'number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate',
 ]);
 const NEW_TAGS = new Set([
   'jump', 'anchor', 'text', 'section', 'multi-select', 'range-slider', 'coordinate', 'quiz', 'steps', 'step',
   'computed', 'const', 'validation', 'data-table', 'column', 'external', 'else',
 ]);
 /** Tags that were inert in local-draft-2 and activate in local-draft-3. */
-const DRAFT3_TAGS = new Set(['external', 'else']);
-const ACCEPTED_SOURCES = new Set(['local-draft-1', 'local-draft-2', LOCAL_SYNTAX_VERSION]);
+const DRAFT3_TAGS = new Set(['external']);
+/** Tags that were inert in local-draft-3 and activate in local-draft-4. */
+const DRAFT4_TAGS = new Set(['else']);
+const DRAFT2_TO_4_TAGS = new Set([...DRAFT3_TAGS, ...DRAFT4_TAGS]);
+const ACCEPTED_SOURCES = new Set(['local-draft-1', 'local-draft-2', 'local-draft-3', LOCAL_SYNTAX_VERSION]);
 const CURRENT_DECLARATION = `<!-- reactive-md: ${LOCAL_SYNTAX_VERSION} -->`;
 
 function versionInfo(parsed: ParsedLocal): LocalSourceVersion {
@@ -108,7 +110,7 @@ function check(source: string, options: LocalUpgradeOptions = {}): { report: Loc
     || (options.allowSemanticChanges !== undefined && typeof options.allowSemanticChanges !== 'boolean')
     || (options.fromVersion !== undefined && info.declaredVersion !== null && fromVersion !== info.declaredVersion)) {
     add('local.upgrade.from-version', range, {
-      from: fromVersion, detail: 'use local-draft-1, local-draft-2 or local-draft-3 and match the source declaration',
+      from: fromVersion, detail: 'use local-draft-1, local-draft-2, local-draft-3 or local-draft-4 and match the source declaration',
     });
     return output;
   }
@@ -120,8 +122,12 @@ function check(source: string, options: LocalUpgradeOptions = {}): { report: Loc
     ? source.slice(0, range.start) + source.slice(range.start, range.end).replace(/[^\r\n]/g, ' ') + source.slice(range.end)
     : source;
   const bodyParsed = parsed.versionDeclaration ? parseLocal(body) : parsed;
-  if (fromVersion === 'local-draft-1' || fromVersion === 'local-draft-2') {
-    const newlyActive = fromVersion === 'local-draft-1' ? NEW_TAGS : DRAFT3_TAGS;
+  if (fromVersion !== LOCAL_SYNTAX_VERSION) {
+    const newlyActive = fromVersion === 'local-draft-1'
+      ? NEW_TAGS
+      : fromVersion === 'local-draft-2'
+        ? DRAFT2_TO_4_TAGS
+        : DRAFT4_TAGS;
     const visit = (nodes: LocalNode[]): void => {
       for (const node of nodes) {
         if (node.name && newlyActive.has(node.name)) {

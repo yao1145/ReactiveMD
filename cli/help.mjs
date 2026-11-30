@@ -105,12 +105,13 @@ Migrate a document's syntax revision metadata. By default the migrated source
 is written to stdout and the input file is left unchanged. Use - for stdin.
 
 Options:
-      --from <local-draft-1|local-draft-2>
+      --from <local-draft-1|local-draft-2|local-draft-3|local-draft-4>
                                    Source revision to migrate from (default: the
                                    declared revision, or the current revision
                                    when none is declared). Unversioned
                                    historical documents require --from
-                                   local-draft-1.
+                                   local-draft-1, local-draft-2 or
+                                   local-draft-3.
       --check                      Report whether migration is needed or
                                    blocked, without writing output.
       --json                       Print one structured JSON report. The
@@ -136,10 +137,11 @@ Exit codes: 0 success, 1 migration needed or blocked, 2 usage or I/O error.
 文件。用 - 读取标准输入。
 
 选项：
-      --from <local-draft-1|local-draft-2>
+      --from <local-draft-1|local-draft-2|local-draft-3|local-draft-4>
                                    迁移的起始修订版本（默认取文档声明的版本；
                                    未声明时取当前版本）。未声明的历史文档必须
-                                   指定 --from local-draft-1。
+                                   指定 --from local-draft-1、local-draft-2
+                                   或 local-draft-3。
       --check                      只报告是否需要迁移或被阻止，不写输出。
       --json                       输出一个结构化 JSON 报告。迁移后的源文本
                                    只作为 JSON 字段出现。

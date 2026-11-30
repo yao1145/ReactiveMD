@@ -9,7 +9,7 @@
 源码用一行 HTML 注释声明修订：
 
 ```markdown
-<!-- reactive-md: local-draft-3 -->
+<!-- reactive-md: local-draft-4 -->
 ```
 
 该指令属于文档前导区，位于 `<theme>` 声明和正文之前。BOM、空行和普通 Markdown 注释可以出现在它前面。只允许一条指令。
@@ -20,10 +20,9 @@
 
 | 源码 | 结果 |
 | --- | --- |
-| 没有指令 | 按当前修订 `local-draft-3` 解析；不新增警告 |
-| `local-draft-3` | 正常解析 |
-| `local-draft-1` 或 `local-draft-2` | 以 `local.version.*` 诊断拒绝；先迁移 |
-| `local-draft-1` 或其他显式旧修订 | 以 `local.version.*` 诊断拒绝 |
+| 没有指令 | 按当前修订 `local-draft-4` 解析；不新增警告 |
+| `local-draft-4` | 正常解析 |
+| `local-draft-1`、`local-draft-2` 或 `local-draft-3` | 以 `local.version.*` 诊断拒绝；先迁移 |
 | 未知、格式错误、重复或位置错误的指令 | 以 `local.version.*` 诊断拒绝 |
 
 版本声明被拒绝时不创建运行时。声明旧修订不会选择旧解析器，也不会让文档在现行规则下可读；必须先迁移源码。
@@ -53,7 +52,7 @@ const info = inspectLocalSourceVersion(source);
 - `range` 指向原始源码中的指令；没有指令时为 `null`。
 - `diagnostics` 使用 `local.version.*` 前缀报告格式错误、重复、位置错误、旧修订或未知声明。
 
-无指令源码返回 `declaredVersion: null`、`effectiveVersion: 'local-draft-3'`、`supported: true`，不产生版本诊断。
+无指令源码返回 `declaredVersion: null`、`effectiveVersion: 'local-draft-4'`、`supported: true`，不产生版本诊断。
 
 ## 检查升级
 
@@ -64,7 +63,7 @@ const check = checkLocalUpgrade(source);
 // {
 //   ok: boolean,
 //   fromVersion: string,
-//   toVersion: 'local-draft-3',
+//   toVersion: 'local-draft-4',
 //   needsMigration: boolean,
 //   diagnostics: Diagnostic[]
 // }
@@ -81,7 +80,7 @@ type LocalUpgradeOptions = {
 const check = checkLocalUpgrade(oldSource, { fromVersion: 'local-draft-1' });
 ```
 
-无版本声明的历史文档需要传入 `fromVersion: 'local-draft-1'`，才会执行 draft-1 检查。显式 `fromVersion` 与声明不一致时，检查被拒绝。迁移源接受 `local-draft-1`、`local-draft-2` 和当前的 `local-draft-3`；旧版 YAML 修订和未知名称会被拒绝。
+无版本声明的历史文档需要传入 `fromVersion: 'local-draft-1'`、`'local-draft-2'` 或 `'local-draft-3'`，才会执行对应检查。显式 `fromVersion` 与声明不一致时，检查被拒绝。迁移源接受 `local-draft-1` 至 `local-draft-3` 以及当前的 `local-draft-4`；旧版 YAML 修订和未知名称会被拒绝。
 
 `needsMigration` 表示源码需要写入或替换声明：无声明源码需要补上当前指令，当前源码已经完整，draft-1 源码需要替换指令。版本变化本身可以识别、但存在阻止安全迁移的条件时，`ok` 为 `false`。
 
@@ -94,7 +93,7 @@ const result = migrateLocalSource(oldSource, { fromVersion: 'local-draft-1' });
 // {
 //   ok: boolean,
 //   fromVersion: string,
-//   toVersion: 'local-draft-3',
+//   toVersion: 'local-draft-4',
 //   needsMigration: boolean,
 //   diagnostics: Diagnostic[],
 //   source: string,
@@ -105,14 +104,22 @@ const result = migrateLocalSource(oldSource, { fromVersion: 'local-draft-1' });
 
 迁移只写入或替换元数据注释，保留正文。正文原始字节、UTF-8 BOM 和 CRLF 换行保持不变；操作幂等，已迁移到当前版本的源码返回 `changed: false` 和相同文本。`edits` 定位每处替换。迁移被阻止时不产生迁移结果，调用方传入的内容保持不变。
 
-把 `local-draft-1` 源码迁移到 `local-draft-3` 之前，迁移会阻止：
+把 `local-draft-1` 源码迁移到 `local-draft-4` 之前，迁移会阻止：
 
-- 使用 24 个新增保留表达式名的绑定：`sum`、`average`、`minOf`、`maxOf`、`formatNumber`、`formatPercent`、`formatScientific`、`formatCurrency`、`trim`、`lower`、`upper`、`startsWith`、`endsWith`、`replace`、`slice`、`dateCompare`、`dateDiff`、`number`、`string`、`range`、`join`、`split`、`dateAdd`、`formatDate`；
+- 使用 17 个新增保留表达式名的绑定：`sum`、`average`、`minOf`、`maxOf`、`formatNumber`、`formatPercent`、`formatScientific`、`formatCurrency`、`trim`、`lower`、`upper`、`startsWith`、`endsWith`、`replace`、`slice`、`dateCompare`、`dateDiff`；
 - 代码之外出现的、在旧修订中不执行的新增标签名：`jump`、`anchor`、`text`、`section`、`multi-select`、`range-slider`、`coordinate`、`quiz`、`steps`、`step`、`computed`、`const`、`validation`、`data-table`、`column`、`external`、`else`；
 - 表达式中的数组语法或新增内置函数调用；字符串字面量中的文本不触发此检查；
 - 源码当前的编译错误。
 
 诊断给出准确位置。迁移不重命名标识符、不改写表达式，也不激活原先按原文显示的标签；这些属于作者对源码的修改。
+
+### draft-3 到 draft-4
+
+普通 `local-draft-3` 源码只需把声明替换为 `local-draft-4`，正文保持不变。draft-4 激活同级 `<else>` 分支，并增加类型转换、集合、舍入和日期辅助函数。
+
+代码块、行内代码、注释和惰性回退区域之外的每个 `<else>` 都会以 `local.upgrade.tag` 在其源码位置阻止迁移，无论它是否紧跟 `<if>`。作者决定把它保留为字面代码，还是改成真正的配对分支，然后重新迁移。代码和注释中的示例不会阻止。
+
+七个新辅助函数名不是保留名：`number`、`string`、`range`、`join`、`split`、`dateAdd`、`formatDate` 仍可作为绑定名和声明名。名称后写 `(` 是函数调用，裸名称是变量引用，因此用这些词作参数的旧文档无需改名，也不会被阻止。
 
 文本控件需要一次明确的兼容决定。`input` 或 `textarea` 带大于零的 `min-length`，或带 `max-length` 时，astral Unicode 的读者语义会改变：draft-2 按 Unicode 码点计数，draft-1 按 UTF-16 代码单元计数。除非允许语义变化，迁移会阻止这些控件：
 
@@ -142,7 +149,7 @@ reactive-md migrate old.reactive.md --from local-draft-1 --accept-semantic-chang
 | 选项 | 含义 |
 | --- | --- |
 | `[file\|-]` | 输入文件；`-` 表示标准输入 |
-| `--from local-draft-1\|local-draft-2\|local-draft-3` | 源修订；默认取声明或当前修订 |
+| `--from local-draft-1\|local-draft-2\|local-draft-3\|local-draft-4` | 源修订；默认取声明或当前修订 |
 | `--check` | 只报告是否需要迁移，从不写入 |
 | `--json` | 标准输出结构化报告，且是唯一的 stdout 内容 |
 | `-o, --output <file>` | 新建文件；拒绝任何已存在的路径，包括输入文件本身 |
@@ -157,6 +164,6 @@ reactive-md migrate old.reactive.md --from local-draft-1 --accept-semantic-chang
 
 ## 范围
 
-迁移处理声明的元数据变化，并检查正文能否跨越修订边界。它不是旧版读取器：不解释 YAML `state`/`data`/`computed`/`actions` 配置块、directive 或其他 draft 之前的语法，也不改写正文。在 `local-draft-3` 下已经无法编译的源码会保持阻止状态，直到作者修复报告的位置。
+迁移处理声明的元数据变化，并检查正文能否跨越修订边界。它不是旧版读取器：不解释 YAML `state`/`data`/`computed`/`actions` 配置块、directive 或其他 draft 之前的语法，也不改写正文。在 `local-draft-4` 下已经无法编译的源码会保持阻止状态，直到作者修复报告的位置。
 
-`0.8.0` 继续以 `local-draft-3` 作为唯一接受的修订，不新增源码修订。本页的指令规则、迁移 API 和 CLI 选项保持不变，因此在 `0.7.0` 下可编译的文档无需为 `0.8.0` 迁移。从 `local-draft-1` 或 `local-draft-2` 迁移仍以 `local-draft-3` 为目标；迁移 `local-draft-2` 文档时仍会阻止新激活的 `<external>` 和 `<else>` 标签，作者需要先把它们保存为字面代码。`latest` 渠道的 `0.9.3` 继续使用 `local-draft-3`。
+`latest` 渠道的 `0.9.3` 使用 `local-draft-3`。下一个 minor 版本引入 `local-draft-4`：普通 draft-3 源码通过替换元数据迁移，而任何 `<else>` 都会保持阻止，直到作者把它保留为字面代码或改成真正的配对分支。从 `local-draft-2` 迁移会阻止新激活的 `<external>` 与 `<else>`；从 `local-draft-1` 迁移覆盖所有更新标签。状态文件同时记录语法修订和源摘要，迁移后应重新导出状态文件。

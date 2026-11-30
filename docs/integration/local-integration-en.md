@@ -323,7 +323,7 @@ if (result.ok) {
 - Success: `{ ok: true; document: LocalDocument; diagnostics: Diagnostic[] }`
 - Failure: `{ ok: false; diagnostics: Diagnostic[] }`
 
-Syntax problems are returned through diagnostics; the current build accepts only `local-draft-3`. An explicit older revision directive is rejected with a `local.version.*` diagnostic; an unversioned source keeps current-revision behavior. The source limit is 1,000,000 characters. `document` is a current runtime object and should not be treated as a persistence format.
+Syntax problems are returned through diagnostics; the current build accepts only `local-draft-4`. An explicit older revision directive is rejected with a `local.version.*` diagnostic; an unversioned source keeps current-revision behavior. The source limit is 1,000,000 characters. `document` is a current runtime object and should not be treated as a persistence format.
 
 Hosts can set the syntax node budget for a single compilation:
 
@@ -425,7 +425,7 @@ const migrated = migrateLocalSource(source, { fromVersion: 'local-draft-1' });
 
 `inspectLocalSourceVersion` reports the declared and effective revision, whether this compiler supports it, the directive range and version diagnostics. `checkLocalUpgrade` reports `ok`, `fromVersion`, `toVersion`, `needsMigration` and diagnostics. `migrateLocalSource` adds `source`, `changed` and precise `edits`.
 
-`LocalUpgradeOptions` supplies `fromVersion` and `allowSemanticChanges`. An unversioned historical document needs `fromVersion: 'local-draft-1'`. An explicit `fromVersion` that disagrees with the declaration is rejected. `local-draft-1`, `local-draft-2` and `local-draft-3` are accepted migration sources.
+`LocalUpgradeOptions` supplies `fromVersion` and `allowSemanticChanges`. An unversioned historical document needs the matching `fromVersion: 'local-draft-1'`, `'local-draft-2'` or `'local-draft-3'`. An explicit `fromVersion` that disagrees with the declaration is rejected. `local-draft-1` through `local-draft-3` and the current `local-draft-4` are accepted migration sources.
 
 Migration changes only the metadata directive, preserves body bytes, BOM and CRLF, and is idempotent. It blocks reserved bindings, newly recognized tags, compile errors and text-control length changes before producing output. See [Source revisions and migration](../compatibility/source-versioning-en.md) for the exact checks and the CLI.
 
@@ -565,7 +565,7 @@ scheduler.schedule(source);
 
 ### Other core exports
 
-- `LOCAL_SYNTAX_VERSION`: currently the literal `'local-draft-3'`. Use it to record the syntax revision a document uses.
+- `LOCAL_SYNTAX_VERSION`: currently the literal `'local-draft-4'`. Use it to record the syntax revision a document uses.
 - `compileExpression(source: string)`: returns an object with `source`, `dependencies`, `evaluate(env)` and `inferType(env)`; throws `LocalExpressionError` on failure.
 - `LocalExpressionError`: contains `code` and `offset`.
 - `compileLatex(source: string)`: returns an object with `source`, `dependencies` and `evaluate(x, env, budget?)`; throws an error with `code` and `offset` on failure.

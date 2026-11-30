@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { checkLocalUpgrade, compileLocal, inspectLocalSourceVersion, migrateLocalSource, renameLocalBinding, type LocalDocument, createLocalRuntime } from '../src/local';
 
-const header = '<!-- reactive-md: local-draft-3 -->';
+const header = '<!-- reactive-md: local-draft-4 -->';
 const number = '<number bind="count" label="Count" initial="2" min="0" max="10">\n\n{{ count * 3 }}';
 
 describe('source upgrade and migration APIs', () => {
   it('inspects versions without evaluating declarations', () => {
     expect(inspectLocalSourceVersion(`${header}\n<const name="bad" value="{{ 1 / 0 }}">`))
-      .toMatchObject({ declaredVersion: 'local-draft-3', effectiveVersion: 'local-draft-3', supported: true, diagnostics: [] });
+      .toMatchObject({ declaredVersion: 'local-draft-4', effectiveVersion: 'local-draft-4', supported: true, diagnostics: [] });
     expect(inspectLocalSourceVersion('<!-- reactive-md: local-draft-9 -->'))
       .toMatchObject({ declaredVersion: 'local-draft-9', supported: false });
-    expect(inspectLocalSourceVersion(number)).toMatchObject({ declaredVersion: null, effectiveVersion: 'local-draft-3', supported: true });
+    expect(inspectLocalSourceVersion('<!-- reactive-md: local-draft-3 -->'))
+      .toMatchObject({ declaredVersion: 'local-draft-3', supported: false });
+    expect(inspectLocalSourceVersion(number)).toMatchObject({ declaredVersion: null, effectiveVersion: 'local-draft-4', supported: true });
   });
 
   it('pins unversioned source and preserves BOM, CRLF, code and body bytes', () => {
@@ -35,8 +37,6 @@ describe('source upgrade and migration APIs', () => {
 
   it.each([
     ['<number bind="sum" label="Cost">\n\n{{ sum }}', 'local.upgrade.reserved-binding'],
-    ['<number bind="range" label="Range">\n\n{{ range }}', 'local.upgrade.reserved-binding'],
-    ['{{ number("1") }}', 'local.upgrade.expression'],
     ['<text color="red">Previously inert</text>', 'local.upgrade.tag'],
     ['<else>Previously inert</else>', 'local.upgrade.tag'],
     ['<computed name="total" value="{{ 1 }}">', 'local.upgrade.tag'],
@@ -67,11 +67,11 @@ describe('source upgrade and migration APIs', () => {
     expect(migrateLocalSource(source, { fromVersion: 'local-draft-1' }).ok).toBe(true);
   });
 
-  it('migrates local-draft-2 source and blocks newly active external tags', () => {
+  it('migrates local-draft-2 source and blocks newly active external and else tags', () => {
     const draft2 = '<!-- reactive-md: local-draft-2 -->\n\n# Draft two\n';
     const migrated = migrateLocalSource(draft2);
     expect(migrated).toMatchObject({ ok: true, fromVersion: 'local-draft-2', changed: true });
-    expect(migrated.source).toContain('<!-- reactive-md: local-draft-3 -->');
+    expect(migrated.source).toContain('<!-- reactive-md: local-draft-4 -->');
 
     const withExternal = '<!-- reactive-md: local-draft-2 -->\n\n<external name="rate" type="number">\n';
     const blocked = migrateLocalSource(withExternal);
@@ -84,6 +84,52 @@ describe('source upgrade and migration APIs', () => {
     expect(blockedElse.ok).toBe(false);
     expect(blockedElse.source).toBe(withElse);
     expect(blockedElse.diagnostics.map((item) => item.code)).toContain('local.upgrade.tag');
+  });
+
+  it('migrates local-draft-3 source and blocks every activating else with a source position', () => {
+    const draft3 = '<!-- reactive-md: local-draft-3 -->\n\n# Draft three\n';
+    const migrated = migrateLocalSource(draft3);
+    expect(migrated).toMatchObject({ ok: true, fromVersion: 'local-draft-3', changed: true });
+    expect(migrated.source).toContain('<!-- reactive-md: local-draft-4 -->');
+    expect(compileLocal(migrated.source).ok).toBe(true);
+
+    const orphan = '<!-- reactive-md: local-draft-3 -->\n\n<else>Old literal</else>\n';
+    const blockedOrphan = migrateLocalSource(orphan);
+    expect(blockedOrphan.ok).toBe(false);
+    expect(blockedOrphan.source).toBe(orphan);
+    expect(blockedOrphan.diagnostics).toContainEqual(expect.objectContaining({
+      code: 'local.upgrade.tag',
+      range: expect.objectContaining({ start: orphan.indexOf('<else>') }),
+    }));
+
+    const paired = '<!-- reactive-md: local-draft-3 -->\n\n<if when="{{ true }}">Then</if>\n<else>Else</else>\n';
+    const blockedPaired = migrateLocalSource(paired);
+    expect(blockedPaired.ok).toBe(false);
+    expect(blockedPaired.diagnostics).toContainEqual(expect.objectContaining({
+      code: 'local.upgrade.tag',
+      range: expect.objectContaining({ start: paired.indexOf('<else>') }),
+    }));
+
+    const examples = [
+      '<!-- reactive-md: local-draft-3 -->',
+      '',
+      'Inline `<else>` example.',
+      '',
+      '```markdown',
+      '<else>Example</else>',
+      '```',
+      '',
+      '<!-- <else> comment -->',
+    ].join('\n');
+    expect(migrateLocalSource(examples).ok).toBe(true);
+
+    const unversioned = migrateLocalSource(number, { fromVersion: 'local-draft-3' });
+    expect(unversioned.ok).toBe(true);
+    expect(unversioned.source).toContain('<!-- reactive-md: local-draft-4 -->');
+
+    const unversionedElse = migrateLocalSource(`${number}\n<else>Old literal</else>\n`, { fromVersion: 'local-draft-3' });
+    expect(unversionedElse.ok).toBe(false);
+    expect(unversionedElse.diagnostics.map((item) => item.code)).toContain('local.upgrade.tag');
   });
 
   it('rejects an explicit source-version override conflict and invalid options', () => {

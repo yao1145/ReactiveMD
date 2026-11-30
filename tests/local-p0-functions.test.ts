@@ -27,8 +27,11 @@ function failure(run: () => unknown): LocalExpressionError {
 }
 
 describe('P0 conversion and collection functions', () => {
-  it('reserves the new function names and checks their arity', () => {
+  it('keeps the new function names callable without reserving them', () => {
     for (const name of ['number', 'string', 'join', 'split', 'range', 'dateAdd', 'formatDate']) {
+      expect(RESERVED_NAMES.has(name)).toBe(false);
+    }
+    for (const name of ['sum', 'formatNumber', 'dateDiff', 'trim']) {
       expect(RESERVED_NAMES.has(name)).toBe(true);
     }
     for (const source of [

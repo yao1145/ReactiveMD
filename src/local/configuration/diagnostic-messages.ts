@@ -21,7 +21,7 @@ export const LOCAL_DIAGNOSTIC_MESSAGES = {
   'local.extension.load': { en: 'Loading component…', zh: '正在加载组件…' },
   'local.extension.load-failed': { en: 'The component could not be loaded.', zh: '组件加载失败。' },
   'local.version.unsupported': { en: 'This reader accepts {supported}; migrate {declared} or use a compatible reader.', zh: '此阅读器支持 {supported}；请迁移 {declared} 或使用兼容的阅读器。' },
-  'local.version.malformed': { en: 'Use <!-- reactive-md: local-draft-3 --> on one line.', zh: '请在单独一行使用 <!-- reactive-md: local-draft-3 -->。' },
+  'local.version.malformed': { en: 'Use <!-- reactive-md: local-draft-4 --> on one line.', zh: '请在单独一行使用 <!-- reactive-md: local-draft-4 -->。' },
   'local.version.duplicate': { en: 'Only one source syntax declaration is allowed.', zh: '源码只能声明一次语法版本。' },
   'local.version.placement': { en: 'The syntax declaration must be on its own line before the theme and document body.', zh: '语法版本声明必须独占一行，位于主题声明和正文之前。' },
   'local.upgrade.from-version': { en: 'Cannot migrate from {from}: {detail}.', zh: '无法从 {from} 迁移：{detail}。' },

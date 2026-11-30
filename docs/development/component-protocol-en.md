@@ -2,7 +2,7 @@
 
 **English** · [中文](component-protocol-ch.md)
 
-Protocol revision `component-protocol-3` · applicable syntax `local-draft-3` · current package version `0.9.3`
+Protocol revision `component-protocol-3` · applicable syntax `local-draft-4` · current package version `0.9.3`
 
 Components are the building blocks of the Reactive MD language. This protocol defines the shared contract for contribution, implementation and acceptance, connecting author syntax, the compiler, the runtime, the React reference adapter and machine conformance data. Authors writing documents follow the [local interaction syntax specification](../reference/local-interaction-syntax-en.md); hosts integrating follow [local mode integration](../integration/local-integration-en.md); this document is for contributors, reviewers and tests.
 
@@ -23,7 +23,7 @@ Reactive MD maintains the following independent version axes:
 | Version axis | Current value | Determines |
 | --- | --- | --- |
 | Package version | `0.5.2` | npm release, core and React entries, upgrade compatibility rules |
-| Syntax revision | `local-draft-3` | Tags, attributes and expressions authors can write |
+| Syntax revision | `local-draft-4` | Tags, attributes and expressions authors can write |
 | Protocol revision | `component-protocol-3` | Component contribution requirements, acceptance gates and machine data semantics |
 | Theme protocol | `reactive-md-theme-1` | Theme registration, style variables, color schemes and theme acceptance |
 
@@ -62,7 +62,7 @@ When a clause restating existing behavior conflicts with the syntax specificatio
 
 ### CP-SCOPE-05 Scope (boundary)
 
-This protocol applies to the 52 tag names of `local-draft-3`, their compilation, runtime and reference rendering behavior, and the process for submitting new components or changing existing ones to the repository.
+This protocol applies to the 52 tag names of `local-draft-4`, their compilation, runtime and reference rendering behavior, and the process for submitting new components or changing existing ones to the repository.
 
 This document defines contribution and acceptance contracts. The author tutorial and host API have separate documents; see CP-CORE-03 for the portable HTML scope and CP-CORE-05 for extension interface boundaries.
 
@@ -70,7 +70,7 @@ This document defines contribution and acceptance contracts. The author tutorial
 
 ### CP-MODEL-01 Component classification (existing)
 
-`local-draft-3` fixes 52 tag names in the following groups:
+`local-draft-4` fixes 52 tag names in the following groups:
 
 | Category | Components | Notes |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ Default component data lives in `src/presets/default-semantics.ts`, with its loc
 
 ### CP-MODEL-04 Name set (existing)
 
-The 52 names of `local-draft-3` are the complete set for the current syntax. Adding, removing or changing the meaning of a name is an author-visible change and is handled under section 10. Implementations may use undocumented node types internally, but authors can only use the names listed here and in the syntax specification.
+The 52 names of `local-draft-4` are the complete set for the current syntax. Adding, removing or changing the meaning of a name is an author-visible change and is handled under section 10. Implementations may use undocumented node types internally, but authors can only use the names listed here and in the syntax specification.
 
 ### CP-MODEL-05 Raw-body containers (required)
 
@@ -586,7 +586,7 @@ Persist only the original `.reactive.md` source and the syntax revision used. `L
 
 ### CP-ACCEPT-02 Machine conformance data (required)
 
-The root object of a machine conformance set contains only `protocolVersion`, `syntaxVersion` and a non-empty `cases` array. The frozen author-component set `examples/conformance/component-protocol-1.json` remains `component-protocol-1` / `local-draft-2`. The current portable syntax set is `examples/conformance/local-draft-3.json`; both are checked for their declared revisions. The package version is identified by `package.json` and is not inferred from these fields.
+The root object of a machine conformance set contains only `protocolVersion`, `syntaxVersion` and a non-empty `cases` array. The frozen author-component set `examples/conformance/component-protocol-1.json` remains `component-protocol-1` / `local-draft-2`. The current portable syntax set is `examples/conformance/local-draft-4.json`; both are checked for their declared revisions. The package version is identified by `package.json` and is not inferred from these fields.
 
 Each case contains at least a unique string `id`, component name `component`, source `source`, boolean `ok` and a deduplicated diagnostic code set `codes`. Optional fields `initial`, `bindingNames`, `actions`, `reset`, `text`, `expectedText`, `htmlIncludes` and `htmlExcludes` follow the [language conformance data notes](../../examples/conformance/README.md) and the JSON Schema shipped with the repository. The full format follows that document and the Schema; this protocol defines only the semantic gates.
 
@@ -657,7 +657,7 @@ The current implementation covers parsing, declarations, compilation, runtime, R
 
 ### CP-IMPL-03 Extension interfaces (boundary)
 
-Section 14 retains the legacy schema and renderer interfaces. New components use the [extension SDK](../integration/extension-sdk-en.md) manifest, instance configuration and adapters. The SDK protocol, component versions, theme protocol, restoration payload and `local-draft-3` syntax revision are managed separately.
+Section 14 retains the legacy schema and renderer interfaces. New components use the [extension SDK](../integration/extension-sdk-en.md) manifest, instance configuration and adapters. The SDK protocol, component versions, theme protocol, restoration payload and `local-draft-4` syntax revision are managed separately.
 
 Use `reactive-md/testing` for manifest and binding checks, and `testing/react` and `testing/browser` for rendering and lifecycle evidence. Components must meet this protocol's budget, accessibility and behavior requirements. Hosts install implementations explicitly and control their code permissions; SDK contract and resource validation does not sandbox third-party code.
 

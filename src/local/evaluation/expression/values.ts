@@ -53,9 +53,18 @@ export const FORBIDDEN_NAMES: ReadonlySet<string> = new Set(['__proto__', 'proto
 
 export const VALID_KINDS: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'null', 'array', 'number-array']);
 
+/**
+ * Built-in functions whose names are also legal binding and declaration names.
+ * A bare identifier reads the variable; `name(` calls the function. The older
+ * functions stay reserved and must always be called.
+ */
+const VARIABLE_FUNCTION_NAMES: ReadonlySet<string> = new Set([
+  'number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate',
+]);
+
 /** Names that cannot be used as a document binding. */
 export const RESERVED_NAMES = new Set<string>([
-  ...BUILTIN_FUNCTIONS,
+  ...BUILTIN_FUNCTIONS.filter((name) => !VARIABLE_FUNCTION_NAMES.has(name)),
   'x', 'y', 'pi', 'e', 'true', 'false', 'null',
   ...FORBIDDEN_NAMES,
 ]);

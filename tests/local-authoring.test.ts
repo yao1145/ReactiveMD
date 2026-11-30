@@ -453,10 +453,29 @@ describe('authoring entry', () => {
     expect(edit.selection.start).toBeGreaterThan(0);
   });
 
-  it('offers the else branch in the insertion catalog', () => {
+  it('inserts the else entry as a complete if/else pair that compiles', () => {
     const catalog = getNativeComponentCatalog('en');
-    const branch = catalog.components.find((component) => component.id === 'else');
-    expect(branch).toBeDefined();
-    expect(renderNativeSnippet(branch!, '')).toContain('<else>');
+    const pair = catalog.components.find((component) => component.id === 'else');
+    expect(pair).toBeDefined();
+    const snippet = renderNativeSnippet(pair!, '');
+    // The catalog cannot see the caret, so a lone <else> would be an orphan
+    // branch; the entry must carry its own <if>.
+    expect(snippet).toContain('<if');
+    expect(snippet).toContain('<else>');
+
+    const source = '# Example\n\n';
+    const edit = insertTemplate(source, { start: source.length, end: source.length }, snippet, { block: true });
+    expect(edit.value).toContain('<if');
+    expect(edit.value).toContain('<else>');
+    const compiled = compileLocal(edit.value);
+    expect(compiled.ok).toBe(true);
+    expect(compiled.diagnostics.filter((diagnostic) => diagnostic.code === 'local.else')).toEqual([]);
+
+    const zhPair = getNativeComponentCatalog('zh').components.find((component) => component.id === 'else');
+    const zhSource = '# 示例\n\n';
+    const zhEdit = insertTemplate(zhSource, { start: zhSource.length, end: zhSource.length }, renderNativeSnippet(zhPair!, ''), { block: true });
+    expect(zhEdit.value).toContain('<if');
+    expect(zhEdit.value).toContain('<else>');
+    expect(compileLocal(zhEdit.value).diagnostics).toEqual([]);
   });
 });

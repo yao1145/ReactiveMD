@@ -10,7 +10,7 @@
 
 | 子系统 | 稳定范围 | 版本与边界 |
 | --- | --- | --- |
-| 编译器 | 根入口的 `compileLocal`、`LocalCompileOptions` 和 `LocalCompileResult`。两个 compiler 子入口的工厂、`Compiler` 和 `CompilerConfigurationError`。宿主可以按工厂结果的 `ok` 和 `status` 分支，并读取诊断、恢复记录与检查覆盖。编译成功时可读取 `document` 和 `program`。 | `local-draft-3` 的已接受语义遵循[版本与兼容性](compatibility-ch.md)。单次入口执行最终编译。会话和调度器的显式阶段参数及结果字段属于公开契约。程序对象及编译缓存面向当前版本的内存使用。自建 Worker 应使用公开的请求和响应类型及配套引擎。 |
+| 编译器 | 根入口的 `compileLocal`、`LocalCompileOptions` 和 `LocalCompileResult`。两个 compiler 子入口的工厂、`Compiler` 和 `CompilerConfigurationError`。宿主可以按工厂结果的 `ok` 和 `status` 分支，并读取诊断、恢复记录与检查覆盖。编译成功时可读取 `document` 和 `program`。 | `local-draft-4` 的已接受语义遵循[版本与兼容性](compatibility-ch.md)。单次入口执行最终编译。会话和调度器的显式阶段参数及结果字段属于公开契约。程序对象及编译缓存面向当前版本的内存使用。自建 Worker 应使用公开的请求和响应类型及配套引擎。 |
 | 运行时 | `createLocalRuntime`、`LocalRuntime` 的公开参数写入、订阅、重置和释放语义，以及 `reactive-md/runtime` 和 `reactive-md/runtime/browser` 的文档化接口。非法写入保留有效状态，多值写入原子提交。 | 持久化使用 `reactive-md-state/v1` 或文档化的组件状态格式。读取会校验源码摘要、修订及相应绑定或组件身份。内存快照、节点 ID、匿名键及具体调度方式属于运行实现。 |
 | SDK | `reactive-md/sdk` 的组件和预设定义、配置校验、版本范围、绑定规则和声明的能力。扩展宿主可以依赖组件身份、名称、版本和契约检查。 | SDK 契约为 `0.7.0`，语法、组块和主题各自版本化。通过主机范围校验后仍按组件契约及配置验证恢复。扩展可通过[合规测试](../integration/extension-sdk-ch.md)验证能力。 |
 | 导出 | `createShareableHtml`、`reactive-md/export` 的预检、HTML 与恢复接口，以及 `reactive-md/export-assets` 的协议、稳定资源 ID 和 `specifier` 含义。 | 基础 HTML 写出 v1，带恢复契约的 HTML 写出 v2。当前独立运行时读取这两个有效版本，要求 v2 带恢复契约，并在失配时拒绝恢复。已有的无 `sourceSemantics` 历史负载走对应的兼容路径。bundle、恢复要求和资源清单独立版本化。详见[可分享文档与静态导出](../integration/shareable-export-ch.md)。 |

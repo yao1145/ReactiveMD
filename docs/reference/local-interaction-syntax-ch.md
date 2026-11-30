@@ -2,13 +2,15 @@
 
 **中文** · [English](local-interaction-syntax-en.md)
 
-语法标识：`local-draft-3`，2026-10-31。第一次接触这套语法，建议先读 [新用户入门指南](../guides/local-guide-ch.md)；本文是完整规范。宿主通过 `compileLocal` 和 `LocalReactiveDocument` 选择本地交互模式，见 [集成说明](../integration/local-integration-ch.md)。包版本关系、0.x 兼容规则和迁移见 [版本与兼容性](../compatibility/compatibility-ch.md)，可选修订指令与 `reactive-md migrate` 见[源码修订与迁移](../compatibility/source-versioning-ch.md)。完整示例见 [示例索引](../../examples/local/README.md)。
+语法标识：`local-draft-4`，2026-11-30。第一次接触这套语法，建议先读 [新用户入门指南](../guides/local-guide-ch.md)；本文是完整规范。宿主通过 `compileLocal` 和 `LocalReactiveDocument` 选择本地交互模式，见 [集成说明](../integration/local-integration-ch.md)。包版本关系、0.x 兼容规则和迁移见 [版本与兼容性](../compatibility/compatibility-ch.md)，可选修订指令与 `reactive-md migrate` 见[源码修订与迁移](../compatibility/source-versioning-ch.md)。完整示例见 [示例索引](../../examples/local/README.md)。
 
 ## 1. 定位与范围
 
 默认文档路径接受 [P0 HTML](html-compatibility-ch.md#默认支持的-p0-html) 子集；作者 CSS、JavaScript 和扩展 HTML 的开关见 [HTML 部分兼容](html-compatibility-ch.md)。开启任一作者能力时，按照暂时性分流政策将整篇源码交给原生 HTML 路径，并停止 Markdown 与 ReactiveMD 解释。
 
 命名计算、格式化、跨字段校验、条件色调、数组与生成表格行属于本规范：`computed`/`const` 声明见 [5.4 命名值](#54-命名值)，数字、字符串与日期函数见 [5.5 格式化、字符串与日期](#55-格式化字符串与日期)，跨字段校验见 [4.4 跨字段校验](#44-跨字段校验)，数组与聚合见 [5.6 数组与聚合](#56-数组与聚合)，条件色调见 [7.2 条件色调](#72-条件色调)，生成表格见 [9.5 生成表格](#95-生成表格)。
+
+`local-draft-4` 增加同级 `<else>` 分支，以及类型转换、集合、舍入和日期辅助函数。显式声明 `local-draft-3` 的源码必须先迁移；七个新函数名仍可作为绑定名和声明名使用。
 
 字符长度、源码定位与资源预算的单位见[诊断与计数规则](diagnostics-counting-ch.md)。字符串 `len()` 和文本控件长度约束按 Unicode 码点计数。
 
@@ -18,7 +20,7 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 
 本规范不包含外部服务调用、提交表单、异步资源、命名动作、事件处理器、可编程集合增删、通用循环模板或任意脚本。旧版 `state/data/computed/actions` 配置块不属于新语法。表达式可以产生字符串或数字数组，清单与多选组件继续产生字符串数组。表格可直接写为 Markdown，也可通过带预算的 `data-table` 从本地值生成行。
 
-文档默认只保存当前实例的内存状态。重新打开从初值开始；持久化不属于作者语法。无需声明语言版本、导入组件或编写 YAML。文档可以在前导区、主题和正文之前用一行 `<!-- reactive-md: local-draft-3 -->` 可选地声明修订；无指令文档使用当前修订。见[源码修订与迁移](../compatibility/source-versioning-ch.md)。宿主应明确选择草案解析模式，不能把旧语法与新语法混合猜测解析。
+文档默认只保存当前实例的内存状态。重新打开从初值开始；持久化不属于作者语法。无需声明语言版本、导入组件或编写 YAML。文档可以在前导区、主题和正文之前用一行 `<!-- reactive-md: local-draft-4 -->` 可选地声明修订；无指令文档使用当前修订。见[源码修订与迁移](../compatibility/source-versioning-ch.md)。宿主应明确选择草案解析模式，不能把旧语法与新语法混合猜测解析。
 
 文档可在正文前用 `<theme name="default">` 选择整份文档的主题，省略时为 `default`。这是静态元数据声明，不是组件；自定义主题须由宿主登记并同时支持深浅模式，见[主题协议](theme-protocol-ch.md)。
 
@@ -119,7 +121,7 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 
 ### 4.1 命名和类型
 
-`bind` 使用 `[A-Za-z_][A-Za-z0-9_]*`，区分大小写。变量类型由组件确定，不由文本内容猜测。`x`、`y`、`pi`、`e`、`true`、`false`、`null` 和表达式内置函数名保留。
+`bind` 使用 `[A-Za-z_][A-Za-z0-9_]*`，区分大小写。变量类型由组件确定，不由文本内容猜测。`x`、`y`、`pi`、`e`、`true`、`false`、`null` 和 draft-4 之前的表达式函数名保留。draft-4 的 `number`、`string`、`range`、`join`、`split`、`dateAdd`、`formatDate` 也可作为绑定名或声明名；名称后写 `(` 表示调用。
 
 | 组件 | 公开值 | 缺省初值 |
 | --- | --- | --- |
@@ -277,7 +279,7 @@ GFM 表格中的竖线须写成 `\|`，例如逻辑或写 `\|\|`。表格解析�
 
 声明诊断采用 `local.computation.*`：`placement`、`name`、`reserved`、`duplicate`、`value`、`unknown`、`cycle`、`const`、`expression`、`budget`；表达式类型错误沿用 `local.expression.*`，诊断包含源码范围、行号和列号。计算图采用迭代式依赖排序，长链不依赖递归求值；源码、语法节点、表达式和值的既有预算继续生效，循环诊断数量也受诊断预算限制。
 
-表达式函数名是保留标识符，控件不能绑定 [5.1](#51-表达式集合)中列出的 `sum`、`formatNumber`、`dateDiff` 等名称，编译器给出保留名诊断。已有文档中同名的旧绑定需改名，并同步修改引用。
+较早的表达式函数名是保留标识符，控件不能绑定 [5.1](#51-表达式集合)中列出的 `sum`、`formatNumber`、`dateDiff` 等 draft-4 之前的函数名，编译器给出保留名诊断。draft-4 新增的 `number`、`string`、`range`、`join`、`split`、`dateAdd`、`formatDate` 不是保留名：名称后写 `(` 表示函数调用，裸名称表示变量引用。
 
 ### 5.5 格式化、字符串与日期
 
@@ -339,7 +341,7 @@ null 格式化为空字符串，其余参数严格检查类型，不把字符串
 
 `len` 支持两种数组；`contains` 在字符串数组中接受字符串，在数字数组中接受数字，原有字符串子串检查不变。每个数组最多 10,000 项；数组字面量还计入既有表达式长度、AST 节点和求值预算。字符串数组内容继续受字符预算限制。运行时返回数组副本，快照数组被冻结。
 
-`range(start, end, step)` 返回含起点、不含终点的数字数组；step 默认 `1`，可为负数。step 为 0 是错误，无法推进方向的 step 返回空数组，超过 10,000 项是错误。`join(values, separator)` 接受字符串或数字数组并返回字符串；分隔符默认逗号，数字成员使用普通 JavaScript 数字文本，不使用地区格式。`split(text, separator)` 按字面分隔符拆分，返回字符串数组；空分隔符按 Unicode 码点拆分。split 和 range 共用 10,000 项数组上限，join 保持 100,000 字符字符串上限。
+`range(start, end, step)` 返回含起点、不含终点的数字数组；step 默认 `1`，可为负数。比较使用实际表示的 JavaScript 数字。step 为 0，或在当前数量级下无法推进时是错误；方向与终点相反时返回空数组；超过 10,000 项是错误。`join(values, separator)` 接受字符串或数字数组并返回字符串；分隔符默认逗号，数字成员使用普通 JavaScript 数字文本，不使用地区格式。`split(text, separator)` 按字面分隔符拆分，返回字符串数组；空分隔符按 Unicode 码点拆分。split 和 range 共用 10,000 项数组上限，join 保持 100,000 字符字符串上限。
 
 | 函数 | 结果 |
 | --- | --- |
@@ -353,7 +355,7 @@ null 格式化为空字符串，其余参数严格检查类型，不把字符串
 
 聚合只接受数字数组，不自动转换看起来像数字的字符串。结果使用有限的 JavaScript 数字，求和或结果溢出会产生表达式错误；`average` 先求和再除以项数，中间求和溢出也会报错。空聚合产生的 null 沿用可空表达式规则，需要时先判断再参与数值运算。标量 `min`、`max` 保持原有签名与行为。
 
-聚合函数名与格式化、字符串、日期函数名都是保留标识符，冲突的旧绑定需要改名。对 `LocalValueKind` 做穷举检查的宿主应加入 `number-array`；可写多选与清单控件仍只接受字符串数组。
+较早的聚合、格式化、字符串和日期函数名是保留标识符，冲突的旧绑定需要改名；draft-4 的七个辅助函数名不是保留名，可继续作为绑定或声明名。对 `LocalValueKind` 做穷举检查的宿主应加入 `number-array`；可写多选与清单控件仍只接受字符串数组。
 
 ## 6. 输入与参数面板
 
