@@ -137,6 +137,12 @@ export interface LocalBinding {
   maxItems?: number;
   owner?: string;
 }
+
+/** Runtime membership for an array-backed choice or selection binding. */
+export type LocalChoiceConstraint = { binding: string } & (
+  | { kind: 'options'; source: string }
+  | { kind: 'rows'; sources: { rows: string; key: string; maxRows: number }[]; staticKeys: string[][] }
+);
 /**
  * One host-provided read-only value declared by a top-level `<external>` tag.
  * The record is plain data: the declaration owns no writable binding and is
@@ -277,6 +283,8 @@ export interface LocalDocument {
    * value.
    */
   dynamicConstraints?: Record<string, LocalDynamicConstraints>;
+  /** Checked in dependency order before publishing runtime state. */
+  choiceConstraints?: LocalChoiceConstraint[];
   /**
    * Node id -> subtree binding dependencies, produced by the compiler. `null`
    * marks subtrees whose reads cannot be decided statically. Internal shape:

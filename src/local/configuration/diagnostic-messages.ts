@@ -507,6 +507,18 @@ export const LOCAL_DIAGNOSTIC_MESSAGES = {
     en: '<{name}> can only appear directly inside {parents}.',
     zh: '<{name}> 只能直接位于 {parents} 内。',
   },
+  'dynamicOptions.conflict': {
+    en: 'Use either <option> children or an options expression, not both.',
+    zh: '请在 <option> 子项和 options 表达式之间二选一，不能同时使用。',
+  },
+  'dynamicOptions.type': {
+    en: 'The options expression must evaluate to a string array.',
+    zh: 'options 表达式必须求值为字符串数组。',
+  },
+  'dynamicOptions.cycle': {
+    en: 'The choices for "{binding}" depend on a cycle of selection bindings.',
+    zh: '“{binding}”的选项依赖存在循环的选择绑定。',
+  },
   'else.withoutIf': {
     en: '<else> must directly follow an <if> in the same container.',
     zh: '<else> 必须紧跟在同一容器内的 <if> 之后。',
@@ -844,6 +856,9 @@ export const LOCAL_DIAGNOSTIC_TEMPLATE_ALIASES = {
   'local.selection.key.duplicate': 'selection.keyDuplicate',
   'local.selection.key.initial': 'initial.selectionNotValue',
   'local.structure.parent': 'structure.parent',
+  'local.dynamic-options.conflict': 'dynamicOptions.conflict',
+  'local.dynamic-options.type': 'dynamicOptions.type',
+  'local.dynamic-options.cycle': 'dynamicOptions.cycle',
   'local.else.without-if': 'else.withoutIf',
   'local.else.duplicate': 'else.duplicate',
   'local.structure.no-body': 'structure.noBody',
@@ -1000,6 +1015,8 @@ export const LOCAL_DIAGNOSTIC_TEMPLATE_ALIASES = {
   'local.runtime.value.max-items': 'runtime.maxItems',
   'local.runtime.value.unsupported-type': 'runtime.unsupportedType',
   'local.runtime.value.option': 'runtime.option',
+  'local.runtime.choice.unavailable': 'runtime.choiceUnavailable',
+  'local.runtime.choice.member': 'runtime.choiceMember',
   'local.runtime.value.budget': 'runtime.budget',
   'local.runtime.value.range-order': 'runtime.rangeOrder',
 } as const satisfies Record<string, LocalDiagnosticMessageKey>;

@@ -53,12 +53,19 @@ import {
   stripDeclarationNodes,
 } from './compiler-declarations';
 import { validateExpressions, validateNavigation } from './compiler-expressions';
-import { validateDataTables, validatePlots, validateValidations } from './compiler-validation';
+import {
+  validateDataTables,
+  validateDynamicOptions,
+  validateGeneratedCharts,
+  validatePlots,
+  validateValidations,
+} from './compiler-validation';
 import { cloneValue } from './compiler-values';
 import { attachNodeDependencies } from './dependencies';
 import { compileDocumentCapabilities } from './compiler-capabilities';
 import { applyEmbedding, collectEmbeddingRejections, compileEmbeddingAttributes, embeddingFallback, replaceEmbeddingNodes, type EmbeddingRejection } from './compiler-embedding';
 import { localDocumentRequiresRuntime } from './runtime-requirement';
+import { collectChoiceConstraints } from './compiler-choices';
 import { collectUsedComponents } from './component-usage';
 
 /**
@@ -415,7 +422,10 @@ function compileParsedLocal(
 
   validateExpressions(state, rejectAttribute, reportForNode);
   mark?.('expressionsMs');
+  validateDynamicOptions(state, rejectAttribute);
+  validateGeneratedCharts(state, rejectAttribute);
   validateDataTables(state, rejectAttribute);
+  const choiceConstraints = collectChoiceConstraints(state, bindings, rejectAttribute);
   mark?.('dataTablesMs');
   const validations = validateValidations(state, rejectAttribute);
   mark?.('validationsMs');
@@ -483,6 +493,7 @@ function compileParsedLocal(
     ...(computationNames.length ? { computations: state.computations } : {}),
     ...(externalNames.length ? { externals: state.externals } : {}),
     ...(dynamicConstraints ? { dynamicConstraints } : {}),
+    ...(choiceConstraints.length ? { choiceConstraints } : {}),
     ...(validations.length ? { validations } : {}),
     ...(extensions ? { extensions } : {}),
     kernel: kernelMetadata,

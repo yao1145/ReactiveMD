@@ -23,6 +23,8 @@ export const SUPPORTED_LOCALES: readonly string[] = ['en-US', 'zh-CN', 'de-DE', 
 const SUPPORTED_LOCALE_SET: ReadonlySet<string> = new Set(SUPPORTED_LOCALES);
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 const MAX_FRACTION_DIGITS = 20;
+const MAX_CACHED_FORMATTERS = 128;
+const formatters = new Map<string, Intl.NumberFormat>();
 
 /**
  * `roundingMode` and `signDisplay: 'negative'` are part of ECMA-402 but were
@@ -82,13 +84,20 @@ function formatWith(
   label: string,
   failureMessage: string,
 ): string {
-  let formatter: Intl.NumberFormat | undefined;
-  try {
-    formatter = new Intl.NumberFormat(locale, { ...options, ...NEGATIVE_SIGN_ONLY });
-  } catch {
-    formatter = undefined;
+  const key = JSON.stringify([locale, options]);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    try {
+      formatter = new Intl.NumberFormat(locale, { ...options, ...NEGATIVE_SIGN_ONLY });
+    } catch {
+      domain(failureMessage);
+    }
+    if (formatters.size >= MAX_CACHED_FORMATTERS) {
+      const oldest = formatters.keys().next().value;
+      if (oldest !== undefined) formatters.delete(oldest);
+    }
+    formatters.set(key, formatter);
   }
-  if (formatter === undefined) domain(failureMessage);
   return ensureStringBudget(formatter.format(value), label);
 }
 

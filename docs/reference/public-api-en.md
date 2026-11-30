@@ -277,7 +277,7 @@ Each `reactive-md/plugins/<name>` entry exports a React preset package as its de
 | `reactive-md/plugins/network` | `reactive-md/network` | `submit-button` | none; works with every base |
 | `reactive-md/plugins/navigation` | `reactive-md/navigation` | `tabs`, `tab`, `steps`, `step`, `accordion`, `disclosure`, `tooltip`, `validation` | none declared |
 | `reactive-md/plugins/data` | `reactive-md/data` | `data-table`, `column`, `table`, `timeline` | none declared |
-| `reactive-md/plugins/chart` | `reactive-md/chart` | `chart` | none declared |
+| `reactive-md/plugins/chart` | `reactive-md/chart` | `chart`, `column` | none declared |
 | `reactive-md/plugins/plot` | `reactive-md/plot` | `coordinate`, `plot` | none declared |
 | `reactive-md/plugins/diagram` | `reactive-md/diagram` | `diagram`, `node`, `edge` | none declared |
 | `reactive-md/plugins/gallery` | `reactive-md/gallery` | `gallery`, `gallery-item` | none declared |

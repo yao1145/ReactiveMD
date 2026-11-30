@@ -118,7 +118,7 @@ function graphOrder(names: string[], depsOf: (name: string) => string[]): Graph 
  * order; unresolved names are reported through `cyclic`.
  */
 export function orderComputations(
-  computations: Record<string, LocalComputation>,
+  computations: Readonly<Record<string, { dependencies: readonly string[] }>>,
 ): { order: string[]; cyclic: string[] } {
   const names = Object.keys(computations);
   const present = new Set(names);

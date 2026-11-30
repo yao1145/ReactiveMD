@@ -481,6 +481,14 @@ export const LOCAL_RUNTIME_DIAGNOSTIC_MESSAGES = {
     en: 'Value "{value}" is not among the options: {options}.',
     zh: '值“{value}”不在选项中：{options}。',
   },
+  'runtime.choiceUnavailable': {
+    en: 'The available choices cannot be evaluated yet.',
+    zh: '目前还无法求值可选项。',
+  },
+  'runtime.choiceMember': {
+    en: 'The value must match an available choice.',
+    zh: '值必须匹配当前可选项。',
+  },
   'runtime.budget': {
     en: 'Parameter "{name}": {detail}',
     zh: '参数“{name}”：{detail}',

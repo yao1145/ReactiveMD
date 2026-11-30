@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { DefaultChart } from '../chart/default-chart';
+import { generatedRowKey } from '../../local/evaluation/choice-values';
 import { DiagramInspector, useDiagramInspector } from '../diagram/diagram-inspector';
 import { MafsPlotSurface, type PlotSurfaceSegment } from '../plot/mafs-visuals';
 import { useHydrated } from './use-hydrated';
@@ -44,8 +45,12 @@ import type {
   LocalComponentContext,
   LocalComponentContent,
   LocalComponentTableCell,
+  LocalComponentTableProjection,
 } from '../../react/component-api';
 import {
+  DEFAULT_LOCAL_DATA_TABLE_ROWS,
+  MAX_LOCAL_DATA_TABLE_COLUMNS,
+  MAX_LOCAL_DATA_TABLE_ROWS,
   formatNumber,
   numberAttr,
   rawAttr,
@@ -54,6 +59,18 @@ import {
   useResetToken,
   useWriter,
 } from '../../react/component-utils';
+import {
+  DataTableFailureError,
+  buildDataTableModel,
+  dataTableFailureMessage,
+  evaluateDataTableRows,
+  formatDataTableNumber,
+  isDataTableColumnFormat,
+  type DataTableCell,
+  type DataTableColumnSpec,
+  type DataTableFailure,
+  type DataTableModel,
+} from '../table/data-table-model';
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
@@ -285,6 +302,199 @@ function donutPath(cx: number, cy: number, outer: number, inner: number, start: 
   ].join(' ');
 }
 
+const CHART_FULL_EXPRESSION = /^\s*\{\{([\s\S]*)\}\}\s*$/;
+const CHART_MAX_COLUMN_DIGITS = 20;
+const CHART_NUMBER_LITERAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const CANNOT_COMPUTE = 'Cannot compute';
+
+/** Inner expression of a full interpolation; null for any other attribute text. */
+function fullExpression(raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const match = CHART_FULL_EXPRESSION.exec(raw);
+  const source = match ? match[1].trim() : '';
+  return source === '' ? null : source;
+}
+
+function ignorableChild(node: LocalComponentContent): boolean {
+  return (
+    node.kind === 'comment'
+    || (node.kind === 'text' && node.text.trim() === '')
+    || (node.kind === 'paragraph' && node.children.length === 0 && node.text.trim() === '')
+  );
+}
+
+/** Resolved prop when available, otherwise the raw authored attribute. */
+function columnProp(child: LocalComponentContent, name: string): string | number | boolean | readonly string[] | readonly number[] | null {
+  const resolved = child.props[name];
+  if (resolved !== undefined && resolved !== null) return resolved;
+  return child.attrs[name] ?? null;
+}
+
+/** Read the optional display format of one `<column>` child. */
+function columnFormatMetadata(
+  child: LocalComponentContent,
+): Pick<DataTableColumnSpec, 'format' | 'digits' | 'currency' | 'locale'> {
+  const metadata: Pick<DataTableColumnSpec, 'format' | 'digits' | 'currency' | 'locale'> = {};
+  const format = columnProp(child, 'format');
+  if (isDataTableColumnFormat(format) && format !== 'plain') metadata.format = format;
+  const rawDigits = columnProp(child, 'digits');
+  const digits = typeof rawDigits === 'string' && rawDigits.trim() !== ''
+    ? Number(rawDigits)
+    : rawDigits;
+  if (
+    typeof digits === 'number'
+    && Number.isInteger(digits)
+    && digits >= 0
+    && digits <= CHART_MAX_COLUMN_DIGITS
+  ) {
+    metadata.digits = digits;
+  }
+  const currency = columnProp(child, 'currency');
+  if (typeof currency === 'string' && currency.trim() !== '' && currency.trim() !== 'USD') {
+    metadata.currency = currency.trim();
+  }
+  const locale = columnProp(child, 'locale');
+  if (typeof locale === 'string' && locale.trim() !== '' && locale.trim() !== 'en-US') {
+    metadata.locale = locale.trim();
+  }
+  return metadata;
+}
+
+type ChartColumnParse =
+  | { ok: true; specs: DataTableColumnSpec[] }
+  | { ok: false; failure: DataTableFailure };
+
+/** Parse `<column>` children into model column declarations. */
+function chartColumnSpecs(content: LocalComponentContent): ChartColumnParse {
+  const children = content.children.filter((child) => !ignorableChild(child));
+  const specs: DataTableColumnSpec[] = [];
+  for (const child of children) {
+    const columnChildren = child.children.filter((item) => !ignorableChild(item));
+    if (
+      child.kind !== 'component'
+      || child.name !== 'column'
+      || columnChildren.length > 0
+    ) {
+      return { ok: false, failure: 'columns' };
+    }
+    const rawLabel = columnProp(child, 'label');
+    const label = typeof rawLabel === 'string' ? rawLabel.trim() : '';
+    const rawValue = columnProp(child, 'value');
+    const value = typeof rawValue === 'string' ? fullExpression(rawValue) : null;
+    if (label === '' || !value) return { ok: false, failure: 'columns' };
+    specs.push({ label, value, ...columnFormatMetadata(child) });
+  }
+  if (specs.length < 1 || specs.length > MAX_LOCAL_DATA_TABLE_COLUMNS) {
+    return { ok: false, failure: 'columns' };
+  }
+  return { ok: true, specs };
+}
+
+/** Parsed `max-rows`; null when the attribute is not a usable row limit. */
+function chartMaxRows(attrs: Readonly<Record<string, string>>): number | null {
+  const raw = attrs['max-rows'];
+  if (raw === undefined) return DEFAULT_LOCAL_DATA_TABLE_ROWS;
+  if (!CHART_NUMBER_LITERAL.test(raw.trim())) return null;
+  const value = Number(raw.trim());
+  if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_LOCAL_DATA_TABLE_ROWS) return null;
+  return value;
+}
+
+function chartHeaderCell(label: string): LocalComponentTableCell {
+  return {
+    text: label,
+    value: label,
+    kind: 'string',
+    numeric: null,
+    error: null,
+    render: () => label,
+  };
+}
+
+function chartDataCell(cell: DataTableCell): LocalComponentTableCell {
+  if (!cell.ok) {
+    return {
+      text: '',
+      value: cell.value as LocalValue,
+      kind: 'error',
+      numeric: cell.numeric,
+      error: CANNOT_COMPUTE,
+      render: () => CANNOT_COMPUTE,
+    };
+  }
+  const value = cell.value;
+  const kind = typeof value === 'number'
+    ? 'number'
+    : typeof value === 'boolean'
+      ? 'boolean'
+      : value === null ? 'null' : 'string';
+  return {
+    text: cell.text,
+    value: value as LocalValue | undefined,
+    kind,
+    numeric: cell.numeric,
+    error: null,
+    render: () => cell.text,
+  };
+}
+
+/** Project a generated model into the Markdown-table shape ChartView already reads. */
+function chartTableProjection(model: DataTableModel): LocalComponentTableProjection {
+  return {
+    header: model.columns.map((label) => chartHeaderCell(label)),
+    headerText: model.columns.slice(),
+    rows: model.rows.map((row, index) => ({
+      index,
+      cells: row.cells.map((cell) => chartDataCell(cell)),
+    })),
+  };
+}
+
+type GeneratedChartSource =
+  | {
+    ok: true;
+    table: LocalComponentTableProjection;
+    specs: DataTableColumnSpec[];
+    rowKeys: string[];
+  }
+  | { ok: false; failure: DataTableFailure };
+
+/** Build the generated chart table from `rows` and `<column>` children. */
+function buildGeneratedChartSource(context: LocalComponentContext): GeneratedChartSource {
+  const rowsExpression = fullExpression(context.content.attrs.rows);
+  if (!rowsExpression) return { ok: false, failure: 'rows' };
+  const maxRows = chartMaxRows(context.content.attrs);
+  if (maxRows === null) return { ok: false, failure: 'max-rows' };
+  const columns = chartColumnSpecs(context.content);
+  if (!columns.ok) return columns;
+  const runtime = {
+    evaluate: (expression: string): LocalValue =>
+      context.runtime.evaluate(expression) as LocalValue,
+  };
+  let rows: LocalValue[];
+  try {
+    rows = evaluateDataTableRows(runtime, rowsExpression);
+  } catch (cause) {
+    return {
+      ok: false,
+      failure: cause instanceof DataTableFailureError ? cause.failure : 'rows',
+    };
+  }
+  const built = buildDataTableModel({
+    rows,
+    columns: columns.specs,
+    maxRows,
+    runtime,
+  });
+  if (!built.ok) return built;
+  return {
+    ok: true,
+    table: chartTableProjection(built.model),
+    specs: columns.specs,
+    rowKeys: built.model.rows.map((row) => row.key),
+  };
+}
+
 export function ChartView(context: LocalComponentContext) {
   const view = useComponentView(context);
   const { content, mode, t } = view;
@@ -305,7 +515,35 @@ export function ChartView(context: LocalComponentContext) {
   const kind = (CHART_KINDS as string[]).includes(kindRaw) ? (kindRaw as ChartKind) : null;
   const xLabel = textAttr(context, 'x-label', '');
   const yLabel = textAttr(context, 'y-label', '');
-  const table = context.children.table();
+  // A generated chart reads `rows` plus `<column>` children instead of a
+  // Markdown table; both sources feed the same projection the chart math uses.
+  let table: LocalComponentTableProjection | null = null;
+  let columnSpecs: readonly DataTableColumnSpec[] | null = null;
+  let generatedRowKeys: readonly string[] | null = null;
+  let generatedFailure: DataTableFailure | null = null;
+  const generated = rawAttr(content, 'rows') !== undefined;
+  if (generated) {
+    const source = buildGeneratedChartSource(context);
+    if (source.ok) {
+      table = source.table;
+      columnSpecs = source.specs;
+      generatedRowKeys = source.rowKeys;
+    } else {
+      generatedFailure = source.failure;
+    }
+  } else {
+    table = context.children.table();
+  }
+
+  if (generatedFailure !== null) {
+    return (
+      <VisualShell context={context}>
+        <VisualFrame className="local-visual-chart" label={title}>
+          <VisualMessage message={dataTableFailureMessage(t, generatedFailure)} kind="alert" />
+        </VisualFrame>
+      </VisualShell>
+    );
+  }
 
   if (!table || table.header.length === 0) {
     return (
@@ -322,7 +560,24 @@ export function ChartView(context: LocalComponentContext) {
 
   const header = table.headerText.map((text) => text.trim());
   const keyIndex = selectionKeyIndex(rawAttr(content, 'key'), header);
-  const selectionEnabled = keyIndex >= 0;
+  const rawKeyText = (cell: LocalComponentTableCell | undefined): string => {
+    if (!cell) return '';
+    const value = cell.value;
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    if (typeof value === 'boolean') return value ? 'true' : 'false';
+    return '';
+  };
+  const generatedKeyValues = generated && keyIndex >= 0
+    ? table.rows.map((row) => generatedRowKey(row.cells[keyIndex]?.value) ?? '')
+    : null;
+  let generatedKeyProblem: 'empty' | 'duplicate' | null = null;
+  if (generatedKeyValues !== null) {
+    if (generatedKeyValues.some((value) => value === '')) generatedKeyProblem = 'empty';
+    else if (new Set(generatedKeyValues).size !== generatedKeyValues.length) generatedKeyProblem = 'duplicate';
+  }
+  const selectionEnabled = keyIndex >= 0 && (generatedKeyValues === null || generatedKeyProblem === null);
   const selectedRowKey = (() => {
     if (!selectionEnabled) return '';
     try {
@@ -337,11 +592,15 @@ export function ChartView(context: LocalComponentContext) {
     const ok = write(value);
     if (!ok) setSelectionError(error ?? t('Cannot write', '无法写入'));
   };
-  const sourceRows = table.rows.map((row) => ({
+  const sourceRows = table.rows.map((row, position) => ({
     index: row.index,
     cells: row.cells,
     texts: header.map((_name, column) => cellText(row.cells[column], t)),
-    keyValue: rowSelectionKey(keyIndex, row, t),
+    // Generated rows write the raw key value, never the formatted display text;
+    // without a key column they keep the stable model identity.
+    keyValue: selectionEnabled
+      ? (generatedKeyValues ? generatedKeyValues[position] : rowSelectionKey(keyIndex, row, t))
+      : generatedRowKeys?.[position] ?? '',
   }));
 
   if (!kind) {
@@ -355,6 +614,12 @@ export function ChartView(context: LocalComponentContext) {
   }
 
   const notes: string[] = [];
+  if (generatedKeyProblem !== null) {
+    notes.push(t(
+      'Generated chart key values must be non-empty and unique; row selection is disabled.',
+      '生成图表的 key 值必须非空且唯一；行选择已停用。',
+    ));
+  }
   const errors: string[] = [];
   const xName = (rawAttr(content, 'x') ?? '').trim();
   const xIndex = xName ? header.indexOf(xName) : 0;
@@ -406,11 +671,23 @@ export function ChartView(context: LocalComponentContext) {
   }
 
   const seriesNames = yIndexes.map((index) => header[index] || t(`Series ${index + 1}`, `系列 ${index + 1}`));
+  // Generated charts keep their column declarations so hover readouts can use
+  // the authored display format; Markdown tables have no declared formats.
+  const valueFormats: readonly DataTableColumnSpec[] | undefined = columnSpecs === null
+    ? undefined
+    : yIndexes.map((index) => columnSpecs[index]);
+  const staticValueText = (position: number, value: number): string => {
+    const spec = valueFormats?.[position];
+    const formatted = spec === undefined ? null : formatDataTableNumber(value, spec);
+    return formatted ?? formatNumber(value);
+  };
   let invalidValues = 0;
   let negativeValues = 0;
   const rows: ChartRow[] = sourceRows.map((source) => {
     const xCell = source.cells[xIndex];
-    const label = source.texts[xIndex] || t(`Item ${source.index + 1}`, `第 ${source.index + 1} 项`);
+    // Column formats are display-only; category axis labels use the raw x value.
+    const label = (generated ? rawKeyText(xCell) : source.texts[xIndex])
+      || t(`Item ${source.index + 1}`, `第 ${source.index + 1} 项`);
     const xValue = xCell && xCell.numeric !== null ? xCell.numeric : null;
     const values = yIndexes.map((column) => {
       const cell = source.cells[column];
@@ -467,6 +744,7 @@ export function ChartView(context: LocalComponentContext) {
       <VisualFrame className={`local-visual-chart local-visual-chart-${kind}`} label={title}>
         <DefaultChart kind={kind} title={title} xLabel={xLabel} yLabel={yLabel}
           rows={rows} seriesNames={seriesNames} numericX={numericX}
+          valueFormats={valueFormats}
           selectionEnabled={selectionEnabled} selectedRowKey={selectedRowKey}
           onSelect={writeSelection} resetToken={chartResetToken} t={t} />
         {selectionError ? <VisualMessage message={selectionError} kind="alert" /> : null}
@@ -489,7 +767,7 @@ export function ChartView(context: LocalComponentContext) {
     const sliceLegend: LegendItem[] = rows.map((row, index) => ({
       name: row.label,
       color: SERIES_COLORS[index % SERIES_COLORS.length],
-      detail: values[index] === null ? '—' : formatNumber(values[index] as number),
+      detail: values[index] === null ? '—' : staticValueText(0, values[index] as number),
       disabled: positive[index] <= 0,
     }));
 
@@ -578,7 +856,7 @@ export function ChartView(context: LocalComponentContext) {
                       style={{ stroke: slice.color, fill: kind === 'pie' ? slice.color : 'none' }}
                       strokeWidth={kind === 'pie' ? 0 : outer - inner}
                     >
-                      <title>{t(`${slice.label}: ${formatNumber(slice.value)}`, `${slice.label}：${formatNumber(slice.value)}`)}</title>
+                      <title>{t(`${slice.label}: ${staticValueText(0, slice.value)}`, `${slice.label}：${staticValueText(0, slice.value)}`)}</title>
                     </circle>
                   );
                 }
@@ -589,7 +867,7 @@ export function ChartView(context: LocalComponentContext) {
                     d={donutPath(cx, cy, outer, inner, slice.start, slice.end)}
                     style={{ fill: slice.color }}
                   >
-                    <title>{t(`${slice.label}: ${formatNumber(slice.value)}`, `${slice.label}：${formatNumber(slice.value)}`)}</title>
+                    <title>{t(`${slice.label}: ${staticValueText(0, slice.value)}`, `${slice.label}：${staticValueText(0, slice.value)}`)}</title>
                   </path>
                 );
               })}
@@ -728,7 +1006,7 @@ export function ChartView(context: LocalComponentContext) {
             data-rmd-part="mark"
             style={{ fill: SERIES_COLORS[position % SERIES_COLORS.length], rx: `min(var(--rmd-chart-bar-radius), ${Math.min(width, height) / 2}px)` }}
           >
-            <title>{t(`${seriesNames[position]}, ${row.label}: ${formatNumber(value)}`, `${seriesNames[position]}，${row.label}：${formatNumber(value)}`)}</title>
+            <title>{t(`${seriesNames[position]}, ${row.label}: ${staticValueText(position, value)}`, `${seriesNames[position]}，${row.label}：${staticValueText(position, value)}`)}</title>
           </rect>,
         );
       });
@@ -799,7 +1077,7 @@ export function ChartView(context: LocalComponentContext) {
                 r={12}
                 fill="transparent"
               >
-                <title>{t(`${seriesNames[position]}, ${entry.row.label}: ${formatNumber(entry.value)}`, `${seriesNames[position]}，${entry.row.label}：${formatNumber(entry.value)}`)}</title>
+                <title>{t(`${seriesNames[position]}, ${entry.row.label}: ${staticValueText(position, entry.value)}`, `${seriesNames[position]}，${entry.row.label}：${staticValueText(position, entry.value)}`)}</title>
               </circle>
               <circle
                 className={`local-visual-point${selected ? ' is-selected' : ''}`}
@@ -839,7 +1117,7 @@ export function ChartView(context: LocalComponentContext) {
               r={15}
               fill="transparent"
             >
-              <title>{t(`${seriesNames[position]}, ${row.label}: ${formatNumber(value)}`, `${seriesNames[position]}，${row.label}：${formatNumber(value)}`)}</title>
+              <title>{t(`${seriesNames[position]}, ${row.label}: ${staticValueText(position, value)}`, `${seriesNames[position]}，${row.label}：${staticValueText(position, value)}`)}</title>
             </circle>
             <circle
               className={`local-visual-point${selected ? ' is-selected' : ''}`}

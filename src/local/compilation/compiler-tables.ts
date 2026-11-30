@@ -1,5 +1,6 @@
 import type { LocalDocument, LocalNode, LocalValueKind } from '../types';
 import { kernelRule, type KernelRule } from '../../contracts/component-kernel';
+import { usesGeneratedChart } from '../evaluation/choice-values';
 import type { AttrMap, Entry, ReportDiagnostic } from './compiler-structure';
 import { meaningful, parseNumberText, plainText, hasInterpolation, typeName } from './compiler-values';
 import type { ReportForNode } from './compiler-embedding';
@@ -113,6 +114,7 @@ function columnIndex(header: string[], name: string): number {
 export function validateTables(document: TableCompileState, reportForNode?: ReportForNode): void {
   for (const entry of document.entries) {
     if (!kernelRule(entry.kernel, 'single-table')) continue;
+    if (usesGeneratedChart(entry.definition, document.attrs.get(entry.node.id)?.rows)) continue;
     const state = reportForNode ? { ...document, report: reportForNode(entry.node) } : document;
     const chart = kernelRule(entry.kernel, 'chart-table');
     const timeline = kernelRule(entry.kernel, 'timeline-table');
@@ -172,6 +174,7 @@ export function computeSelections(document: TableCompileState, reportForNode?: R
     const attrs = state.attrs.get(entry.node.id) ?? {};
     const keyInfo = attrs[rule.key];
     if (!keyInfo) continue;
+    if (usesGeneratedChart(entry.definition, attrs.rows)) continue;
     const keyName = typeof keyInfo.value === 'string' ? keyInfo.value.trim() : '';
     if (!keyName) {
       state.report('local.selection.key', { key: 'local.selection.key.empty', params: { component: entry.name } }, keyInfo.offset, undefined);

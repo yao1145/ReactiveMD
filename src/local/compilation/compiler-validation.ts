@@ -7,6 +7,8 @@ import {
   fullInterpolation,
   meaningful,
   numberValue,
+  singleFullInterpolation,
+  staticAttributeString,
   suggestName,
   typeName,
 } from './compiler-values';
@@ -15,12 +17,14 @@ import {
   MAX_LOCAL_DATA_DOCUMENT_CELLS,
   MAX_LOCAL_DATA_DOCUMENT_ROWS,
   MAX_LOCAL_DATA_TABLE_COLUMNS,
+  MAX_LOCAL_DATA_TABLE_ROWS,
   MAX_LOCAL_PLOT_CURVES,
   MAX_LOCAL_PLOT_POINTS,
   MAX_LOCAL_VALIDATIONS,
 } from '../../contracts/limits';
 import type { LocalNode, LocalValidation, LocalValueKind } from '../types';
 import { parseValidationFields } from '../evaluation/validation';
+import { usesDynamicOptions, usesGeneratedChart } from '../evaluation/choice-values';
 
 /**
  * Validate every component declaring a `data-table` rule and sum document
@@ -35,13 +39,179 @@ function attributeReports(state: CompileState, owner: LocalNode, reject?: (node:
   } };
 }
 
+/** True for an empty array literal or an alias chain ending in one. */
+function isEmptyOptionExpression(expression: string, document: CompileState): boolean {
+  let current = expression.trim();
+  const seen = new Set<string>();
+  for (let depth = 0; depth < 16; depth += 1) {
+    if (/^\[\s*\]$/.test(current)) return true;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(current) || seen.has(current)) return false;
+    seen.add(current);
+    const computation = document.computations?.[current];
+    if (!computation) return false;
+    if (Array.isArray(computation.value) && computation.value.length === 0) return true;
+    current = computation.source.trim();
+  }
+  return false;
+}
+
+/**
+ * Validate the dynamic `options` expression on select/choices/radio-group/
+ * multi-select. Static option children are validated by the structure pass.
+ */
+export function validateDynamicOptions(document: CompileState, reject?: (node: LocalNode) => void): void {
+  const env = expressionEnv(document);
+  for (const entry of document.entries) {
+    if (!usesDynamicOptions(entry.definition)) continue;
+    const attrs = document.attrs.get(entry.node.id) ?? {};
+    if (attrs.options === undefined || !singleFullInterpolation(attrs.options.raw)) continue;
+    const state = attributeReports(document, entry.node, reject);
+    const options = fullExpressionAttribute(attrs.options, 'local.dynamic-options', entry.name, 'options', state);
+    if (!options) continue;
+    const result = validateScopedExpression(state, options.expression, options.base, env, true);
+    if (result && result.kind !== 'array'
+      && !(result.kind === 'number-array' && isEmptyOptionExpression(options.expression, document))) {
+      state.report(
+        'local.dynamic-options',
+        { key: 'local.dynamic-options.type', params: { name: entry.name } },
+        options.base,
+      );
+    }
+  }
+}
+
+/**
+ * A chart with `rows` reads generated column children instead of a Markdown
+ * table. Validate the row source and each column expression with the same
+ * item/index scope as `data-table`.
+ */
+export function validateGeneratedCharts(document: CompileState, reject?: (node: LocalNode) => void): void {
+  const env = expressionEnv(document);
+  for (const entry of document.entries) {
+    const attrs = document.attrs.get(entry.node.id) ?? {};
+    if (!usesGeneratedChart(entry.definition, attrs.rows)) continue;
+    const state = attributeReports(document, entry.node, reject);
+    const kids = meaningful(entry.node.children);
+    const columns = kids.filter((kid) => (kid.type === 'component' || kid.type === 'hostComponent') && kid.name === 'column');
+    if (columns.length < 1 || columns.length > MAX_LOCAL_DATA_TABLE_COLUMNS || columns.length !== kids.length) {
+      state.report(
+        'local.structure.children',
+        { key: 'local.structure.children.only', params: { name: 'chart', children: '<column>' } },
+        entry.node.range.start,
+        entry.node.range.end,
+      );
+    }
+
+    const rows = fullExpressionAttribute(attrs.rows, 'local.data-table.rows', entry.name, 'rows', state);
+    let itemKind: LocalValueKind = 'string';
+    let rowsInferred = false;
+    if (rows) {
+      const result = validateScopedExpression(state, rows.expression, rows.base, env, true);
+      if (result?.kind === 'array') {
+        itemKind = 'string';
+        rowsInferred = true;
+      } else if (result?.kind === 'number-array') {
+        itemKind = 'number';
+        rowsInferred = true;
+      } else if (result && result.kind !== null) {
+        state.report(
+          'local.data-table.rows',
+          `<${entry.name}> rows must evaluate to an array, but the expression evaluates to ${typeName(result.kind)}.`,
+          rows.base,
+        );
+      }
+    }
+
+    const rowEnv: Record<string, LocalValueKind> = { ...env, item: itemKind, index: 'number' };
+    const labels: string[] = [];
+    for (const column of columns) {
+      const columnAttrs = document.attrs.get(column.id) ?? {};
+      if (columnAttrs.summary) {
+        state.report('local.data-table.column', 'Column summaries apply to generated tables.', columnAttrs.summary.offset);
+      }
+      const label = columnAttrs.label;
+      const labelText = String(label?.value ?? '').trim();
+      if (label && !labelText) {
+        state.report('local.data-table.column', `<column> label cannot be empty.`, label.offset);
+      }
+      if (labelText) {
+        if (labelText.includes(',')) {
+          state.report('local.chart.column', { key: 'local.chart.column.comma', params: { name: labelText } }, label?.offset ?? column.range.start, undefined);
+        }
+        if (labels.includes(labelText)) {
+          state.report('local.table.header.duplicate', `Duplicate chart column label "${labelText}".`, label?.offset ?? column.range.start);
+        } else {
+          labels.push(labelText);
+        }
+      }
+      const value = fullExpressionAttribute(columnAttrs.value, 'local.data-table.value', 'column', 'value', state);
+      if (!value) continue;
+      const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred);
+      if (result && result.kind !== null && result.kind !== 'string' && result.kind !== 'number') {
+        state.report(
+          'local.data-table.value',
+          `<column> value must evaluate to a string, number or null, but it evaluates to ${typeName(result.kind)}.`,
+          value.base,
+        );
+      }
+    }
+
+    const keyName = staticAttributeString(entry, attrs, 'key')?.trim() ?? '';
+    if (attrs.key && !keyName) {
+      state.report('local.selection.key', { key: 'local.selection.key.empty', params: { component: entry.name } }, attrs.key.offset);
+    } else if (keyName && !labels.includes(keyName)) {
+      state.report('local.selection.key', { key: 'local.selection.key.missing-column', params: { component: entry.name, name: keyName } }, attrs.key?.offset ?? entry.node.range.start, undefined);
+    }
+    const xName = staticAttributeString(entry, attrs, 'x')?.trim() ?? '';
+    if (xName && !labels.includes(xName)) {
+      state.report('local.chart.column', { key: 'local.chart.column.x-missing', params: { name: xName } }, attrs.x?.offset ?? entry.node.range.start, undefined);
+    }
+    const yRaw = staticAttributeString(entry, attrs, 'y')?.trim() ?? '';
+    const yNames = yRaw ? yRaw.split(',').map((name) => name.trim()).filter(Boolean) : [];
+    if (yRaw && yNames.length === 0) {
+      state.report('local.chart.column', { key: 'local.chart.column.y-required' }, attrs.y?.offset ?? entry.node.range.start, undefined);
+    }
+    for (const name of yNames) {
+      if (!labels.includes(name)) {
+        state.report('local.chart.column', { key: 'local.chart.column.y-missing', params: { name } }, attrs.y?.offset ?? entry.node.range.start, undefined);
+      }
+    }
+    const kind = staticAttributeString(entry, attrs, 'kind') ?? 'bar';
+    if (kind === 'donut' || kind === 'pie') {
+      if (labels.length < 2) {
+        state.report('local.chart.column', { key: 'local.chart.column.donut-columns' }, entry.node.range.start, entry.node.range.end);
+      } else if (yNames.length > 1) {
+        state.report('local.chart.column', { key: 'local.chart.column.donut-y' }, attrs.y?.offset ?? entry.node.range.start, undefined);
+      } else if (yNames.length === 0 && labels.length > 2) {
+        state.report('local.chart.column', { key: 'local.chart.column.donut-need-y' }, entry.node.range.start, entry.node.range.end);
+      }
+    } else if (yNames.length === 0 && labels.length < 2) {
+      state.report('local.chart.column', { key: 'local.chart.column.needs-numeric' }, entry.node.range.start, entry.node.range.end);
+    }
+  }
+}
+
 export function validateDataTables(document: CompileState, reject?: (node: LocalNode) => void): void {
   const dataTables: [Entry, Extract<KernelRule, { kind: 'data-table' }>][] = [];
+  const generatedCharts: [Entry, number, number][] = [];
   for (const entry of document.entries) {
     const rule = kernelRule(entry.kernel, 'data-table');
-    if (rule) dataTables.push([entry, rule]);
+    if (rule) {
+      dataTables.push([entry, rule]);
+      continue;
+    }
+    const attrs = document.attrs.get(entry.node.id) ?? {};
+    if (!usesGeneratedChart(entry.definition, attrs.rows)) continue;
+    const rawMaxRows = numberValue(entry, attrs, 'max-rows');
+    const maxRows = rawMaxRows !== undefined
+      && Number.isSafeInteger(rawMaxRows) && rawMaxRows > 0 && rawMaxRows <= MAX_LOCAL_DATA_TABLE_ROWS
+      ? rawMaxRows : 100;
+    const columnCount = meaningful(entry.node.children)
+      .filter((child) => (child.type === 'component' || child.type === 'hostComponent') && child.name === 'column')
+      .length;
+    generatedCharts.push([entry, maxRows, columnCount]);
   }
-  if (!dataTables.length) return;
+  if (!dataTables.length && !generatedCharts.length) return;
   const env = expressionEnv(document);
   let totalRows = 0;
   let totalCells = 0;
@@ -139,6 +309,11 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
       const value = fullExpressionAttribute(columnAttrs[rule.childValue], 'local.data-table.value', rule.child, rule.childValue, state);
       if (!value) continue;
       const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred);
+      if (entry.definition?.id === 'reactive-md/data-table' && entry.definition.replaces === undefined
+        && columnAttrs.summary?.value === 'sum' && result?.kind
+        && result.kind !== 'number' && result.kind !== 'null') {
+        state.report('local.data-table.value', 'A sum summary requires a numeric column.', columnAttrs.summary.offset);
+      }
       if (result && (result.kind === 'array' || result.kind === 'number-array')) {
         state.report(
           'local.data-table.value',
@@ -146,6 +321,29 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
           value.base,
         );
       }
+    }
+  }
+
+  for (const [entry, maxRows, columnCount] of generatedCharts) {
+    totalRows += maxRows;
+    totalCells += maxRows * columnCount;
+    if (!rowsBudgetReported && totalRows > MAX_LOCAL_DATA_DOCUMENT_ROWS) {
+      rowsBudgetReported = true;
+      attributeReports(document, entry.node, reject).report(
+        'local.budget.data-table.rows',
+        `The document's generated row budget exceeds ${MAX_LOCAL_DATA_DOCUMENT_ROWS}; generated charts and tables share it.`,
+        entry.node.range.start,
+        entry.node.range.end,
+      );
+    }
+    if (!cellsBudgetReported && totalCells > MAX_LOCAL_DATA_DOCUMENT_CELLS) {
+      cellsBudgetReported = true;
+      attributeReports(document, entry.node, reject).report(
+        'local.budget.data-table.cells',
+        `The document's generated cell budget exceeds ${MAX_LOCAL_DATA_DOCUMENT_CELLS}; generated charts and tables share it.`,
+        entry.node.range.start,
+        entry.node.range.end,
+      );
     }
   }
 }

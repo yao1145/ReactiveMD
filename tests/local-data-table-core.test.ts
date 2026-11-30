@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local';
 import type { LocalDocument, LocalNode } from '../src/local/types';
+import type { LocalValue } from '../src/local/types';
+import {
+  buildDataTableModel,
+  buildDataTablePage,
+  cycleDataTableSort,
+  dataTableNumericColumns,
+  dataTableSelectionText,
+  dataTableSummaries,
+  selectedDataTableRow,
+  writeDataTableSelection,
+  type DataTableColumnFormat,
+  type DataTableColumnSpec,
+  type DataTableModel,
+  type DataTableSortState,
+} from '../src/components/table/data-table-model';
+import {
+  formatCurrency,
+  formatNumber,
+  formatPercent,
+  formatScientific,
+} from '../src/local/evaluation/expression/formatting';
 
 const SUBJECTS = [
   '<multi-select bind="subjects" label="Subjects">',
@@ -156,5 +177,305 @@ describe('data-table compilation', () => {
     const cellCodes = codes([SUBJECTS, ...tables(11, 10)].join('\n'));
     expect(cellCodes).toContain('local.budget.data-table.cells');
     expect(cellCodes).not.toContain('local.budget.data-table.rows');
+  });
+});
+
+/* ------------------------------------------------------------------ model */
+
+const noGlobals = {
+  evaluate(name: string): LocalValue {
+    throw new Error(`Unknown value "${name}"`);
+  },
+};
+
+function build(
+  rows: LocalValue[],
+  columns: DataTableColumnSpec[],
+  keyExpression = 'item',
+): ReturnType<typeof buildDataTableModel> {
+  return buildDataTableModel({ rows, columns, keyExpression, runtime: noGlobals });
+}
+
+function modelOf(rows: LocalValue[], columns: DataTableColumnSpec[]): DataTableModel {
+  const result = build(rows, columns);
+  if (!result.ok) throw new Error(result.failure);
+  return result.model;
+}
+
+function pageOf(
+  model: DataTableModel,
+  options: Parameters<typeof buildDataTablePage>[1] = {},
+) {
+  return buildDataTablePage(model, options);
+}
+
+const ASC: DataTableSortState = { column: 0, direction: 'asc' };
+const DESC: DataTableSortState = { column: 0, direction: 'desc' };
+
+describe('data-table typed cells', () => {
+  it('formats typed columns while keeping the raw value and numeric value', () => {
+    const model = modelOf([1000.5, 2000], [
+      { label: 'Plain', value: 'item' },
+      { label: 'Number', value: 'item', format: 'number', digits: 1, locale: 'de-DE' },
+      { label: 'Share', value: 'item / 10000', format: 'percent', digits: 2 },
+      { label: 'Tiny', value: 'item / 1000000', format: 'scientific', digits: 3 },
+      { label: 'Total', value: 'item', format: 'currency', currency: 'USD', digits: 0 },
+    ]);
+
+    const first = model.rows[0];
+    expect(first.cells[0]).toEqual({
+      ok: true,
+      text: '1000.5',
+      value: 1000.5,
+      numeric: 1000.5,
+    });
+    expect(first.cells[1]).toEqual({
+      ok: true,
+      text: formatNumber(1000.5, 1, 'de-DE'),
+      value: 1000.5,
+      numeric: 1000.5,
+    });
+    expect(first.cells[2].text).toBe(formatPercent(1000.5 / 10000, 2, 'en-US'));
+    expect(first.cells[3].text).toBe(formatScientific(1000.5 / 1000000, 3, 'en-US'));
+    expect(first.cells[4].text).toBe(formatCurrency(1000.5, 'USD', 0, 'en-US'));
+    expect(first.cells.every((cell) => cell.ok)).toBe(true);
+    // The formatted text is display-only; every cell keeps its raw number.
+    const rawValues = [1000.5, 1000.5, 1000.5 / 10000, 1000.5 / 1000000, 1000.5];
+    first.cells.forEach((cell, index) => {
+      expect(cell.value).toBe(rawValues[index]);
+      expect(cell.numeric).toBe(rawValues[index]);
+    });
+    expect(model.rows[1].cells[4].text).toBe(formatCurrency(2000, 'USD', 0, 'en-US'));
+  });
+
+  it('applies the documented digit defaults and configured currency and locale', () => {
+    const model = modelOf([1234.5], [
+      { label: 'Number', value: 'item', format: 'number' },
+      { label: 'Share', value: '0.125', format: 'percent' },
+      { label: 'Tiny', value: 'item', format: 'scientific' },
+      { label: 'Total', value: 'item', format: 'currency', currency: 'EUR', locale: 'de-DE' },
+    ]);
+    const cells = model.rows[0].cells;
+    expect(cells[0].text).toBe(formatNumber(1234.5));
+    expect(cells[1].text).toBe(formatPercent(0.125));
+    expect(cells[2].text).toBe(formatScientific(1234.5));
+    expect(cells[3].text).toBe(formatCurrency(1234.5, 'EUR', 2, 'de-DE'));
+    expect(cells[0].text).not.toBe('1234.5');
+  });
+
+  it('keeps null and empty text as empty cells in formatted columns', () => {
+    const model = modelOf([1, 2], [
+      { label: 'Null', value: 'item > 1 ? null : item', format: 'number' },
+      { label: 'Empty', value: "item > 1 ? '' : item", format: 'number' },
+    ]);
+    expect(model.rows[0].cells[0]).toMatchObject({ ok: true, text: '1.00', value: 1, numeric: 1 });
+    expect(model.rows[0].cells[1]).toMatchObject({ ok: true, text: '1.00', value: 1, numeric: 1 });
+    expect(model.rows[1].cells[0]).toEqual({ ok: true, text: '', value: null, numeric: null });
+    expect(model.rows[1].cells[1]).toEqual({ ok: true, text: '', value: '', numeric: null });
+    expect(dataTableNumericColumns(model)).toEqual([true, true]);
+  });
+
+  it('marks one cell as Cannot compute when formatting is incompatible', () => {
+    const strings = build(['abc', '12'], [
+      { label: 'Topic', value: 'item' },
+      { label: 'Amount', value: 'item', format: 'number' },
+    ]);
+    expect(strings.ok).toBe(true);
+    if (!strings.ok) return;
+    expect(strings.model.rows).toHaveLength(2);
+    expect(strings.model.rows[0].cells[0]).toMatchObject({ ok: true, text: 'abc' });
+    expect(strings.model.rows[0].cells[1]).toEqual({
+      ok: false,
+      text: '',
+      value: 'abc',
+      numeric: null,
+    });
+    expect(strings.model.rows[1].cells[1]).toMatchObject({ ok: false, value: '12' });
+
+    const booleanValue = build([10], [
+      { label: 'Flag', value: 'item > 5' },
+      { label: 'Number', value: 'item > 5', format: 'number' },
+    ]);
+    expect(booleanValue.ok).toBe(true);
+    if (!booleanValue.ok) return;
+    expect(booleanValue.model.rows[0].cells[0].text).toBe('true');
+    expect(booleanValue.model.rows[0].cells[1]).toMatchObject({ ok: false, value: true });
+
+    const invalidLocale = build([10], [
+      { label: 'Number', value: 'item', format: 'number', locale: 'xx-XX' },
+    ]);
+    expect(invalidLocale.ok).toBe(true);
+    if (!invalidLocale.ok) return;
+    expect(invalidLocale.model.rows[0].cells[0]).toMatchObject({
+      ok: false,
+      text: '',
+      value: 10,
+      numeric: 10,
+    });
+
+    const invalidCurrency = build([10], [
+      { label: 'Total', value: 'item', format: 'currency', currency: 'usd' },
+    ]);
+    expect(invalidCurrency.ok).toBe(true);
+    if (!invalidCurrency.ok) return;
+    expect(invalidCurrency.model.rows[0].cells[0]).toMatchObject({
+      ok: false,
+      value: 10,
+      numeric: 10,
+    });
+  });
+
+  it('falls back to plain text for an unknown column format', () => {
+    const model = modelOf([10], [
+      { label: 'Odd', value: 'item', format: 'bogus' as DataTableColumnFormat },
+    ]);
+    expect(model.rows[0].cells[0]).toEqual({
+      ok: true,
+      text: '10',
+      value: 10,
+      numeric: 10,
+    });
+  });
+});
+
+describe('data-table keys and selection', () => {
+  it('keeps typed keys plus a scalar key value for the selection text', () => {
+    const numbers = modelOf([1, 2], [{ label: 'Value', value: 'item' }]);
+    expect(numbers.rows.map((row) => row.key)).toEqual(['n:1', 'n:2']);
+    expect(numbers.rows.map((row) => row.keyValue)).toEqual([1, 2]);
+
+    const strings = modelOf(['1', '2'], [{ label: 'Value', value: 'item' }]);
+    expect(strings.rows.map((row) => row.key)).toEqual(['s:1', 's:2']);
+    expect(strings.rows.map((row) => row.keyValue)).toEqual(['1', '2']);
+
+    // Both key types expose the same public selection text.
+    expect(dataTableSelectionText(numbers.rows[0])).toBe('1');
+    expect(dataTableSelectionText(strings.rows[0])).toBe('1');
+  });
+
+  it('keeps rows stable and raw across column changes and rebuilds', () => {
+    const first = modelOf([3, 1, 2], [{ label: 'Value', value: 'item' }]);
+    const reformatted = modelOf([3, 1, 2], [
+      { label: 'Value', value: 'item', format: 'currency' },
+    ]);
+    expect(reformatted.rows.map((row) => row.key)).toEqual(['n:3', 'n:1', 'n:2']);
+    expect(reformatted.rows.map((row) => row.key)).toEqual(first.rows.map((row) => row.key));
+    expect(reformatted.rows.map((row) => row.keyValue)).toEqual([3, 1, 2]);
+    expect(reformatted.rows.map((row) => row.cells[0].value)).toEqual([3, 1, 2]);
+    expect(reformatted.rows.map((row) => row.cells[0].numeric)).toEqual([3, 1, 2]);
+  });
+
+  it('writes the row scalar key and resolves stored selection text', () => {
+    const model = modelOf([1, 2], [{ label: 'Value', value: 'item' }]);
+    const writes: string[] = [];
+    const written = writeDataTableSelection(model.rows[1], (value) => writes.push(value));
+    expect(written).toBe('2');
+    expect(writes).toEqual(['2']);
+
+    expect(selectedDataTableRow(model, '2')?.key).toBe('n:2');
+    expect(selectedDataTableRow(model, '1')?.keyValue).toBe(1);
+    expect(selectedDataTableRow(model, '')).toBeNull();
+    expect(selectedDataTableRow(model, 'n:2')).toBeNull();
+    expect(selectedDataTableRow(model, 'missing')).toBeNull();
+  });
+});
+
+describe('data-table view state', () => {
+  it('summarizes matching raw cells before pagination', () => {
+    const columns: DataTableColumnSpec[] = [
+      { label: 'Name', value: "'Group ' + string(item % 2)", summary: 'count' },
+      { label: 'Amount', value: 'item * 2.5', summary: 'sum', format: 'currency' },
+    ];
+    const result = buildDataTableModel({ rows: [1, 2, 3], columns, keyExpression: 'item', runtime: { evaluate: () => null } });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const page = buildDataTablePage(result.model, { search: 'Group 1', pageSize: 1, page: 2 });
+    expect(page.rows).toHaveLength(1);
+    expect(dataTableSummaries(page.filteredRows, columns)).toEqual(['2', '$10.00']);
+  });
+  it('cycles header sorting through ascending, descending and source order', () => {
+    expect(cycleDataTableSort(null, 0)).toEqual(ASC);
+    expect(cycleDataTableSort(ASC, 0)).toEqual(DESC);
+    expect(cycleDataTableSort(DESC, 0)).toBeNull();
+    expect(cycleDataTableSort(DESC, 1)).toEqual({ column: 1, direction: 'asc' });
+  });
+
+  it('sorts numeric columns by value and other columns by text', () => {
+    const numeric = modelOf([10, 2, 1], [{ label: 'Value', value: 'item' }]);
+    expect(dataTableNumericColumns(numeric)).toEqual([true]);
+    expect(pageOf(numeric, { sort: ASC }).rows.map((row) => row.key))
+      .toEqual(['n:1', 'n:2', 'n:10']);
+    expect(pageOf(numeric, { sort: DESC }).rows.map((row) => row.key))
+      .toEqual(['n:10', 'n:2', 'n:1']);
+
+    const text = modelOf(['10', '2', '1'], [{ label: 'Value', value: 'item' }]);
+    expect(dataTableNumericColumns(text)).toEqual([false]);
+    expect(pageOf(text, { sort: ASC }).rows.map((row) => row.key))
+      .toEqual(['s:1', 's:10', 's:2']);
+    expect(pageOf(text, { sort: DESC }).rows.map((row) => row.key))
+      .toEqual(['s:2', 's:10', 's:1']);
+
+    // A single non-numeric cell keeps the whole column on text sorting.
+    const mixed = modelOf(['9', 'x', '10'], [{ label: 'Value', value: 'item' }]);
+    expect(dataTableNumericColumns(mixed)).toEqual([false]);
+    expect(pageOf(mixed, { sort: ASC }).rows.map((row) => row.key))
+      .toEqual(['s:10', 's:9', 's:x']);
+  });
+
+  it('keeps the source order for tied cells in both directions', () => {
+    const ties = modelOf(['b', 'a', 'c'], [{ label: 'Same', value: '0' }]);
+    expect(pageOf(ties, { sort: ASC }).rows.map((row) => row.key))
+      .toEqual(['s:b', 's:a', 's:c']);
+    expect(pageOf(ties, { sort: DESC }).rows.map((row) => row.key))
+      .toEqual(['s:b', 's:a', 's:c']);
+  });
+
+  it('ignores an out-of-range sort column', () => {
+    const model = modelOf(['b', 'a'], [{ label: 'Value', value: 'item' }]);
+    expect(pageOf(model, { sort: { column: 3, direction: 'asc' } }).sort).toBeNull();
+    expect(pageOf(model, { sort: { column: 3, direction: 'asc' } }).rows.map((row) => row.key))
+      .toEqual(['s:b', 's:a']);
+  });
+
+  it('searches the displayed text case-insensitively', () => {
+    const model = modelOf(['alpha', 'beta', 'gamma'], [{ label: 'Value', value: 'item' }]);
+    expect(pageOf(model, { search: 'AM' }).rows.map((row) => row.key)).toEqual(['s:gamma']);
+    expect(pageOf(model, { search: '  beta  ' }).rows.map((row) => row.key)).toEqual(['s:beta']);
+    expect(pageOf(model, { search: '' }).total).toBe(3);
+    expect(pageOf(model, { search: 'zzz' })).toMatchObject({ total: 0, rows: [] });
+
+    const formatted = modelOf([1234.5, 50], [
+      { label: 'Total', value: 'item', format: 'currency' },
+    ]);
+    const display = formatCurrency(1234.5);
+    expect(pageOf(formatted, { search: '1,234' }).rows.map((row) => row.key))
+      .toEqual(['n:1234.5']);
+    expect(pageOf(formatted, { search: display }).rows.map((row) => row.key))
+      .toEqual(['n:1234.5']);
+    expect(pageOf(formatted, { search: '$' }).total).toBe(2);
+  });
+
+  it('pages filtered rows and clamps the page', () => {
+    const model = modelOf(['a', 'b', 'c', 'd', 'e'], [{ label: 'Value', value: 'item' }]);
+    expect(pageOf(model, { pageSize: 2 })).toMatchObject({ total: 5, page: 1, pageCount: 3 });
+    expect(pageOf(model, { pageSize: 2 }).rows.map((row) => row.key))
+      .toEqual(['s:a', 's:b']);
+    expect(pageOf(model, { pageSize: 2, page: 2 }).rows.map((row) => row.key))
+      .toEqual(['s:c', 's:d']);
+    expect(pageOf(model, { pageSize: 2, page: 3 }).rows.map((row) => row.key))
+      .toEqual(['s:e']);
+    expect(pageOf(model, { pageSize: 2, page: 99 })).toMatchObject({ page: 3 });
+    expect(pageOf(model, { pageSize: 2, page: 0 }).page).toBe(1);
+    expect(pageOf(model, { pageSize: 2, page: Number.NaN }).page).toBe(1);
+    expect(pageOf(model, { pageSize: null })).toMatchObject({
+      total: 5,
+      page: 1,
+      pageCount: 1,
+      pageSize: null,
+    });
+    expect(pageOf(model, { pageSize: null }).rows).toHaveLength(5);
+    expect(pageOf(model, { pageSize: 0 }).pageSize).toBeNull();
+    expect(pageOf(model, { pageSize: 2, search: 'e', page: 2 }))
+      .toMatchObject({ total: 1, page: 1, pageCount: 1 });
   });
 });

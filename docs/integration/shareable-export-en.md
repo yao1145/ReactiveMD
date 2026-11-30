@@ -122,7 +122,7 @@ const saved = JSON.stringify(file);
 const diagnostics = importLocalState(runtime, saved);
 ```
 
-`exportLocalState` reads public parameters only. `importLocalState` validates the source digest, syntax, parameter set and constraints, then applies the values; a failed import leaves the runtime unchanged. Both are explicit host calls: the runtime still does not save or send state by itself. Use `resolveLocalState(document, input)` to validate without touching a live runtime.
+`exportLocalState` reads public parameters only. `importLocalState` validates the source digest, syntax, parameter set and constraints before applying the values. A failed import leaves the runtime unchanged. Both are explicit host calls. Use `resolveLocalState(document, input)` to validate without touching a live runtime. Pass `{ externalValues }` as the third argument when a saved selection depends on host-provided options or row keys. A live import uses the runtime's current external values.
 
 The demo's export dialog can download the current preview parameters as a state file for a later CLI build. The lower-level `createLocalStateFile`, `parseLocalState`, `applyLocalState` and `serializeLocalState` remain available from `reactive-md`.
 

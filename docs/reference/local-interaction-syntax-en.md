@@ -6,7 +6,7 @@ Syntax identifier: `local-draft-4`, 2026-11-30. If this is your first time with 
 
 ## 1. Positioning and scope
 
-Named values, formatting and date functions, cross-field validation, conditional tones, arrays and bounded table-row generation are part of this revision: [5.4 Named values](#54-named-values), [5.5 Formatting, strings and dates](#55-formatting-strings-and-dates), [5.6 Arrays and aggregates](#56-arrays-and-aggregates), [4.4 Cross-field validation](#44-cross-field-validation), [7.2 Conditional tones](#72-conditional-tones) and [9.5 Generated tables](#95-generated-tables).
+Named values, formatting and date functions, cross-field validation, conditional tones, arrays, bounded table-row generation, generated chart rows, column display formats and dynamic selector options are part of this revision: [5.4 Named values](#54-named-values), [5.5 Formatting, strings and dates](#55-formatting-strings-and-dates), [5.6 Arrays and aggregates](#56-arrays-and-aggregates), [4.4 Cross-field validation](#44-cross-field-validation), [6 Inputs and parameter panels](#6-inputs-and-parameter-panels) for dynamic options, [7.2 Conditional tones](#72-conditional-tones), [9.3 Charts](#93-charts) and [9.5 Generated tables](#95-generated-tables).
 
 `local-draft-4` adds the sibling `<else>` branch and the conversion, collection, rounding and date helpers. Sources that explicitly declared `local-draft-3` must migrate before this engine accepts them; the seven new helper names may still be used as binding and declaration names.
 
@@ -16,7 +16,7 @@ Reactive MD is for local interactive documents: authors write Markdown and place
 
 The base language requires only two connection rules: `bind` names an input, and `{{ expression }}` reads it elsewhere. Components handle their own selection, expansion, search, sorting, timing and reset.
 
-This revision does not include external service calls, form submission, asynchronous resources, named actions, event handlers, programmable collection edits, general loop templates or arbitrary scripts. Legacy `state/data/computed/actions` configuration blocks are not part of this syntax. Expressions can produce string or numeric arrays; checklist and multi-select components produce string arrays. Tables can use prose Markdown or bounded local row generation through `data-table`.
+This revision does not include external service calls, form submission, asynchronous resources, named actions, event handlers, programmable collection edits, general loop templates or arbitrary scripts. Legacy `state/data/computed/actions` configuration blocks are not part of this syntax. Expressions can produce string or numeric arrays; checklist and multi-select components produce string arrays. Tables can use prose Markdown or bounded local row generation through `data-table`; charts accept the same generated rows through `<column>` children.
 
 By default a document only keeps in-memory state for the current instance. Reopening starts from initial values; persistence is not part of the author syntax. No language version declaration, component import or YAML is required. A document may optionally declare its revision with one `<!-- reactive-md: local-draft-4 -->` line in the prologue, before the theme and body; unversioned documents use the current revision. See [Source revisions and migration](../compatibility/source-versioning-en.md). Hosts should explicitly select draft parsing mode and must not guess by mixing old and new syntax.
 
@@ -89,13 +89,14 @@ Regular attribute values are enclosed in single or double quotes; boolean attrib
 | `min="{{ departure }}"` | Dynamic date bound (`date`) |
 | `required="{{ business }}"` | Dynamic required (`input`, `textarea`, `date`) |
 | `label="Current people: {{ people }}"` | Text interpolation |
+| `options="{{ plans }}"` | Dynamic string-array option list (`select`, `choices`, `radio-group`, `multi-select`) |
 | `bind="people"` | Static variable name |
 
 Omitted boolean attributes use the component default rather than always assuming false; for example `panel.reset` defaults to true.
 
 `&quot;`, `&apos;`, `&amp;`, `&lt;` and `&gt;` in attribute values decode to the corresponding characters; backslashes are not used to escape attribute quotes. Dynamic values for numeric and boolean attributes must be one complete interpolation and keep the original type; text attributes may contain multiple interpolations.
 
-`bind`, `initial`, `name`, `id`, `value` (option identifier), `to`, `from`, `answer`, `kind`, field mappings and layout enums are static attributes. `min`, `max` and `required` are dynamic on `number`, `slider`, `date`, `input` and `textarea`: use one complete interpolation whose result is a number, a `YYYY-MM-DD` string (or empty string) or a boolean respectively. `step`, length limits, selector options and the range-slider/coordinate bounds remain static. Plot `min/max` may be dynamic to adjust the observed range. The `rows` attribute of `textarea` is a static row count, while `data-table.rows` is a required expression; do not confuse the two.
+`bind`, `initial`, `name`, `id`, `value` (option identifier), `to`, `from`, `answer`, `kind`, field mappings, column formatting and layout enums are static attributes. `min`, `max` and `required` are dynamic on `number`, `slider`, `date`, `input` and `textarea`: use one complete interpolation whose result is a number, a `YYYY-MM-DD` string (or empty string) or a boolean respectively. `options` on `select`, `choices`, `radio-group` and `multi-select` is dynamic: one complete interpolation that evaluates to a string array. `column` formatting attributes `format`, `digits`, `currency` and `locale` are static. `step`, length limits, static option children and the range-slider/coordinate bounds remain static. Plot `min/max` may be dynamic to adjust the observed range. The `rows` attribute of `textarea` is a static row count, while `data-table.rows` is a required expression and `chart.rows` is optional; do not confuse them.
 
 Dynamic constraints are checked when a value is written and when the control is displayed. Writes use the constraints in effect at that moment and still commit atomically. If another parameter narrows a range so that an existing value becomes invalid, the stored value is kept and the field shows the constraint error; it is never clamped, reset or snapped to a nearby legal value. Reducing the field to satisfy the new range, or restoring the dependency, clears the error. Dynamic `required` switching to true while the field is empty shows a hint and does not fill the field. A dynamic bound that cannot be evaluated, a dynamic `min` greater than `max`, or an invalid dynamic date bound rejects the related write and leaves state and revision unchanged. `runtime.validate()` keeps its cross-field meaning; dynamic constraint failures are enforced on writes and displayed on the field. Shared bindings must declare the same static range and step and, when a bound is dynamic, the same expression. `step` and text-length limits remain static.
 
@@ -134,13 +135,14 @@ The parser identifies code, math regions and tag boundaries first, then interpre
 | range-slider | Two numbers, `start` / `end` slots | start=min; end=the largest valid step not exceeding max |
 | coordinate | Two numbers, `x` / `y` slots | The valid step value on each axis closest to 0 |
 | table, chart with `key` | Stable row key string | Empty string (unselected) |
+| data-table | Stable row key string | Empty string (unselected) |
 | tabs | Page string | value of the first tab |
 | steps | Step string | value of the first step |
 | diagram | Node ID string | id of the first node |
 | checklist | String array of selected item IDs | Determined by the task list check marks |
 | timer | Remaining seconds | duration, default 60 |
 
-Scalar components use `initial` to override the default. `range-slider` and `coordinate` use `initial-start`/`initial-end` and `initial-x`/`initial-y` for their slots; `multi-select` accepts a comma-separated `initial` list of static option values. `timer` uses `duration` and `checklist` uses the check marks in its body; neither accepts `initial`. A `table` or `chart` selection accepts `initial` only together with `key`. Dates use real, valid `YYYY-MM-DD`; an empty string means not yet selected.
+Scalar components use `initial` to override the default. `range-slider` and `coordinate` use `initial-start`/`initial-end` and `initial-x`/`initial-y` for their slots; `multi-select` accepts a comma-separated `initial` list of static option values. `timer` uses `duration` and `checklist` uses the check marks in its body; neither accepts `initial`. A `table` or `chart` selection accepts `initial` only together with `key`; `data-table` requires `key`, so its `initial` applies directly. A single-choice selector (`select`, `choices`, `radio-group`) that reads dynamic `options` has no compile-time option list: without an explicit `initial`, its public value starts as an empty string and moves to the first option once a nonempty list is available. Dates use real, valid `YYYY-MM-DD`; an empty string means not yet selected.
 
 `bind` may be omitted. Unnamed components have independent internal state and do not derive a variable name from the tag. A control's `label` is required and may use dynamic text; it is also the control's accessible name.
 
@@ -148,7 +150,7 @@ Scalar components use `initial` to override the default. `range-slider` and `coo
 
 The compiler collects bindings across the whole document before rendering, including bindings in conditional regions. Prose can reference parameters that appear later. Declarations and initial values do not change with condition truth, mount count or scroll position.
 
-Number, text or boolean inputs of the same kind may bind the same variable and stay in sync; types must match, and numeric ranges and steps must be identical. When `select/choices/radio-group` share a variable, the value set and order must also be identical. Label text may differ.
+Number, text or boolean inputs of the same kind may bind the same variable and stay in sync; types must match, and numeric ranges and steps must be identical. When `select/choices/radio-group` share a variable, the value set and order must also be identical; components using dynamic `options` share a binding only with the same expression. Label text may differ.
 
 A variable may have at most one explicit `initial`. Without an explicit initial value, the default of the first control in the source is used, and all associated constraints are validated. Later controls omitting `initial` share the existing initial value. The public state of `timer/checklist/tabs/diagram/multi-select/steps` is owned by exactly one component and does not accept a second same-name owner or writes from other controls. Each numeric slot of `range-slider` and `coordinate` is exclusive too. A `table` and a `chart` may share a selection binding only when their ordered `key` sets are identical.
 
@@ -370,13 +372,13 @@ All input components support `label`, optional `bind`, optional scalar `initial`
 | counter | min=0; optional max; step=1 |
 | toggle, checkbox | Optional color |
 | date | optional min/max dates (dynamic); required=false (dynamic) |
-| select, choices, radio-group, multi-select | Body is one or more options; multi-select adds max-selected and uses a string-array value |
+| select, choices, radio-group, multi-select | Body is one or more options or one dynamic `options` expression; multi-select adds max-selected and uses a string-array value |
 
 `range-slider` and `coordinate` are leaves with required `label`, optional `color` and dynamic `disabled`. Bounds and the positive step are static finite numbers. `range-slider` defaults to 0/100/1, with start=min and end=the largest valid step not exceeding max. Crossing is rejected rather than swapping endpoints. `coordinate` defaults to -5…5 on both axes, step 1, and the nearest legal zero per axis. It supports pointer dragging, keyboard control and numeric alternatives.
 
 Each optional `bind-start`/`bind-end` or `bind-x`/`bind-y` names one exclusive numeric slot; an omitted name keeps that slot internal. `x` and `y` remain reserved parameter names. Slots initialize at compile time and reset atomically. Host APIs extend to `runtime.get(node, slot?)`, `runtime.set(node, value, slot?)` and `runtime.setMany(node, values)`. Slots are start/end for ranges and x/y for coordinates. Every write validates canonical registered slots; an invalid batch preserves the entire snapshot and revision, and existing one-value calls remain valid.
 
-`multi-select` requires a `label` and one or more option children; `bind` is optional. Its exclusive string-array binding defaults to empty. `initial` is a comma-separated list of static values; values are nonempty, unique and comma-free. `max-selected` is a nonnegative integer, defaulting to the option count. Writes normalize to source order and obey the existing array budgets. Search and Clear are built in, and selected items remain removable at the limit. `disabled` may be dynamic; reset clears local search and restores the initial selection, while hiding preserves them. `multi-select` also accepts an optional `color`.
+`multi-select` requires a `label` and either option children or a dynamic `options` expression; `bind` is optional. Its exclusive string-array binding defaults to empty. `initial` is a comma-separated list of static values; values are nonempty, unique and comma-free. `max-selected` is a nonnegative integer, defaulting to the option count. Writes normalize to source order and obey the existing array budgets. Search and Clear are built in, and selected items remain removable at the limit. `disabled` may be dynamic; reset clears local search and restores the initial selection, while hiding preserves them. `multi-select` also accepts an optional `color`.
 
 Selector example:
 
@@ -388,6 +390,16 @@ Selector example:
 ```
 
 option.value is a non-empty, static, unique string; the body is the option's inline text, may contain emphasis, and must not contain another interactive component. select is a dropdown, choices is option cards, and radio-group is a radio button group; binding rules are the same.
+
+`select`, `choices`, `radio-group` and `multi-select` also accept `options="{{ expression }}"` in place of option children. The expression must evaluate to a string array, for example an `<external type="string-array">` value or a constant or computed array; each string is both the value and the label. Option children and the expression are mutually exclusive, and same-name selectors must use the same expression. Dynamic values are deduplicated keeping the first occurrence, and empty strings are ignored.
+
+```markdown
+<const name="subjects" value="{{ ['mathematics', 'physics', 'chemistry'] }}">
+
+<select bind="subject" label="Subject" options="{{ subjects }}"></select>
+```
+
+The runtime reconciles choices before publishing a snapshot, including for headless hosts and SSR. It keeps the stored selection while the source is unavailable. A resolved empty array clears it. For a nonempty array, an invalid single selection falls back to the first option, and a multi-selection keeps the available values in source order. Host writes must use available values. Option expressions may read other parameters as long as the selection dependencies are acyclic. Write an explicit closing tag even with an empty body.
 
 `required`, length and email format show hints after the first blur and update with input afterwards. Controls allow an empty initial document value; hints do not produce submissions or network operations. New text with an invalid format remains a draft and does not replace the last valid public value. An empty initial value is public as an empty string until the reader fills it in.
 
@@ -486,7 +498,7 @@ progress is a void component; label/value are required, max defaults to 100, and
 
 ### 9.1 Shared data rules
 
-The ReactiveMD table, chart and timeline components each contain one Markdown table. Headers are non-empty and unique, and every row has the same number of columns; cells may contain interpolation. The first column is usually a label, and other columns read types according to the component.
+The ReactiveMD table, chart and timeline components each contain one Markdown table, except a chart that declares `rows` and uses generated columns, see [9.3 Charts](#93-charts). Headers are non-empty and unique, and every row has the same number of columns; cells may contain interpolation. The first column is usually a label, and other columns read types according to the component.
 
 `<table>` also accepts a native HTML table body. Body structure selects the syntax; both share the rendering styles. HTML tables support merged cells and add no table interactions by default. See [HTML table compatibility](html-compatibility-en.md#two-table-syntaxes).
 
@@ -508,7 +520,7 @@ There is no need to declare a YAML array first, and remote URLs, data attributes
 
 table supports optional label, searchable=true, sortable=true and page-size=10 (positive integer). It provides a search box, sortable headers and paging by default; paging controls are hidden when there is only one page.
 
-`key` names a column of static, nonempty, unique text identifiers. Selection is enabled only when `key` is present, so `bind` and `initial` require it. The bound value is an empty string when no row is selected by default, and an explicit `initial` must match a row. Mouse or keyboard selection writes row identity. A table and a chart may share a selection binding only with identical ordered keys and at most one explicit initial. Sorting, searching, pagination and hidden chart legends preserve the selection; table filters still affect only that table, and components without `key` gain no implicit binding. Reset restores the initial selection along with the rest of the subtree.
+`key` names a column of static, nonempty, unique text identifiers. Selection is enabled only when `key` is present, so `bind` and `initial` require it. The bound value is an empty string when no row is selected by default, and an explicit `initial` must match a row. Mouse or keyboard selection writes row identity. A table and a chart may share a selection binding only with identical ordered keys and at most one explicit initial; for generated rows, the runtime key values must also match, because compilation cannot compare dynamic arrays. Sorting, searching, pagination and hidden chart legends preserve the selection; table filters still affect only that table, and components without `key` gain no implicit binding. Reset restores the initial selection along with the rest of the subtree.
 
 Search is a case-insensitive substring match over the displayed text of all columns, trimming whitespace from the query; sorting uses the full column type, numerically for numeric columns and by Unicode code point order for text otherwise, preserving the original order of equal rows. Clicking a header cycles ascending, descending and source order. Search or sort changes return to the first page, and reactive data changes clamp the current page to the valid range. No matches shows "No matching results". These interactions affect only the table.
 
@@ -525,6 +537,19 @@ Search is a case-insensitive substring match over the displayed text of all colu
 
 chart.kind defaults to bar and supports bar, line, area, scatter, donut and pie. Supports optional title, x, y, x-label and y-label. x/y are static header names; y may be a comma-separated list of column names, so column names cannot contain commas.
 
+A chart can also generate its rows from a local array. Add `rows="{{ expression }}"` and replace the Markdown table body with one or more `<column>` children:
+
+```markdown
+<const name="months" value="{{ range(1, 4) }}">
+
+<chart kind="bar" title="Fee by month" rows="{{ months }}">
+<column label="Month" value="{{ item }}">
+<column label="Fee" value="{{ item * 40 }}" format="currency" digits="0">
+</chart>
+```
+
+`rows` must evaluate to a string or numeric array. Columns use the same `item` and `index` scope as `data-table`, see [9.5 Generated tables](#95-generated-tables). Column labels act as headers, so the existing `x`/`y` and `kind` rules below still apply. `max-rows` is a static integer from 1 to 1,000 and defaults to 100; more generated rows show the localized row-budget error; generated charts also count toward the document-wide generated row and cell budgets. `key` may name a generated column to expose selection through `bind`; rows without a key column keep stable internal identities. Generated chart hover readouts use the series column's `format`; category axis labels and axis ticks are not formatted in this version. Without `rows`, the Markdown table body and its behavior are unchanged.
+
 | Type | Default column rules |
 | --- | --- |
 | bar, line, area | First column is the horizontal axis; other columns are numeric series |
@@ -536,7 +561,7 @@ line/area determine the horizontal axis as numeric or categorical from the full 
 
 Interactive default-theme charts provide themed tooltips, legend highlighting and 200ms data transitions. Line and area charts read visible series in the same row; bars read one hovered bar; scatter charts find the nearest point; pie and donut charts show values and shares of the visible total. Static mode keeps the data graphics and removes hover interaction and animation.
 
-Numeric columns update with parameters. Calculation errors display in the corresponding chart and are not replaced with 0. With `key`, a chart exposes selection through `bind` under the same row-key rules as `table`.
+Numeric columns update with parameters. Calculation errors display in the corresponding chart and are not replaced with 0. With `key`, a chart exposes selection through `bind` under the same row-key rules as `table`, in either body mode.
 
 ### 9.4 Timelines
 
@@ -554,7 +579,36 @@ timeline supports optional title and unit (display text, default "minutes"), and
 </data-table>
 ```
 
-`data-table` is a paired block component. It requires an accessible `label`, a complete array expression in `rows`, and a complete string or number expression in `key`. Its only children are 1 to 20 void `column` declarations. A column requires a static `label` and a complete scalar `value` expression. Cells output plain text; null gives an empty cell.
+`data-table` is a paired block component. It requires an accessible `label`, a complete array expression in `rows`, and a complete string or number expression in `key`. Its only children are 1 to 20 void `column` declarations. A column requires a static `label` and a complete scalar `value` expression. Cells output plain text; null or empty text gives an empty cell, including in formatted columns.
+
+`data-table` accepts `searchable` (default false), `sortable` (default false) and an optional positive-integer `page-size`; without `page-size` every row is shown. Search is opt-in and matches the displayed cell text, ignoring case; sorting is opt-in, compares raw values numerically when every non-empty cell in the column is numeric and otherwise compares display text by Unicode code point order; clicking a header cycles ascending, descending and source order; paging controls appear only with `page-size`. With its required `key`, `bind` exposes the selected row key as a string and `initial` sets the starting selection. Selection is preserved across search, sort and page changes. Static mode keeps the selection marker but removes interactive controls. Cells that fail to compute are omitted from search and numeric detection and sort as empty text.
+
+```markdown
+<const name="months" value="{{ ['Jan', 'Feb', 'Mar'] }}">
+
+<data-table label="Fees" rows="{{ months }}" key="{{ item }}" searchable sortable page-size="2" bind="picked">
+<column label="Month" value="{{ item }}" summary="count">
+<column label="Fee" value="{{ index * 40 + 40 }}" format="currency" digits="0" summary="sum">
+</data-table>
+```
+
+Selecting the second row writes the key `"Feb"` to `picked`.
+
+A `column` accepts `format` = `plain` (default), `number`, `percent`, `scientific` or `currency`, plus optional `digits` (0–20), `currency` (three-letter uppercase code, default `USD`) and `locale` (`en-US` default; `en-US`, `zh-CN`, `de-DE`, `fr-FR` or `ja-JP`).
+
+| `format` | Default digits | Example |
+| --- | --- | --- |
+| `plain` | — | `12.5` keeps the number's text |
+| `number` | 2 | `1234.5` gives `1,234.50` |
+| `percent` | 0 | `0.12` gives `12%` |
+| `scientific` | 2 | `1234` gives `1.23E3` |
+| `currency` | 2 | `12.5` gives `$12.50` |
+
+Formatting changes display text. Sorting, chart values and summaries use the original numbers. `plain` displays the number as written. A numeric format expects a numeric result. A non-numeric cell in a formatted column shows a cell error while other cells remain readable. Column formats apply to generated table cells and generated chart readouts.
+
+Use `summary="sum"` on a numeric column to show its sum with the column's format, or `summary="count"` to show the number of successfully computed, nonempty cells. The footer summarizes all matching rows across pages. Empty results show zero, and a sum that exceeds the numeric range shows an error.
+
+Generated tables and charts preserve whitespace in string keys and convert finite numeric keys to strings. A shared selection requires identical ordered keys. When the data changes, the runtime clears a selection whose key is no longer available.
 
 Each row has two local names: `item` is the current string or number, and `index` is its current zero-based position. These names shadow same-named document values inside column expressions. Other references use the normal document environment. The source `rows` expression uses ordinary document scope.
 
@@ -562,7 +616,7 @@ Keys depend only on `item`, including at least one reference to it. They cannot 
 
 `max-rows` is a static integer from 1 to 1,000, defaulting to 100. Across the document, declared row budgets may total at most 2,000 and row budgets multiplied by their column counts may total at most 10,000 cells. Hidden tables count too. Each generated table also has a budget of 100,000 UTF-16 code units for header text, cell text, error and empty placeholders, and encoded row keys. The renderer checks budgets before exposing rows; exceeding them reports an error without truncating the data.
 
-An empty array displays the headers and an empty-state message. Failure of the row source or a key clears the table's rows and displays an error. A cell-expression failure is shown in that cell while independent cells remain readable. The component creates native table rows, not arbitrary repeated document sections or controls. Markdown tables and their existing chart inputs keep their original behavior.
+An empty array displays the headers and an empty-state message. Failure of the row source or a key clears the table's rows and displays an error. A cell-expression failure is shown in that cell while independent cells remain readable. The component creates native table rows, not arbitrary repeated document sections or controls. Markdown tables keep their original behavior, and a chart without `rows` keeps its Markdown table input.
 
 ## 10. LaTeX math and function plots
 

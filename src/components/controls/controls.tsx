@@ -10,7 +10,10 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { animate, motion, useMotionValue, useReducedMotion, type MotionStyle } from 'motion/react';
-import type { LocalComponentContext, LocalComponentContent } from '../../react/component-api';
+import type {
+  LocalComponentContext,
+  LocalComponentContent,
+} from '../../react/component-api';
 import { DatePicker as UiarcDatePicker } from '../uiarc/date-picker/date-picker';
 import { rmdMotion } from '../uiarc/rmd-motion';
 import { Select as UiarcSelect } from '../uiarc/select/select';
@@ -541,6 +544,39 @@ export function DateView(context: LocalComponentContext) {
 
 /* --------------------------------------------------------------- choices */
 
+/** True when the component reads its options from an `options` expression. */
+function dynamicOptions(context: LocalComponentContext): boolean {
+  return rawAttr(context.content, 'options') !== undefined;
+}
+
+
+function EmptyOptions({
+  authorRoot,
+  className,
+  component,
+  label,
+  message,
+}: {
+  authorRoot: ReturnType<ReturnType<typeof useAuthorComponentRoot>>;
+  className: string;
+  component: string;
+  label: string;
+  message: string;
+}) {
+  return (
+    <div
+      {...authorRoot}
+      className={`md-control ${className} local-empty-options`}
+      data-rmd-component={component}
+      data-rmd-empty-options=""
+      aria-disabled="true"
+    >
+      <span className="md-label">{label}</span>
+      <span className="md-hint">{message}</span>
+    </div>
+  );
+}
+
 export function SelectView(context: LocalComponentContext) {
   const authorRoot = useAuthorComponentRoot(context);
   const view = useComponentView(context);
@@ -555,11 +591,23 @@ export function SelectView(context: LocalComponentContext) {
   const current = typeof stored === 'string' ? stored : '';
   const active = options.some((option) => option.value === current)
     ? current
-    : options[0]?.value ?? '';
+    : dynamicOptions(context) ? '' : options[0]?.value ?? '';
   const activeOption = options.find((option) => option.value === active);
   const activeLabel = activeOption ? optionLabel(context, activeOption) || active : '';
 
-  if (options.length === 0) return <LocalError message={t('Missing options', '缺少选项')} />;
+  if (options.length === 0) {
+    if (dynamicOptions(context)) {
+      return (
+        <EmptyOptions authorRoot={authorRoot()}
+          className="local-select"
+          component="select"
+          label={label}
+          message={t('No options', '没有选项')}
+        />
+      );
+    }
+    return <LocalError message={t('Missing options', '缺少选项')} />;
+  }
 
   if (mode === 'static') {
     return (
@@ -640,7 +688,19 @@ export function ChoicesView(context: LocalComponentContext) {
     return () => controls.stop();
   }, [choiceIndex, reduceMotion, segmented, selectedIndex]);
 
-  if (options.length === 0) return <LocalError message={t('Missing options', '缺少选项')} />;
+  if (options.length === 0) {
+    if (dynamicOptions(context)) {
+      return (
+        <EmptyOptions authorRoot={authorRoot()}
+          className="local-choices"
+          component="choices"
+          label={label}
+          message={t('No options', '没有选项')}
+        />
+      );
+    }
+    return <LocalError message={t('Missing options', '缺少选项')} />;
+  }
 
   if (mode === 'static') {
     return (
@@ -737,7 +797,19 @@ export function RadioGroupView(context: LocalComponentContext) {
   const selectedOption = options.find((option) => option.value === current);
   const selectedLabel = selectedOption ? optionLabel(context, selectedOption) : '';
 
-  if (options.length === 0) return <LocalError message={t('Missing options', '缺少选项')} />;
+  if (options.length === 0) {
+    if (dynamicOptions(context)) {
+      return (
+        <EmptyOptions authorRoot={authorRoot()}
+          className="local-radio-group"
+          component="radio-group"
+          label={label}
+          message={t('No options', '没有选项')}
+        />
+      );
+    }
+    return <LocalError message={t('Missing options', '缺少选项')} />;
+  }
 
   if (mode === 'static') {
     return (
@@ -1226,6 +1298,16 @@ export function MultiSelectView(context: LocalComponentContext) {
   });
 
   if (options.length === 0) {
+    if (dynamicOptions(context)) {
+      return (
+        <EmptyOptions authorRoot={authorRoot()}
+          className="local-multi-select"
+          component="multi-select"
+          label={label}
+          message={t('No options', '没有选项')}
+        />
+      );
+    }
     return <LocalError message={t('Missing options', '缺少选项')} />;
   }
 

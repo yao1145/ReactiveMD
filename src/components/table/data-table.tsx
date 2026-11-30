@@ -1,26 +1,44 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type {
   LocalComponentContext,
   LocalComponentContent,
 } from '../../react/component-api';
 import {
+  FieldError,
   useAuthorComponentRoot,
   DEFAULT_LOCAL_DATA_TABLE_ROWS,
   MAX_LOCAL_DATA_TABLE_COLUMNS,
   MAX_LOCAL_DATA_TABLE_ROWS,
+  boolAttr,
   textAttr,
   useComponentView,
+  useResetToken,
+  useWriter,
   type LocalValue,
 } from '../../react/component-utils';
 import { DataTableFailureError, type DataTableFailure } from './data-table-model';
-import { buildDataTableModel, dataTableFailureMessage, evaluateDataTableRows } from './data-table-model';
+import {
+  buildDataTableModel,
+  buildDataTablePage,
+  cycleDataTableSort,
+  dataTableFailureMessage,
+  dataTableSelectionText,
+  dataTableSummaries,
+  evaluateDataTableRows,
+  isDataTableColumnFormat,
+  selectedDataTableRow,
+  writeDataTableSelection,
+  type DataTableBuildResult,
+  type DataTableColumnSpec,
+  type DataTableSortState,
+} from './data-table-model';
 
 export * from './data-table-model';
-import type { DataTableBuildResult, DataTableColumnSpec } from './data-table-model';
 
 /* -------------------------------------------------------------- component */
 
 const FULL_EXPRESSION = /^\s*\{\{([\s\S]*)\}\}\s*$/;
+const MAX_COLUMN_DIGITS = 20;
 
 function fullExpression(raw: string | undefined): string | null {
   if (raw === undefined) return null;
@@ -35,6 +53,36 @@ function isIgnorableChild(node: LocalComponentContent): boolean {
     || (node.kind === 'text' && node.text.trim() === '')
     || (node.kind === 'paragraph' && node.children.length === 0 && node.text.trim() === '')
   );
+}
+
+type ColumnFormatMetadata = Pick<
+  DataTableColumnSpec,
+  'format' | 'digits' | 'currency' | 'locale'
+>;
+
+/** Read the optional display format of one projected `<column>` child. */
+function columnFormatMetadata(child: LocalComponentContent): ColumnFormatMetadata {
+  const metadata: ColumnFormatMetadata = {};
+  const format = child.props.format;
+  if (isDataTableColumnFormat(format) && format !== 'plain') metadata.format = format;
+  const digits = child.props.digits;
+  if (
+    typeof digits === 'number'
+    && Number.isInteger(digits)
+    && digits >= 0
+    && digits <= MAX_COLUMN_DIGITS
+  ) {
+    metadata.digits = digits;
+  }
+  const currency = child.props.currency;
+  if (typeof currency === 'string' && currency.trim() !== '' && currency.trim() !== 'USD') {
+    metadata.currency = currency.trim();
+  }
+  const locale = child.props.locale;
+  if (typeof locale === 'string' && locale.trim() !== '' && locale.trim() !== 'en-US') {
+    metadata.locale = locale.trim();
+  }
+  return metadata;
 }
 
 interface ParsedDataTable {
@@ -88,7 +136,11 @@ function parseDataTable(context: LocalComponentContext): ParseResult {
     const columnLabel = (child.attrs.label ?? '').trim();
     const value = fullExpression(child.attrs.value);
     if (columnLabel === '' || !value) return { ok: false, failure: 'columns' };
-    columns.push({ label: columnLabel, value });
+    const summary = child.props.summary;
+    columns.push({
+      label: columnLabel, value, ...columnFormatMetadata(child),
+      ...(summary === 'sum' || summary === 'count' ? { summary } : {}),
+    });
   }
   if (columns.length < 1 || columns.length > MAX_LOCAL_DATA_TABLE_COLUMNS) {
     return { ok: false, failure: 'columns' };
@@ -97,10 +149,68 @@ function parseDataTable(context: LocalComponentContext): ParseResult {
   return { ok: true, table: { label, rows, key, maxRows, columns } };
 }
 
+function pageSizeAttr(context: LocalComponentContext): number | null {
+  const value = context.props['page-size'];
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null;
+}
+
 export function DataTableView(context: LocalComponentContext): ReactNode {
   const authorRoot = useAuthorComponentRoot(context);
   const view = useComponentView(context);
-  const parsed = parseDataTable(context);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<DataTableSortState | null>(null);
+  const [page, setPage] = useState(1);
+  const { write, error } = useWriter(context);
+  useResetToken(context, () => {
+    setSearch('');
+    setSort(null);
+    setPage(1);
+  });
+
+  const parsed = useMemo(() => parseDataTable(context), [context]);
+  const result = useMemo((): DataTableBuildResult | null => {
+    if (!parsed.ok) return null;
+    const runtime = {
+      evaluate: (expression: string): LocalValue =>
+        context.runtime.evaluate(expression) as LocalValue,
+    };
+    try {
+      const rows = evaluateDataTableRows(runtime, parsed.table.rows);
+      return buildDataTableModel({
+        rows,
+        columns: parsed.table.columns,
+        keyExpression: parsed.table.key,
+        maxRows: parsed.table.maxRows,
+        runtime,
+      });
+    } catch (cause) {
+      const failure = cause instanceof DataTableFailureError ? cause.failure : 'rows';
+      return { ok: false, failure };
+    }
+  }, [context, parsed]);
+
+  const interactive = view.mode !== 'static';
+  const searchable = interactive && boolAttr(context, 'searchable', false);
+  const sortable = interactive && boolAttr(context, 'sortable', false);
+  const selectable = context.content.attrs.bind !== undefined
+    || context.content.attrs.initial !== undefined;
+  const model = result?.ok ? result.model : null;
+  const pageView = model
+    ? buildDataTablePage(model, {
+        search: searchable ? search : '',
+        sort: sortable ? sort : null,
+        page,
+        pageSize: interactive ? pageSizeAttr(context) : null,
+      })
+    : null;
+  const visiblePage = pageView === null ? null : pageView.page;
+
+  // Reactive data changes can shrink the page list; keep the state in step with
+  // the clamped page the reader actually sees.
+  useEffect(() => {
+    if (visiblePage !== null && visiblePage !== page) setPage(visiblePage);
+  }, [visiblePage, page]);
+
   if (!parsed.ok) {
     return (
       <div {...authorRoot()} className="local-error local-data-table-error" role="alert">
@@ -108,74 +218,212 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
       </div>
     );
   }
-
-  const runtime = {
-    evaluate: (expression: string): LocalValue =>
-      context.runtime.evaluate(expression) as LocalValue,
-  };
-
-  let result: DataTableBuildResult;
-  try {
-    const rows = evaluateDataTableRows(runtime, parsed.table.rows);
-    result = buildDataTableModel({
-      rows,
-      columns: parsed.table.columns,
-      keyExpression: parsed.table.key,
-      maxRows: parsed.table.maxRows,
-      runtime,
-    });
-  } catch (error) {
-    const failure = error instanceof DataTableFailureError ? error.failure : 'rows';
-    result = { ok: false, failure };
-  }
-
-  if (!result.ok) {
+  if (!result || !result.ok || model === null || pageView === null) {
+    const failure = result && !result.ok ? result.failure : 'rows';
     return (
       <div {...authorRoot()} className="local-error local-data-table-error" role="alert">
-        {dataTableFailureMessage(view.t, result.failure)}
+        {dataTableFailureMessage(view.t, failure)}
       </div>
     );
   }
 
-  const { model } = result;
+  const selectedRow = selectable
+    ? selectedDataTableRow(model, (() => {
+        try {
+          const stored = context.bindings.value.get();
+          return typeof stored === 'string' ? stored : '';
+        } catch {
+          return '';
+        }
+      })())
+    : null;
+  const columnCount = model.columns.length + (selectable ? 1 : 0);
+  const totalPages = pageView.pageCount;
+  const summaries = dataTableSummaries(pageView.filteredRows, parsed.table.columns);
+  const summaryLabel = view.t('Summary', '汇总');
+
+  const changeSort = (column: number) => {
+    setPage(1);
+    setSort((current) => cycleDataTableSort(current, column));
+  };
+
+  const sortAria = (column: number): 'ascending' | 'descending' | 'none' => {
+    if (!sort || sort.column !== column) return 'none';
+    return sort.direction === 'asc' ? 'ascending' : 'descending';
+  };
+
   return (
     <div {...authorRoot()} className="md-table-scroll local-data-table-scroll" data-local-data-table="">
+      {searchable ? (
+        <label className="local-visual-search">
+          <span>{view.t('Search', '搜索')}</span>
+          <input
+            type="search"
+            value={search}
+            placeholder={view.t('Search all columns', '搜索所有列')}
+            aria-label={view.t(`Search ${parsed.table.label}`, `搜索${parsed.table.label}`)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+          />
+        </label>
+      ) : null}
       <table className="md-table local-data-table" aria-label={parsed.table.label}>
         <thead>
           <tr>
+            {selectable ? (
+              <th scope="col" className="local-visual-select-column">
+                <span className="local-visual-sr-only">{view.t('Select', '选择')}</span>
+              </th>
+            ) : null}
             {model.columns.map((label, index) => (
-              <th key={`column-${index}`} scope="col">
-                {label}
+              <th
+                key={`column-${index}`}
+                scope="col"
+                aria-sort={sortable ? sortAria(index) : undefined}
+                className={pageView.numericColumns[index] ? 'is-numeric' : undefined}
+              >
+                {sortable ? (
+                  <button
+                    type="button"
+                    className={`local-visual-sort-button${
+                      sort && sort.column === index ? ' is-sorted' : ''
+                    }`}
+                    data-rmd-appearance="custom"
+                    onClick={() => changeSort(index)}
+                    title={view.t(
+                      'Click to cycle ascending, descending and original order',
+                      '点击切换升序、降序和原始顺序',
+                    )}
+                  >
+                    {label}
+                    {sort && sort.column === index ? (
+                      <span className="local-visual-sort-marker" aria-hidden="true">
+                        {sort.direction === 'asc' ? '▲' : '▼'}
+                      </span>
+                    ) : null}
+                  </button>
+                ) : (
+                  label
+                )}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {model.empty ? (
+          {model.empty || pageView.total === 0 ? (
             <tr>
-              <td className="local-data-table-empty" colSpan={model.columns.length}>
-                {view.t('No rows', '没有数据')}
+              <td className="local-data-table-empty" colSpan={columnCount}>
+                {model.empty
+                  ? view.t('No rows', '没有数据')
+                  : view.t('No matching results', '没有匹配结果')}
               </td>
             </tr>
           ) : (
-            model.rows.map((row) => (
-              <tr key={row.key}>
-                {row.cells.map((cell, index) => (
-                  <td key={`cell-${index}`}>
-                    {cell.ok ? (
-                      cell.text
-                    ) : (
-                      <span className="local-error local-data-table-cell-error">
-                        {view.t('Cannot compute', '无法计算')}
-                      </span>
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))
+            pageView.rows.map((row) => {
+              const selected = selectedRow !== null && selectedRow.key === row.key;
+              const selectionText = dataTableSelectionText(row);
+              return (
+                <tr
+                  key={row.key}
+                  className={selected ? 'is-selected' : undefined}
+                  data-state={selected ? 'selected' : undefined}
+                >
+                  {selectable ? (
+                    <td className="local-visual-select-cell">
+                      {interactive ? (
+                        <button
+                          type="button"
+                          className={`local-visual-select-button${selected ? ' is-selected' : ''}`}
+                          data-rmd-appearance="custom"
+                          aria-pressed={selected}
+                          aria-label={view.t(
+                            `Select row ${selectionText}`,
+                            `选择行 ${selectionText}`,
+                          )}
+                          title={view.t(
+                            `Select row ${selectionText}`,
+                            `选择行 ${selectionText}`,
+                          )}
+                          onClick={() => writeDataTableSelection(row, write)}
+                        >
+                          <span aria-hidden="true">{selected ? '●' : '○'}</span>
+                        </button>
+                      ) : (
+                        <span
+                          className={`local-visual-select-button${selected ? ' is-selected' : ''}`}
+                          aria-hidden="true"
+                        >
+                          {selected ? '●' : '○'}
+                        </span>
+                      )}
+                    </td>
+                  ) : null}
+                  {row.cells.map((cell, index) => (
+                    <td
+                      key={`cell-${index}`}
+                      className={pageView.numericColumns[index] ? 'is-numeric' : undefined}
+                    >
+                      {cell.ok ? (
+                        cell.text
+                      ) : (
+                        <span className="local-error local-data-table-cell-error">
+                          {view.t('Cannot compute', '无法计算')}
+                        </span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })
           )}
         </tbody>
+        {summaries.some(value => value !== null) ? (
+          <tfoot>
+            <tr>
+              {selectable ? <th scope="row">{summaryLabel}</th> : null}
+              {summaries.map((value, index) => {
+                const contents = value === ''
+                  ? <span className="local-error">{view.t('Cannot compute', '无法计算')}</span>
+                  : value;
+                return index === 0 && !selectable ? (
+                  <th key={index} scope="row">
+                    {summaryLabel}{value !== null ? <> {contents}</> : null}
+                  </th>
+                ) : <td key={index}>{contents}</td>;
+              })}
+            </tr>
+          </tfoot>
+        ) : null}
       </table>
+      {totalPages > 1 ? (
+        <nav className="local-visual-pagination" aria-label={view.t('Table pagination', '表格分页')}>
+          <button
+            type="button"
+            className="md-button md-button-secondary"
+            disabled={pageView.page <= 1}
+            onClick={() => setPage(Math.max(1, pageView.page - 1))}
+          >
+            {view.t('Previous', '上一页')}
+          </button>
+          <span>
+            {view.t(
+              `Page ${pageView.page} of ${totalPages} · ${pageView.total} rows`,
+              `第 ${pageView.page} / ${totalPages} 页 · 共 ${pageView.total} 行`,
+            )}
+          </span>
+          <button
+            type="button"
+            className="md-button md-button-secondary"
+            disabled={pageView.page >= totalPages}
+            onClick={() => setPage(Math.min(totalPages, pageView.page + 1))}
+          >
+            {view.t('Next', '下一页')}
+          </button>
+        </nav>
+      ) : null}
+      <FieldError message={error} />
     </div>
   );
 }

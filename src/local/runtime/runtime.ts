@@ -50,6 +50,7 @@ import {
   validationDiagnostic,
 } from '../evaluation/validation';
 import { migrateRuntimeState } from './runtime-migration';
+import { readChoiceDomain, reconcileChoice } from './runtime-choices';
 
 function cloneDiagnostic(diagnostic: Diagnostic): Diagnostic {
   return { ...diagnostic, range: { ...diagnostic.range } };
@@ -319,8 +320,38 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     return { environment, snapshotState: merged };
   };
 
-  const refreshComputations = (): void => {
-    const layer = computeLayer(current(), state);
+  const prepareChoices = (loaded: RuntimeCore, input: Record<string, LocalValue>, explicit: readonly string[] = []) => {
+    let values = input;
+    let layer: ReturnType<typeof computeLayer> | undefined;
+    const diagnostics: Diagnostic[] = [];
+    const written = new Set(explicit);
+    for (const constraint of loaded.document.choiceConstraints ?? []) {
+      const name = constraint.binding;
+      if (!Object.hasOwn(loaded.document.bindings, name)) continue;
+      const binding = loaded.document.bindings[name];
+      layer ??= computeLayer(loaded, values);
+      const domain = readChoiceDomain(constraint, layer.environment,
+        source => compileMetadataExpression(source, metadataExpressions).expression);
+      const result = reconcileChoice(binding, constraint, values[name], domain, written.has(name));
+      if (!result.ok) {
+        diagnostics.push(valueDiagnosticFor(loaded, binding,
+          localDiagnosticDetails(domain === null ? 'local.runtime.choice.unavailable' : 'local.runtime.choice.member')));
+      } else if (!valuesEqual(result.value, values[name])) {
+        if (values === input) values = { ...input };
+        values[name] = result.value;
+        if (loaded.computationNames.length) {
+          layer = undefined;
+        } else {
+          layer.environment[name] = result.value;
+          layer.snapshotState[name] = result.value;
+        }
+      }
+    }
+    return { values, layer: layer ?? computeLayer(loaded, values), diagnostics };
+  };
+
+  const adoptChoices = ({ values, layer }: ReturnType<typeof prepareChoices>): void => {
+    state = values;
     evaluationEnv = layer.environment;
     snapshotState = layer.snapshotState;
   };
@@ -334,7 +365,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     let env: Record<string, LocalValue> | undefined;
     return (node: LocalNode, attribute: 'min' | 'max' | 'required'): DynamicRead => {
       if (!loaded.document.dynamicConstraints?.[node.id]?.[attribute]) return { present: false };
-      env ??= computeLayer(loaded, { ...controlsState, ...overrides }).environment;
+      env ??= prepareChoices(loaded, { ...controlsState, ...overrides }, Object.keys(overrides)).layer.environment;
       return readDynamic(node, attribute, env, loaded);
     };
   };
@@ -347,19 +378,20 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     for (const listener of listeners) listener();
   };
 
-  const commit = (next: Record<string, LocalValue>): void => {
-    state = next;
+  const commit = (next: Record<string, LocalValue>, explicit?: readonly string[]): Diagnostic[] => {
+    const prepared = prepareChoices(current(), next, explicit);
+    if (prepared.diagnostics.length) return prepared.diagnostics;
+    if (explicit && prepared.values !== next
+      && Object.keys(prepared.values).every(key => valuesEqual(state[key], prepared.values[key]))) return [];
+    adoptChoices(prepared);
     revision += 1;
-    refreshComputations();
     publish();
     notify();
+    return [];
   };
 
   const changeExternals = (): void => {
-    revision += 1;
-    refreshComputations();
-    publish();
-    notify();
+    commit(state);
   };
 
   const writeExternals = (
@@ -463,8 +495,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     }
     if (diagnostics.length) return diagnostics;
 
-    commit(next);
-    return [];
+    return commit(next, keys);
   };
 
   const compile = (expression: string): LocalExpression => {
@@ -568,9 +599,9 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
 
     // Compute the read-only layer before mutating anything, so a failing
     // evaluation cannot leave the runtime half-adopted.
-    let layer: ReturnType<typeof computeLayer>;
+    let prepared: ReturnType<typeof prepareChoices>;
     try {
-      layer = computeLayer(nextCore, migrated.values);
+      prepared = prepareChoices(nextCore, migrated.values);
     } catch {
       return freezeUpdate({ ok: false, changed: false, revision, retained: [], dropped: [], diagnostics: [] });
     }
@@ -581,21 +612,22 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       Object.assign(source, nextExternals);
     }
     core = nextCore;
-    state = migrated.values;
-    evaluationEnv = layer.environment;
-    snapshotState = layer.snapshotState;
+    adoptChoices(prepared);
     validationCache = null;
     revision += 1;
     publish();
     if (notify) {
       for (const listener of listeners) listener();
     }
+    const retained = migrated.retained.filter(name => valuesEqual(migrated.values[name], state[name]));
+    const replaced = migrated.retained.filter(name => !valuesEqual(migrated.values[name], state[name]));
+    const dropped = [...migrated.dropped, ...replaced.map(name => ({ name, reason: 'invalid' as const }))];
     return freezeUpdate({
       ok: true,
       changed: true,
       revision,
-      retained: migrated.retained,
-      dropped: migrated.dropped,
+      retained,
+      dropped: dropped.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0),
       diagnostics: migrated.diagnostics,
     });
   };
@@ -667,8 +699,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       if (slotRelationError(loaded, canonical.id, next)) {
         return [diagnosticFor(loaded.document, canonical, 'local.runtime.value', localDiagnosticDetails('local.runtime.value.range-order'))];
       }
-      commit(next);
-      return [];
+      return commit(next, [key]);
     },
 
     setMany(node: LocalNode, values: Readonly<Record<string, LocalValue>>): Diagnostic[] {
@@ -685,13 +716,14 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       const entries = Object.entries(values);
       if (!entries.length) return [];
       const next: Record<string, LocalValue> = { ...state };
-      const env = computeLayer(loaded, { ...state, ...Object.fromEntries(entries.map(([slot, value]) => [slots[slot], value])) }).environment;
+      const overrides = Object.fromEntries(entries.map(([slot, value]) => [slots[slot], value]));
+      const read = prospectiveReader(overrides, loaded);
       for (const [slot, value] of entries) {
         const key = slots[slot];
         if (!key || !Object.hasOwn(loaded.document.bindings, key)) {
           return [diagnosticFor(loaded.document, canonical, 'local.runtime.binding', localDiagnosticDetails('local.runtime.binding.unknown-slot', { slot }))];
         }
-        const result = validateValue(loaded.document.bindings[key], loaded.controls.get(key) ?? [], value, (target, attribute) => readDynamic(target, attribute, env), loaded.valueRules, loaded.legacyValueRules);
+        const result = validateValue(loaded.document.bindings[key], loaded.controls.get(key) ?? [], value, read, loaded.valueRules, loaded.legacyValueRules);
         if (!result.ok) {
           return [diagnosticFor(loaded.document, canonical, 'local.runtime.value', result.detail)];
         }
@@ -701,8 +733,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         return [diagnosticFor(loaded.document, canonical, 'local.runtime.value', localDiagnosticDetails('local.runtime.value.range-order'))];
       }
       if (entries.every(([slot, value]) => valuesEqual(state[slots[slot]], value))) return [];
-      commit(next);
-      return [];
+      return commit(next, entries.map(([slot]) => slots[slot]));
     },
 
     parameterNames(): readonly string[] {
@@ -891,7 +922,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     },
   });
 
-  refreshComputations();
+  adoptChoices(prepareChoices(current(), state));
   publish();
   bindNetworkExternals(networkSession);
 

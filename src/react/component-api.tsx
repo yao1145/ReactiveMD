@@ -3,6 +3,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { optionValues, usesDynamicOptions } from '../local/evaluation/choice-values';
 import type {
   Diagnostic,
   LocalNode,
@@ -538,6 +539,14 @@ export function resolveComponentProps(
     const raw = Object.hasOwn(attributes, name) && typeof attributes[name] === 'string'
       ? attributes[name]
       : undefined;
+    // A dynamic option source is a string[] even though the manifest declares
+    // `options` as a text prop. Resolve it here so the typed component context
+    // carries the array and no scalar-prop failure is reported.
+    if (name === 'options' && usesDynamicOptions(definition) && raw !== undefined) {
+      output[name] = dynamicOptionValues(definition, raw, runtime);
+      if (failure && state) state.delete(`${failure.node.id}\u0000${name}`);
+      continue;
+    }
     const read = readPropValue(definition, name, raw, runtime, failure?.node.literalAttributes === true);
     if (read.ok) {
       output[name] = read.value;
@@ -767,13 +776,98 @@ function bindingHandle(
   });
 }
 
+const OPTION_SOURCE_EXPRESSION = /^\s*\{\{([\s\S]*)\}\}\s*$/;
+const EMPTY_PROPS: Readonly<Record<string, LocalComponentValue>> = Object.freeze({});
+const EMPTY_ATTRS: Readonly<Record<string, string>> = Object.freeze({});
+
+/**
+ * Evaluate a dynamic `options` source. Returns null when the attribute is
+ * absent, is not exactly one interpolation, or does not evaluate to a string
+ * array. Values are deduplicated in source order; empty strings are skipped.
+ */
+function dynamicOptionValues(
+  definition: LocalComponentDefinition | undefined,
+  raw: string | undefined,
+  runtime: Pick<LocalRuntime, 'evaluate'>,
+): readonly string[] | null {
+  if (!usesDynamicOptions(definition) || raw === undefined) return null;
+  const match = OPTION_SOURCE_EXPRESSION.exec(raw);
+  if (!match) return null;
+  let evaluated: LocalValue;
+  try {
+    evaluated = runtime.evaluate(match[1]);
+  } catch {
+    return null;
+  }
+  return optionValues(evaluated);
+}
+
+/**
+ * Project one dynamic option value as an option whose content renders as the
+ * plain label. Identifiers are derived from the owning component id and the
+ * option index, so they stay stable across renders and external updates.
+ */
+function dynamicOption(
+  content: LocalComponentContent,
+  environment: LocalComponentAdapterEnvironment,
+  label: string,
+  index: number,
+): LocalComponentOption {
+  const id = `${content.id}:option:${index}`;
+  const textId = `${id}:text`;
+  const { start, end } = content.range;
+  const textNode: LocalNode = { id: textId, type: 'text', value: label, range: { start, end } };
+  const textContent = attachNode({
+    id: textId,
+    kind: 'text',
+    name: '',
+    props: EMPTY_PROPS,
+    attrs: EMPTY_ATTRS,
+    value: null,
+    text: label,
+    visible: content.visible,
+    children: Object.freeze([]),
+    range: Object.freeze({ start, end }),
+  }, textNode);
+  const node: LocalNode = {
+    id,
+    type: 'component',
+    name: 'option',
+    attrs: { value: label },
+    children: [textNode],
+    range: { start, end },
+  };
+  const optionContent = attachNode({
+    id,
+    kind: 'component',
+    name: 'option',
+    props: EMPTY_PROPS,
+    attrs: Object.freeze({ value: label }),
+    value: null,
+    text: '',
+    visible: content.visible,
+    children: Object.freeze([textContent]),
+    range: Object.freeze({ start, end }),
+  }, node);
+  return Object.freeze({
+    value: label,
+    content: optionContent,
+    label,
+    render: () => environment.renderInline(node.children, content.visible),
+  });
+}
+
 function readOptions(
   content: LocalComponentContent,
   environment: LocalComponentAdapterEnvironment,
 ): LocalComponentOption[] {
+  const definition = environment.definitionFor(content.name);
+  if (usesDynamicOptions(definition) && content.attrs.options !== undefined) {
+    const values = dynamicOptionValues(definition, content.attrs.options, environment.runtime) ?? [];
+    return values.map((value, index) => dynamicOption(content, environment, value, index));
+  }
   const options: LocalComponentOption[] = [];
   const children = content.children;
-  const definition = environment.definitionFor(content.name);
   const rule = definition?.rules?.find(rule => rule.kind === 'options-body');
   const childName = rule?.kind === 'options-body' ? rule.child : definition?.structure?.child ?? 'option';
   const valueAttribute = rule?.kind === 'options-body' ? rule.valueAttribute : definition?.structure?.valueAttribute ?? 'value';

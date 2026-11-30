@@ -187,6 +187,7 @@ const LOCAL_COMPILER_CODES = [
   'local.selection.key',
   'local.structure.parent',
   'local.structure.children',
+  'local.dynamic-options',
   'local.else',
   'local.budget.array',
   'local.option.value',

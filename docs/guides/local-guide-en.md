@@ -204,6 +204,8 @@ When `initial` is omitted, defaults differ by control:
 
 An `option`'s `value` is the value exposed to expressions; the label text is display only. Set `initial` to an option's `value` to choose a different default.
 
+A selector can also take its options from a string array with `options="{{ expression }}"` instead of `<option>` children. Each string is both the value and the label, and the two forms cannot be combined; section 6 shows an example.
+
 `multi-select` requires `label`, and `max-selected` limits how many options the reader can choose. `checklist` uses `[ ]` and `[x]` for initial states and exposes an array of checked item IDs.
 
 Use `range-slider` for a range and `coordinate` for a two-dimensional point. They expose two numbers through `bind-start`/`bind-end` and `bind-x`/`bind-y`.
@@ -228,6 +230,31 @@ A chart reads a Markdown table. Put labels in the first column and write numeric
 `kind` defaults to `bar` and also accepts `line`, `area`, `scatter` and `donut`. Put units in `y-label` or the header; cells contain numbers only.
 
 Charts update automatically. For search, sorting and paging, place the same Markdown table inside `<table label="Catalog">...</table>`.
+
+### Generated rows, formats and options
+
+Generated data comes from arrays instead of Markdown table cells. `data-table` builds a table, and `chart` does the same when you add `rows`. Both give each row `item` (the current value) and `index` (its position).
+
+```markdown
+<const name="months" value="{{ ['Jan', 'Feb', 'Mar'] }}">
+
+<select bind="month" label="Focus month" options="{{ months }}"></select>
+
+<data-table label="Fee plan" rows="{{ months }}" key="{{ item }}" bind="picked" searchable sortable page-size="2">
+<column label="Month" value="{{ item }}">
+<column label="Fee" value="{{ index * 100 + 100 }}" format="currency" digits="0">
+<column label="Share" value="{{ (index + 1) / 3 }}" format="percent">
+</data-table>
+
+<chart kind="bar" title="Fee by month" rows="{{ months }}">
+<column label="Month" value="{{ item }}">
+<column label="Fee" value="{{ index * 100 + 100 }}" format="currency" digits="0">
+</chart>
+```
+
+`data-table` adds search with `searchable`, sorting with `sortable` and paging with `page-size`. `key` names the stable row value, and selecting a row writes it to `picked`. A `chart` with `rows` reads `<column>` children instead of a Markdown table. A column's `format` changes display text only; sorting, chart values and calculations still use the raw number. `options` fills a selector from a string array: each string is both the value and the label, it cannot be combined with `<option>` children, and a single-choice selector takes the first option when the list becomes available.
+
+This version formats generated columns and chart readouts. Static Markdown table cells and chart axes keep their plain display.
 
 ### Function curves
 
@@ -468,10 +495,10 @@ Most interactive controls support `label`, optional `bind`, optional `initial` a
 | `checkbox` | No body | `label`, `bind`, `initial`, `color` | Checkbox; boolean, default `false` |
 | `date` | No body | `label`, `bind`, `initial`, `min`, `max`, `required` (all three dynamic) | Date; value is `YYYY-MM-DD` or an empty string |
 | `counter` | No body | `label`, `bind`, `initial`, `min=0`, `max`, `step=1` | Number stepper; built-in decrease, increase and reset |
-| `select` | Container | `label`, `bind`, `initial`, `color`; child `option` | Dropdown single choice; first option by default |
-| `choices` | Container | `label`, `bind`, `initial`, `color`; child `option` | Option-card single choice |
-| `radio-group` | Container | `label`, `bind`, `initial`, `color`; child `option` | Radio button group |
-| `multi-select` | Container | `label`, `bind`, `initial`, `max-selected`, `color`; child `option` | Multiple choice; value is an array of strings |
+| `select` | Container | `label`, `bind`, `initial`, `options`, `color`; child `option` | Dropdown single choice; first option by default |
+| `choices` | Container | `label`, `bind`, `initial`, `options`, `color`; child `option` | Option-card single choice |
+| `radio-group` | Container | `label`, `bind`, `initial`, `options`, `color`; child `option` | Radio button group |
+| `multi-select` | Container | `label`, `bind`, `initial`, `options`, `max-selected`, `color`; child `option` | Multiple choice; value is an array of strings |
 | `option` | Child | `value` required; body is display text | Used by `select`, `choices`, `radio-group`, `multi-select` and `quiz` |
 
 ### Built-in actions and progress
@@ -531,15 +558,15 @@ Most interactive controls support `label`, optional `bind`, optional `initial` a
 | `computed` | Declaration | `name`, `value` required | Top-level computed value; can read controls, constants and other computed values; not rendered |
 | `const` | Declaration | `name`, `value` required | Top-level constant; can read only constants and built-in constants; not rendered |
 | `validation` | Declaration | `when`, `message`, `fields` required | Cross-field validation; shows a message when it fails |
-| `data-table` | Container | `label`, `rows`, `key`, `max-rows=100`; child `column` | Generates table rows from a local array; `item` and `index` are available in each row |
-| `column` | Child | `label`, `value` required | A `data-table` column; cells output text only |
+| `data-table` | Container | `label`, `rows`, `key`, `searchable=false`, `sortable=false`, `page-size`, `max-rows=100`, `bind`, `initial`; child `column` | Generates table rows from a local array; `item` and `index` are available in each row |
+| `column` | Child | `label`, `value` required; `format=plain`, `digits`, `currency`, `locale` | A generated `data-table` or `chart` column; cells output text only |
 
 ### Visualizations
 
 | Tag | Form | Key attributes | Purpose |
 | --- | --- | --- | --- |
 | `table` | Container | `label`, `searchable=true`, `sortable=true`, `page-size=10`, `key`, `bind`, `initial` | Enhanced table; body is a Markdown table |
-| `chart` | Container | `kind=bar`, `title`, `x`, `y`, `x-label`, `y-label`, `key`, `bind`, `initial` | Chart; body is a Markdown table |
+| `chart` | Container | `kind=bar`, `title`, `rows`, `max-rows=100`, `x`, `y`, `x-label`, `y-label`, `key`, `bind`, `initial` | Chart; body is a Markdown table, or `column` children when `rows` is set |
 | `plot` | Container | `min=-10`, `max=10`, `samples=200`, `label`, `x-label`, `y-label` | Function curve; body is one or more `$$...$$` blocks |
 | `timeline` | Container | `title`, `unit="minutes"` | Timeline; body table uses `Task`, `Start`, `Duration`, with optional `Notes` |
 | `diagram` | Container | `label`, `bind`, `initial`, `direction=right/down`; children `node` and `edge` | Interactive diagram |
@@ -548,7 +575,7 @@ Most interactive controls support `label`, optional `bind`, optional `initial` a
 
 These 52 tags are the full set. `option`, `tab`, `gallery-item`, `disclosure`, `node`, `edge`, `step` and `column` are structural children; they must appear inside their matching parent and cannot be used alone.
 
-`table` and `chart` require `key` together with `bind` or `initial`; `key` identifies the selected row. Each `$$...$$` block in a `plot` defines one explicit, parametric or implicit curve, with up to 16 curves per plot.
+`table` and `chart` require `key` together with `bind` or `initial`; `key` identifies the selected row. `data-table` always requires `key`, and its `bind` exposes the selected row key. A chart with `rows` takes one or more `column` children instead of a Markdown table. Each `$$...$$` block in a `plot` defines one explicit, parametric or implicit curve, with up to 16 curves per plot.
 
 In addition, `<theme name="default">` before the body selects the document theme. It is document metadata and is not counted among the 52 tags.
 

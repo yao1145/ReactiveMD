@@ -263,7 +263,7 @@ const dateDef = definition('date', 'leaf', {
 
 function optionsComponent(name: string, def: LocalComponentDefinition['form'] = 'container'): LocalComponentDefinition {
   return definition(name, def, {
-    props: { label: label(), disabled: disabled(), color: color() },
+    props: { label: label(), options: props.expressionText(), disabled: disabled(), color: color() },
     bindings: { value: binding('string', 'choice', 'first-option') },
     structure: structure({
       rule: 'options',
@@ -274,13 +274,17 @@ function optionsComponent(name: string, def: LocalComponentDefinition['form'] = 
       max: MAX_LOCAL_ARRAY_LENGTH,
       valueAttribute: 'value',
     }),
-    rules: rules({
-      kind: 'options-body',
-      child: 'option',
-      valueAttribute: 'value',
-      unique: true,
-      max: MAX_LOCAL_ARRAY_LENGTH,
-    }),
+    rules: rules(
+      {
+        kind: 'options-body',
+        child: 'option',
+        valueAttribute: 'value',
+        unique: true,
+        max: MAX_LOCAL_ARRAY_LENGTH,
+      },
+      { kind: 'require-full-interpolation', attributes: ['options'] },
+      { kind: 'scoped-expressions', attributes: ['options'], scope: 'row' },
+    ),
   });
 }
 
@@ -291,6 +295,7 @@ const radioGroupDef = optionsComponent('radio-group');
 const multiSelectDef = definition('multi-select', 'container', {
   props: {
     label: label(),
+    options: props.expressionText(),
     'max-selected': props.number({ integer: true, min: 0 }),
     disabled: disabled(),
     color: color(),
@@ -321,6 +326,8 @@ const multiSelectDef = definition('multi-select', 'container', {
       forbidSeparator: ',',
     },
     { kind: 'option-count', max: 'max-selected' },
+    { kind: 'require-full-interpolation', attributes: ['options'] },
+    { kind: 'scoped-expressions', attributes: ['options'], scope: 'row' },
   ),
 });
 
@@ -618,12 +625,18 @@ const dataTableDef = definition('data-table', 'container', {
     label: props.staticText(),
     rows: props.expressionText({ required: true }),
     key: props.expressionText({ required: true }),
+    searchable: props.boolean({ default: false }),
+    sortable: props.boolean({ default: false }),
+    'page-size': props.number({ integer: true, positive: true }),
     'max-rows': props.number({
       integer: true,
       positive: true,
       max: MAX_LOCAL_DATA_TABLE_ROWS,
       default: DEFAULT_LOCAL_DATA_TABLE_ROWS,
     }),
+  },
+  bindings: {
+    value: binding('string', 'selection', 'none', { requiresAttributes: ['key'] }),
   },
   structure: structure({
     rule: 'components',
@@ -650,15 +663,23 @@ const dataTableDef = definition('data-table', 'container', {
     { kind: 'require-full-interpolation', attributes: ['rows', 'key'] },
     { kind: 'scoped-expressions', attributes: ['key'], scope: 'row' },
     { kind: 'row-values', rows: 'rows', key: 'key', child: 'column', childValue: 'value' },
+    { kind: 'self-binding-read', mode: 'always' },
   ),
 });
+
+const FORMAT_LOCALES = ['en-US', 'zh-CN', 'de-DE', 'fr-FR', 'ja-JP'] as const;
 
 const columnDef = definition('column', 'leaf', {
   props: {
     label: props.staticText({ required: true }),
     value: props.expressionText({ required: true }),
+    format: props.choice(['plain', 'number', 'percent', 'scientific', 'currency'], { static: true, default: 'plain' }),
+    summary: props.choice(['sum', 'count'], { static: true }),
+    digits: props.number({ integer: true, min: 0, max: 20 }),
+    currency: props.staticText({ default: 'USD', pattern: '^[A-Z]{3}$' }),
+    locale: props.choice(FORMAT_LOCALES, { static: true, default: 'en-US' }),
   },
-  structure: structure({ rule: 'none', label: 'none', parents: ['data-table'] }),
+  structure: structure({ rule: 'none', label: 'none', parents: ['data-table', 'chart'] }),
   rules: rules(
     { kind: 'require-full-interpolation', attributes: ['value'] },
     { kind: 'scoped-expressions', attributes: ['value'], scope: 'row' },
@@ -689,11 +710,18 @@ const chartDef = definition('chart', 'container', {
   props: {
     kind: props.choice(['bar', 'line', 'area', 'scatter', 'donut', 'pie'], { static: true, default: 'bar' }),
     title: optionalTitle(),
+    rows: props.expressionText(),
     x: props.staticText(),
     y: props.staticText(),
     'x-label': props.text(),
     'y-label': props.text(),
     key: props.staticText(),
+    'max-rows': props.number({
+      integer: true,
+      positive: true,
+      max: MAX_LOCAL_DATA_TABLE_ROWS,
+      default: DEFAULT_LOCAL_DATA_TABLE_ROWS,
+    }),
   },
   bindings: {
     value: binding('string', 'selection', 'none', { requiresAttributes: ['key'] }),
@@ -702,6 +730,7 @@ const chartDef = definition('chart', 'container', {
   rules: rules(
     { kind: 'single-table' },
     { kind: 'chart-table', chartKind: 'kind', x: 'x', y: 'y' } as unknown as LocalComponentRule,
+    { kind: 'scoped-expressions', attributes: ['rows'], scope: 'row' },
     { kind: 'table-selection', key: 'key', bindings: ['bind'] },
     { kind: 'selection-requires', key: 'key', attributes: ['bind', 'initial'] },
     { kind: 'self-binding-read', mode: 'attribute', attribute: 'key' },

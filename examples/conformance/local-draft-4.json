@@ -293,6 +293,16 @@
       ]
     },
     {
+      "id": "generated-data-formats-and-dynamic-options-compile",
+      "source": "<external name=\"subjects\" type=\"string-array\">\n<const name=\"months\" value=\"{{ range(1, 4) }}\">\n<data-table label=\"Months\" rows=\"{{ months }}\" key=\"{{ item }}\" bind=\"picked\" searchable sortable page-size=\"2\">\n<column label=\"Month\" value=\"{{ item }}\" format=\"number\" digits=\"0\">\n</data-table>\n<chart kind=\"bar\" rows=\"{{ months }}\" x=\"Month\" y=\"Revenue\">\n<column label=\"Month\" value=\"{{ item }}\">\n<column label=\"Revenue\" value=\"{{ item * 2 }}\" format=\"currency\" currency=\"USD\">\n</chart>\n<select bind=\"subject\" label=\"Subject\" options=\"{{ subjects }}\"></select>",
+      "ok": true,
+      "codes": [],
+      "initial": {
+        "picked": "",
+        "subject": ""
+      }
+    },
+    {
       "id": "p0-conversions-collections-dates",
       "source": "{{ number('12.5') * 2 }} {{ sum(range(1, 4)) }} {{ join(range(1, 4), '-') }} {{ dateAdd('2026-01-30', 3) }} {{ split('a,b', ',')[1] }} {{ string(3) }}",
       "ok": true,

@@ -1,3 +1,5 @@
+import type { DataTableColumnSpec } from '../table/data-table-model';
+
 /** Private view contract; compilation, validation and selection writes stay in ChartView. */
 export interface DefaultChartRow {
   index: number;
@@ -15,6 +17,8 @@ export interface DefaultChartProps {
   rows: readonly DefaultChartRow[];
   seriesNames: readonly string[];
   numericX: boolean;
+  /** Authored column declarations for the y series, aligned with `seriesNames`. */
+  valueFormats?: readonly DataTableColumnSpec[];
   selectionEnabled: boolean;
   selectedRowKey: string;
   onSelect(key: string): void;

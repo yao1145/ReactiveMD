@@ -416,7 +416,18 @@ function resolveContributions(
   }
   const active: ActiveContribution[] = [];
   const replacements: LocalReplacementRecord[] = [];
-  for (const group of groups.values()) {
+  for (const contributions of groups.values()) {
+    // The Chart plugin supplies the structural column for standalone use.
+    // Prefer the matching column already contributed by another official pack.
+    const chartColumn = contributions.find(item => item.definition.id === 'reactive-md/column'
+      && item.origin.kind === 'preset' && item.origin.id === 'reactive-md/chart'
+      && item.definition.replaces === undefined);
+    const sharedColumn = chartColumn && contributions.find(item => item !== chartColumn
+      && item.origin.kind === 'preset' && item.origin.id.startsWith('reactive-md/')
+      && item.definition.replaces === undefined
+      && localComponentDigest(item.definition) === localComponentDigest(chartColumn.definition)
+      && JSON.stringify(effectiveAuthoring(item, presetAuthoring)) === JSON.stringify(effectiveAuthoring(chartColumn, presetAuthoring)));
+    const group = sharedColumn ? contributions.filter(item => item !== chartColumn) : contributions;
     if (group.length === 1) {
       const only = group[0];
       if (only.definition.replaces !== undefined) {

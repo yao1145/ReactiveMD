@@ -27,12 +27,14 @@ import {
   meaningful,
   numberValue,
   parseNumberText,
+  singleFullInterpolation,
   staticAttributeString,
 } from './compiler-values';
 import { MAX_LOCAL_ARRAY_LENGTH, MAX_LOCAL_DATA_TABLE_COLUMNS } from '../../contracts/limits';
 import { closestName } from '../../contracts/schema-core';
 import { walkLocalNodes } from '../source/source-context';
 import { previousConditionalSiblingIndex } from '../parsing/conditional-branches';
+import { usesDynamicOptions, usesGeneratedChart } from '../evaluation/choice-values';
 import type { CompileState } from './compiler-services';
 import { localComponentRequirement } from '../../sdk/manifest';
 import { reportWarning } from './compiler-services';
@@ -224,6 +226,17 @@ function validateOptionsBody(
 ): void {
   const children = componentChildren(entry, state);
   const options = children.filter((candidate) => candidate.name === child);
+  const source = attrs.options;
+  if (usesDynamicOptions(entry.definition) && source !== undefined && singleFullInterpolation(source.raw)) {
+    if (options.length || children.length > options.length
+      || meaningful(entry.node.children).some((kid) => !(
+        (kid.type === 'component' || kid.type === 'hostComponent') && kid.name === child
+      ))) {
+      state.report('local.dynamic-options', { key: 'local.dynamic-options.conflict', params: { name: entry.name } }, source.offset, source.offset + source.raw.length);
+    }
+    state.options.set(entry.node.id, []);
+    return;
+  }
   if (!options.length) {
     state.report('local.structure.children', { key: 'local.structure.options.needed', params: { name: entry.name } }, entry.node.range.start, entry.node.range.end);
   }
@@ -447,6 +460,8 @@ export function validateChildren(entry: Entry, state: StructureState): void {
   const report = state.report;
   const structure = kernelStructure(entry.kernel);
   const rules = kernelRules(entry.kernel);
+  // A generated chart uses rows + column children instead of one Markdown table.
+  const generatedChart = usesGeneratedChart(entry.definition, attrs.rows);
 
   if (structure.parents) {
     const accepted = entry.parent !== null && (
@@ -500,6 +515,7 @@ export function validateChildren(entry: Entry, state: StructureState): void {
       case 'single-table': {
         consumedBody = true;
         countEnforced = true;
+        if (generatedChart) break;
         const tables = kids.filter((kid) => kid.type === 'table');
         if (tables.length !== 1 || kids.length !== 1) {
           report(

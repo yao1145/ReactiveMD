@@ -1,4 +1,7 @@
-import { DataTableView } from '../src/react/rendering/legacy-component-adapter';
+import {
+  DataTableView,
+  renderLegacyComponent,
+} from '../src/react/rendering/legacy-component-adapter';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
@@ -6,6 +9,10 @@ import {
   encodeDataTableKey,
   evaluateDataTableRows,
 } from '../src/react/rendering/table/data-table';
+import {
+  formatCurrency,
+  formatPercent,
+} from '../src/local/evaluation/expression/formatting';
 import { defaultLocalize } from '../src/react/localization';
 import type { LocalNode, LocalRuntime, LocalValue } from '../src/local/types';
 
@@ -20,13 +27,18 @@ function fakeRuntime(values: Record<string, LocalValue>): Pick<LocalRuntime, 'ev
   };
 }
 
-function columnNode(index: number, label: string, value: string): LocalNode {
+function columnNode(
+  index: number,
+  label: string,
+  value: string,
+  attrs: Record<string, string> = {},
+): LocalNode {
   return {
     type: 'component',
     id: `column-${index}`,
     name: 'column',
     range: { start: 10 + index * 10, end: 15 + index * 10 },
-    attrs: { label, value },
+    attrs: { label, value, ...attrs },
   };
 }
 
@@ -55,6 +67,59 @@ function dataTableNode(options: {
 function renderTable(node: LocalNode, values: Record<string, LocalValue> = {}): string {
   return renderToStaticMarkup(
     <DataTableView node={node} visible runtime={fakeRuntime(values)} t={defaultLocalize} />,
+  );
+}
+
+/**
+ * Runtime with real binding state, so a stored selection value reaches the
+ * view exactly like a mounted document (the plain fixture runtime has none).
+ */
+function statefulRuntime(
+  values: Record<string, LocalValue>,
+  state: Record<string, LocalValue> = {},
+): LocalRuntime {
+  const store: Record<string, LocalValue> = { ...state };
+  return {
+    get: (node: LocalNode): LocalValue =>
+      Object.hasOwn(store, node.id) ? store[node.id] : null,
+    set: (node: LocalNode, next: LocalValue): [] => {
+      store[node.id] = next;
+      return [];
+    },
+    setMany: (node: LocalNode, next: Record<string, LocalValue>): [] => {
+      for (const [slot, value] of Object.entries(next)) store[`${node.id}:${slot}`] = value;
+      return [];
+    },
+    evaluate: (name: string): LocalValue => {
+      if (!Object.hasOwn(values, name)) throw new Error(`Unknown value "${name}"`);
+      return values[name];
+    },
+    snapshot: () => ({ revision: 0, state: {} }),
+    validate: () => [],
+    text: (template: string) => template,
+    reset: (node: LocalNode) => {
+      delete store[node.id];
+    },
+    resetToken: () => 0,
+  } as unknown as LocalRuntime;
+}
+
+function renderStateful(
+  node: LocalNode,
+  values: Record<string, LocalValue>,
+  state: Record<string, LocalValue> = {},
+  mode: 'interactive' | 'static' = 'interactive',
+): string {
+  return renderToStaticMarkup(
+    <>
+      {renderLegacyComponent('data-table', {
+        node,
+        runtime: statefulRuntime(values, state),
+        mode,
+        visible: true,
+        t: defaultLocalize,
+      })}
+    </>,
   );
 }
 
@@ -148,6 +213,171 @@ describe('data-table rendering', () => {
     });
     expect(invalid).toContain('max-rows must be a positive integer');
     expect(invalid).not.toContain('<table');
+  });
+});
+
+/* --------------------------------------------------------- typed display */
+
+describe('data-table typed display', () => {
+  it('renders a native footer with a formatted sum and a count', () => {
+    const html = renderTable(dataTableNode({
+      children: [
+        columnNode(0, 'Topic', '{{ item }}', { summary: 'count' }),
+        columnNode(1, 'Fee', '{{ (index + 1) * 10 }}', { summary: 'sum', format: 'currency' }),
+      ],
+    }), { subjects: ['Math', 'Chemistry'] });
+    expect(html).toMatch(/<tfoot>.*Summary.*2.*\$30\.00.*<\/tfoot>/);
+  });
+  it('renders formatted text and aligns numeric columns', () => {
+    const html = renderTable(
+      dataTableNode({
+        children: [
+          columnNode(0, 'Topic', '{{ item }}'),
+          columnNode(1, 'Total', '{{ item }}', {
+            format: 'currency',
+            currency: 'USD',
+            digits: '2',
+          }),
+          columnNode(2, 'Share', '{{ 0.125 }}', {
+            format: 'percent',
+            digits: '1',
+            locale: 'de-DE',
+          }),
+          columnNode(3, 'Plain', '{{ item }}'),
+        ],
+      }),
+      { subjects: [1234.5] },
+    );
+
+    expect(html).toContain(formatCurrency(1234.5));
+    expect(html).toContain(formatPercent(0.125, 1, 'de-DE'));
+    expect(html).toContain(`<td class="is-numeric">${formatCurrency(1234.5)}</td>`);
+    expect(html).toContain(`<td class="is-numeric">${formatPercent(0.125, 1, 'de-DE')}</td>`);
+    // The plain column keeps String(value); formatting is display-only.
+    expect(html).toContain('>1234.5<');
+  });
+
+  it('marks an incompatible formatted cell without failing the row', () => {
+    const html = renderTable(
+      dataTableNode({
+        children: [
+          columnNode(0, 'Topic', '{{ item }}'),
+          columnNode(1, 'Amount', '{{ item }}', { format: 'number' }),
+        ],
+      }),
+      { subjects: ['alpha', 'beta'] },
+    );
+
+    expect(html.match(/local-data-table-cell-error/g)).toHaveLength(2);
+    expect(html).toContain('Cannot compute');
+    expect(html).toContain('alpha');
+    expect(html).toContain('beta');
+  });
+});
+
+/* -------------------------------------------------- search, sort, paging */
+
+describe('data-table interactions', () => {
+  it('adds the search field only when searchable is set', () => {
+    const values = { subjects: ['chemistry', 'physics'] };
+    expect(renderTable(dataTableNode(), values)).not.toContain('local-visual-search');
+    const html = renderTable(dataTableNode({ attrs: { searchable: 'true' } }), values);
+    expect(html).toContain('class="local-visual-search"');
+    expect(html).toContain('type="search"');
+    expect(html).toContain('aria-label="Search Selected topics"');
+  });
+
+  it('adds sortable header buttons only when sortable is set', () => {
+    const values = { subjects: ['chemistry'] };
+    expect(renderTable(dataTableNode(), values)).not.toContain('local-visual-sort-button');
+    expect(renderTable(dataTableNode(), values)).not.toContain('aria-sort');
+    const html = renderTable(dataTableNode({ attrs: { sortable: 'true' } }), values);
+    expect(html).toContain('class="local-visual-sort-button"');
+    expect(html).toContain('aria-sort="none"');
+    expect(html).toContain('Click to cycle ascending, descending and original order');
+  });
+
+  it('shows one page and pagination controls when page-size is set', () => {
+    const node = dataTableNode({ attrs: { 'page-size': '2' } });
+    const html = renderTable(node, {
+      subjects: ['chemistry', 'physics', 'biology'],
+    });
+    expect(html).toContain('chemistry');
+    expect(html).toContain('physics');
+    expect(html).not.toContain('biology');
+    expect(html).toContain('class="local-visual-pagination"');
+    expect(html).toContain('Page 1 of 2 · 3 rows');
+    expect(html).toContain('disabled=""');
+
+    const all = renderTable(dataTableNode(), {
+      subjects: ['chemistry', 'physics', 'biology'],
+    });
+    expect(all).toContain('biology');
+    expect(all).not.toContain('local-visual-pagination');
+  });
+
+  it('omits the selection column without an explicit bind or initial attribute', () => {
+    const values = { subjects: ['chemistry'] };
+    expect(renderTable(dataTableNode(), values)).not.toContain('local-visual-select-column');
+    expect(renderTable(dataTableNode({ attrs: { bind: 'picked' } }), values))
+      .toContain('local-visual-select-column');
+    expect(renderTable(dataTableNode({ attrs: { initial: 'chemistry' } }), values))
+      .toContain('local-visual-select-column');
+  });
+
+  it('marks the row that matches the stored selection text', () => {
+    const node = dataTableNode({ attrs: { bind: 'picked' } });
+    const values = { subjects: ['chemistry', 'physics'] };
+
+    const idle = renderStateful(node, values);
+    expect(idle.match(/aria-pressed="false"/g)).toHaveLength(2);
+    expect(idle).toContain('aria-label="Select row chemistry"');
+    expect(idle).not.toContain('data-state="selected"');
+
+    const selected = renderStateful(node, values, { 'table-1': 'physics' });
+    expect(selected.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(selected).toContain('data-state="selected"');
+    expect(selected).toContain('local-visual-select-button is-selected');
+    expect(selected).toContain('aria-label="Select row physics"');
+  });
+
+  it('keeps the selection marker in static mode without interactive controls', () => {
+    const node = dataTableNode({ attrs: { bind: 'picked' } });
+    const html = renderStateful(
+      node,
+      { subjects: ['chemistry', 'physics'] },
+      { 'table-1': 'physics' },
+      'static',
+    );
+
+    expect(html).toContain('data-state="selected"');
+    expect(html).toContain('local-visual-select-button is-selected');
+    expect(html).not.toContain('<button');
+  });
+
+  it('moves the highlight when the stored selection changes', () => {
+    const node = dataTableNode({ attrs: { bind: 'picked' } });
+    const values = { subjects: ['chemistry', 'physics'] };
+
+    const first = renderStateful(node, values, { 'table-1': 'chemistry' });
+    expect(first).toMatch(
+      /<tr[^>]*data-state="selected"[^>]*>.*?Select row chemistry.*?<\/tr>/s,
+    );
+    expect(first.match(/aria-pressed="true"/g)).toHaveLength(1);
+
+    const second = renderStateful(node, values, { 'table-1': 'physics' });
+    expect(second).toMatch(
+      /<tr[^>]*data-state="selected"[^>]*>.*?Select row physics.*?<\/tr>/s,
+    );
+    expect(second.match(/aria-pressed="true"/g)).toHaveLength(1);
+  });
+
+  it('shows no selection when the stored value matches no row', () => {
+    const node = dataTableNode({ attrs: { bind: 'picked' } });
+    const html = renderStateful(node, { subjects: ['chemistry'] }, { 'table-1': 'missing' });
+    expect(html).not.toContain('aria-pressed="true"');
+    expect(html).not.toContain('data-state="selected"');
+    expect(html).toContain('aria-pressed="false"');
   });
 });
 
@@ -287,10 +517,30 @@ describe('data-table model', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.model.empty).toBe(false);
-    expect(result.model.rows[0].cells[0]).toEqual({ ok: false, text: '' });
-    expect(result.model.rows[0].cells[1]).toEqual({ ok: true, text: 'a' });
-    expect(result.model.rows[1].cells[0]).toEqual({ ok: true, text: '10' });
-    expect(result.model.rows[1].cells[1]).toEqual({ ok: true, text: 'b' });
+    expect(result.model.rows[0].cells[0]).toEqual({
+      ok: false,
+      text: '',
+      value: null,
+      numeric: null,
+    });
+    expect(result.model.rows[0].cells[1]).toEqual({
+      ok: true,
+      text: 'a',
+      value: 'a',
+      numeric: null,
+    });
+    expect(result.model.rows[1].cells[0]).toEqual({
+      ok: true,
+      text: '10',
+      value: 10,
+      numeric: 10,
+    });
+    expect(result.model.rows[1].cells[1]).toEqual({
+      ok: true,
+      text: 'b',
+      value: 'b',
+      numeric: null,
+    });
 
     const empty = buildDataTableModel({
       rows: [],

@@ -47,6 +47,17 @@ describe('minimal and optional official presets', () => {
     expect(host.reactConfig.implementations.map((implementation) => implementation.definition.name).sort()).toEqual(names);
   });
 
+  it('compiles generated charts with only the chart plugin', () => {
+    const host = createReactHost({ presets: [chart] });
+    const result = compileLocal([
+      '<chart rows="{{ [1, 2] }}">',
+      '<column label="X" value="{{ item }}">',
+      '<column label="Y" value="{{ item * 2 }}">',
+      '</chart>',
+    ].join('\n'), host.compileOptions);
+    expect(result.ok, JSON.stringify(result.diagnostics)).toBe(true);
+  });
+
   it('renders without an explicit reactConfig and keeps a legal themes={[]}', () => {
     // The minimal entry owns its own default assembly. It must not require the
     // host to build a reactConfig, and the legacy theme prop stays legal.

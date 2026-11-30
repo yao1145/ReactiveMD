@@ -77,6 +77,7 @@ export function createTagScanner({
       } else if (!ATTR_NAME.test(name)) {
         error('local.attribute.name', { key: 'local.attribute.name', params: { name } }, offset + start, offset + i);
       }
+      const afterName = i;
       while (i < raw.length && /\s/.test(raw[i])) i++;
       let value = 'true';
       if (raw[i] === '=') {
@@ -86,6 +87,10 @@ export function createTagScanner({
         const end = raw.indexOf(quote, i);
         if (end < 0) { error('local.attribute', { key: 'local.attribute.closing-quote', params: { name } }, offset + Math.max(0, i - 1), undefined); break; }
         value = decode(raw.slice(i, end)); i = end + 1;
+      } else {
+        // A bare boolean attribute leaves the separating whitespace for the
+        // next iteration; consuming it here would reject `a b` as unseparated.
+        i = afterName;
       }
       if (Object.hasOwn(attrs, name)) error('local.attribute.duplicate', { key: 'local.attribute.duplicate', params: { name } }, offset + start, offset + i);
       else attrs[name] = value;

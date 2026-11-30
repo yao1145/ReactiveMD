@@ -9,6 +9,10 @@ import {
 } from 'react';
 import type { DefaultChartProps, DefaultChartRow } from './default-chart-types';
 import { ChartMotionArc, ChartMotionCircle, ChartMotionPath, ChartMotionRect } from './chart-motion';
+import {
+  formatDataTableNumber,
+  type DataTableColumnSpec,
+} from '../table/data-table-model';
 
 /* ------------------------------------------------------------------ */
 /* Private chart renderer                                              */
@@ -80,6 +84,20 @@ function formatValue(value: number): string {
   const magnitude = Math.abs(value);
   if (magnitude >= 1e6 || (magnitude > 0 && magnitude < 0.001)) return value.toExponential(2);
   return String(Number(value.toFixed(4)));
+}
+
+/**
+ * Readout text for one chart value. An authored generated-column format wins
+ * when it produces text; plain or failed formats keep the compact chart text.
+ * Axis ticks never use this helper.
+ */
+export function formatChartValue(value: number, spec?: DataTableColumnSpec): string {
+  if (!Number.isFinite(value)) return '—';
+  if (spec !== undefined) {
+    const formatted = formatDataTableNumber(value, spec);
+    if (formatted !== null) return formatted;
+  }
+  return formatValue(value);
 }
 
 function formatAxisNumber(value: number): string {
@@ -180,12 +198,16 @@ export function DefaultChart(props: DefaultChartProps) {
     rows,
     seriesNames,
     numericX,
+    valueFormats,
     selectionEnabled,
     selectedRowKey,
     onSelect,
     resetToken,
     t,
   } = props;
+
+  const valueText = (position: number, value: number): string =>
+    formatChartValue(value, valueFormats?.[position]);
 
   const isSliceKind = kind === 'donut' || kind === 'pie';
   const [hiddenSeries, setHiddenSeries] = useState<Set<number>>(new Set());
@@ -538,13 +560,13 @@ export function DefaultChart(props: DefaultChartProps) {
           key: `slice-${activeSlice.index}`,
           color: seriesColor(activeSlice.index),
           label: seriesNames[0] || t('Value', '数值'),
-          value: formatValue(activeSlice.value),
+          value: valueText(0, activeSlice.value),
         }],
-        <>{share} {t('of visible total', '占可见合计')} {formatValue(visibleTotal)}</>,
+        <>{share} {t('of visible total', '占可见合计')} {valueText(0, visibleTotal)}</>,
         anchorX,
         anchorY,
       );
-      activeReadout = `${row.label}: ${formatValue(activeSlice.value)}, ${share}`;
+      activeReadout = `${row.label}: ${valueText(0, activeSlice.value)}, ${share}`;
       guide = (
         <circle
           cx={anchorX}
@@ -588,7 +610,7 @@ export function DefaultChart(props: DefaultChartProps) {
                 fill="var(--ink)"
                 style={{ fontSize: 18, fontWeight: 650, fontVariantNumeric: 'tabular-nums' }}
               >
-                {formatValue(visibleTotal)}
+                {valueText(0, visibleTotal)}
               </text>
               <text
                 x={cx}
@@ -609,8 +631,8 @@ export function DefaultChart(props: DefaultChartProps) {
             const mark = markProps(
               row,
               t(
-                `${row.label}: ${formatValue(slice.value)}, ${share}`,
-                `${row.label}：${formatValue(slice.value)}，${share}`,
+                `${row.label}: ${valueText(0, slice.value)}, ${share}`,
+                `${row.label}：${valueText(0, slice.value)}，${share}`,
               ),
               () => setActive((current) => selectActive(current, {
                 mode: 'slice',
@@ -831,14 +853,14 @@ export function DefaultChart(props: DefaultChartProps) {
             key: `bar-${active.series}`,
             color: seriesColor(active.series),
             label: seriesNames[active.series],
-            value: formatValue(value),
+            value: valueText(active.series, value),
           }],
           foot: null,
           anchorX: bar.centerX,
           anchorY: bar.y + bar.height / 2,
           guideX: bar.centerX,
           guideY: null,
-          readout: `${seriesNames[active.series]}, ${activeRow.label}: ${formatValue(value)}`,
+          readout: `${seriesNames[active.series]}, ${activeRow.label}: ${valueText(active.series, value)}`,
         };
       }
     } else if ((kind === 'line' || kind === 'area') && active.mode === 'column') {
@@ -850,7 +872,7 @@ export function DefaultChart(props: DefaultChartProps) {
             key: `series-${position}`,
             color: seriesColor(position),
             label: seriesNames[position],
-            value: formatValue(value),
+            value: valueText(position, value),
           }];
         });
         if (lines.length > 0) {
@@ -879,20 +901,20 @@ export function DefaultChart(props: DefaultChartProps) {
             key: `point-${active.series}`,
             color: seriesColor(active.series),
             label: seriesNames[active.series],
-            value: formatValue(value),
+            value: valueText(active.series, value),
           }],
           foot: (
             <>
               {xName}: {formatValue(activeRow.xValue as number)}
               {' · '}
-              {yName}: {formatValue(value)}
+              {yName}: {valueText(active.series, value)}
             </>
           ),
           anchorX: x,
           anchorY: y,
           guideX: x,
           guideY: y,
-          readout: `${seriesNames[active.series]}, ${activeRow.label}: ${xName} ${formatValue(activeRow.xValue as number)}, ${yName} ${formatValue(value)}`,
+          readout: `${seriesNames[active.series]}, ${activeRow.label}: ${xName} ${formatValue(activeRow.xValue as number)}, ${yName} ${valueText(active.series, value)}`,
         };
       }
     }
@@ -975,8 +997,8 @@ export function DefaultChart(props: DefaultChartProps) {
         const mark = markProps(
           row,
           t(
-            `${seriesNames[position]}, ${row.label}: ${formatValue(value)}`,
-            `${seriesNames[position]}，${row.label}：${formatValue(value)}`,
+            `${seriesNames[position]}, ${row.label}: ${valueText(position, value)}`,
+            `${seriesNames[position]}，${row.label}：${valueText(position, value)}`,
           ),
           () => setActive((current) => selectActive(current, {
             mode: 'bar',
@@ -1080,8 +1102,8 @@ export function DefaultChart(props: DefaultChartProps) {
           const mark = markProps(
             entry.row,
             t(
-              `${seriesNames[position]}, ${entry.row.label}: ${formatValue(entry.value)}`,
-              `${seriesNames[position]}，${entry.row.label}：${formatValue(entry.value)}`,
+              `${seriesNames[position]}, ${entry.row.label}: ${valueText(position, entry.value)}`,
+              `${seriesNames[position]}，${entry.row.label}：${valueText(position, entry.value)}`,
             ),
             () => setActive((current) => selectActive(current, {
               mode: 'column',
@@ -1142,8 +1164,8 @@ export function DefaultChart(props: DefaultChartProps) {
         const mark = markProps(
           row,
           t(
-            `${seriesNames[position]}, ${row.label}${keyPart} (${xName} ${xText}): ${formatValue(value)}`,
-            `${seriesNames[position]}，${row.label}${keyPart}（${xName} ${xText}）：${formatValue(value)}`,
+            `${seriesNames[position]}, ${row.label}${keyPart} (${xName} ${xText}): ${valueText(position, value)}`,
+            `${seriesNames[position]}，${row.label}${keyPart}（${xName} ${xText}）：${valueText(position, value)}`,
           ),
           () => setActive((current) => selectActive(current, {
             mode: 'point',

@@ -8,7 +8,7 @@
 
 默认文档路径接受 [P0 HTML](html-compatibility-ch.md#默认支持的-p0-html) 子集；作者 CSS、JavaScript 和扩展 HTML 的开关见 [HTML 部分兼容](html-compatibility-ch.md)。开启任一作者能力时，按照暂时性分流政策将整篇源码交给原生 HTML 路径，并停止 Markdown 与 ReactiveMD 解释。
 
-命名计算、格式化、跨字段校验、条件色调、数组与生成表格行属于本规范：`computed`/`const` 声明见 [5.4 命名值](#54-命名值)，数字、字符串与日期函数见 [5.5 格式化、字符串与日期](#55-格式化字符串与日期)，跨字段校验见 [4.4 跨字段校验](#44-跨字段校验)，数组与聚合见 [5.6 数组与聚合](#56-数组与聚合)，条件色调见 [7.2 条件色调](#72-条件色调)，生成表格见 [9.5 生成表格](#95-生成表格)。
+命名计算、格式化、跨字段校验、条件色调、数组、生成表格行、生成图表行、列显示格式与动态选项属于本规范：`computed`/`const` 声明见 [5.4 命名值](#54-命名值)，数字、字符串与日期函数见 [5.5 格式化、字符串与日期](#55-格式化字符串与日期)，跨字段校验见 [4.4 跨字段校验](#44-跨字段校验)，数组与聚合见 [5.6 数组与聚合](#56-数组与聚合)，动态选项见 [6 输入与参数面板](#6-输入与参数面板)，条件色调见 [7.2 条件色调](#72-条件色调)，生成图表行见 [9.3 图表](#93-图表)，生成表格见 [9.5 生成表格](#95-生成表格)。
 
 `local-draft-4` 增加同级 `<else>` 分支，以及类型转换、集合、舍入和日期辅助函数。显式声明 `local-draft-3` 的源码必须先迁移；七个新函数名仍可作为绑定名和声明名使用。
 
@@ -18,7 +18,7 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 
 基础语言只需要掌握两条连接规则：`bind` 为输入命名，`{{ 表达式 }}` 在其他位置读取它。组件负责自己的选择、展开、搜索、排序、计时和重置。
 
-本规范不包含外部服务调用、提交表单、异步资源、命名动作、事件处理器、可编程集合增删、通用循环模板或任意脚本。旧版 `state/data/computed/actions` 配置块不属于新语法。表达式可以产生字符串或数字数组，清单与多选组件继续产生字符串数组。表格可直接写为 Markdown，也可通过带预算的 `data-table` 从本地值生成行。
+本规范不包含外部服务调用、提交表单、异步资源、命名动作、事件处理器、可编程集合增删、通用循环模板或任意脚本。旧版 `state/data/computed/actions` 配置块不属于新语法。表达式可以产生字符串或数字数组，清单与多选组件继续产生字符串数组。表格可直接写为 Markdown，也可通过带预算的 `data-table` 从本地值生成行；图表同样可以用 `<column>` 子项生成行。
 
 文档默认只保存当前实例的内存状态。重新打开从初值开始；持久化不属于作者语法。无需声明语言版本、导入组件或编写 YAML。文档可以在前导区、主题和正文之前用一行 `<!-- reactive-md: local-draft-4 -->` 可选地声明修订；无指令文档使用当前修订。见[源码修订与迁移](../compatibility/source-versioning-ch.md)。宿主应明确选择草案解析模式，不能把旧语法与新语法混合猜测解析。
 
@@ -91,13 +91,14 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 | `min="{{ departure }}"` | 动态日期边界（`date`） |
 | `required="{{ business }}"` | 动态必填（`input`、`textarea`、`date`） |
 | `label="当前人数：{{ people }}"` | 文本插值 |
+| `options="{{ plans }}"` | 动态字符串数组选项列表（`select`、`choices`、`radio-group`、`multi-select`） |
 | `bind="people"` | 静态变量名 |
 
 缺省布尔属性使用组件默认值，不统一假定为 false，例如 `panel.reset` 默认 true。
 
 属性中的 `&quot;`、`&apos;`、`&amp;`、`&lt;`、`&gt;` 解码为相应文字；反斜杠不用于转义属性引号。数值和布尔属性的动态值必须是一个完整插值，结果保持原类型；文本属性可包含多段插值。
 
-`bind`、`initial`、`name`、`id`、`value`（选项标识）、`to`、`from`、`answer`、`kind`、字段映射以及布局枚举是静态属性。`number`、`slider` 的 `min/max`，`date` 的 `min/max/required`，以及 `input`、`textarea` 的 `required` 可以使用一个完整插值动态求值；`step`、长度限制、选项列表和 range-slider/coordinate 的边界仍为静态。绘图的 `min/max` 也可以动态，以支持调整观察区间。`textarea` 的 `rows` 是静态行数，`data-table.rows` 则是必填表达式，两者不要混淆。
+`bind`、`initial`、`name`、`id`、`value`（选项标识）、`to`、`from`、`answer`、`kind`、字段映射、列格式和布局枚举是静态属性。`number`、`slider` 的 `min/max`，`date` 的 `min/max/required`，以及 `input`、`textarea` 的 `required` 可以使用一个完整插值动态求值；`select`、`choices`、`radio-group`、`multi-select` 的 `options` 是动态属性，须写成一个完整插值，结果为字符串数组。`column` 的格式属性 `format`、`digits`、`currency`、`locale` 是静态属性；`step`、长度限制、静态 option 子项和 range-slider/coordinate 的边界仍为静态。绘图的 `min/max` 也可以动态，以支持调整观察区间。`textarea` 的 `rows` 是静态行数，`data-table.rows` 是必填表达式，`chart.rows` 是可选表达式，不要混淆。
 
 动态约束在写入和显示时检查。其他参数使范围收窄、已有值不再合法时，保留该值并在控件上显示约束错误，绝不自动裁剪或静默改成最近合法值。同名绑定必须声明相同的静态范围和步长；边界为动态时，表达式也必须相同。
 
@@ -136,13 +137,14 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 | range-slider | 两个数字，`start` / `end` 槽位 | start=min；end=不超过 max 的最大合法步长值 |
 | coordinate | 两个数字，`x` / `y` 槽位 | 各轴最接近 0 的合法步长值 |
 | 带 `key` 的 table、chart | 稳定的行标识字符串 | 空字符串（未选） |
+| data-table | 稳定的行标识字符串 | 空字符串（未选） |
 | tabs | 页面字符串 | 第一项的 value |
 | steps | 步骤字符串 | 第一步的 value |
 | diagram | 节点 ID 字符串 | 第一节点的 id |
 | checklist | 已选条目 ID 的字符串数组 | 由任务列表的勾选标记决定 |
 | timer | 剩余秒数 | duration，默认 60 |
 
-标量组件用 `initial` 覆盖默认值。`range-slider` 和 `coordinate` 分别用 `initial-start`/`initial-end` 与 `initial-x`/`initial-y` 设置槽位；`multi-select` 的 `initial` 是逗号分隔的静态选项 value 列表。`timer` 使用 `duration`，`checklist` 使用正文的勾选标记，两者不接受 `initial`。`table` 或 `chart` 的选择状态只有在同时提供 `key` 时才接受 `initial`。日期使用真实有效的 `YYYY-MM-DD`；空字符串表示尚未选择。
+标量组件用 `initial` 覆盖默认值。`range-slider` 和 `coordinate` 分别用 `initial-start`/`initial-end` 与 `initial-x`/`initial-y` 设置槽位；`multi-select` 的 `initial` 是逗号分隔的静态选项 value 列表。`timer` 使用 `duration`，`checklist` 使用正文的勾选标记，两者不接受 `initial`。`table` 或 `chart` 的选择状态只有在同时提供 `key` 时才接受 `initial`；`data-table` 必填 `key`，可直接使用 `initial`。使用动态 `options` 的单选组件（`select`、`choices`、`radio-group`）在编译时没有选项列表：未写显式 `initial` 时，公开值从空字符串开始，非空列表到达后改为第一项。日期使用真实有效的 `YYYY-MM-DD`；空字符串表示尚未选择。
 
 `bind` 可省略。未命名组件拥有独立内部状态，不从标签推导变量名。控件的 `label` 必填，可使用动态文本；这同时是控件的可访问名称。
 
@@ -150,7 +152,7 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 
 编译器在渲染前收集整个文档的绑定，包括条件区域中的绑定。正文可以引用后面才出现的参数。声明与初值不因条件真假、挂载次数或滚动位置改变。
 
-同类数值、文本或布尔输入可以绑定同一变量，值保持同步；类型必须相同，数值范围和步长必须一致。`select/choices/radio-group` 共享变量时，value 集合与顺序也必须相同。标签文字可不同。
+同类数值、文本或布尔输入可以绑定同一变量，值保持同步；类型必须相同，数值范围和步长必须一致。`select/choices/radio-group` 共享变量时，value 集合与顺序也必须相同；使用动态 `options` 的组件只能用同一表达式共享绑定。标签文字可不同。
 
 同一变量最多出现一次显式 `initial`。没有显式初值时，采用源码中首个控件的默认值，并校验所有关联约束。后续控件省略 `initial` 表示共享已有初值。`timer/checklist/tabs/diagram/multi-select/steps` 的公开状态各由一个组件拥有，不接受第二个同名拥有者或其他控件写入。`range-slider` 和 `coordinate` 的每个数值槽位也独占绑定。`table` 与 `chart` 只有在有序 `key` 集合完全一致时才能共享选择绑定。
 
@@ -372,9 +374,9 @@ null 格式化为空字符串，其余参数严格检查类型，不把字符串
 | counter | min=0；可选 max；step=1 |
 | toggle、checkbox | 可选 color |
 | date | 可选 min/max 日期（可动态）；required=false（可动态） |
-| select、choices、radio-group、multi-select | 正文为一个或多个 option；multi-select 增加 max-selected，值为字符串数组 |
+| select、choices、radio-group、multi-select | 正文为一个或多个 option，或一个动态 `options` 表达式；multi-select 增加 max-selected，值为字符串数组 |
 
-`multi-select` 是有正文容器，正文为一个或多个 `option` 子项，`label` 必填，`bind` 可省略；公开值为按源码顺序排列的字符串数组，默认空数组，该绑定为独占 family。`initial` 是逗号分隔的静态选项 value 列表；option.value 非空、唯一且不含逗号。`max-selected` 为非负整数，默认选项数。组件内置搜索和清空，达到上限后仍可取消已选项，`disabled` 可以使用布尔表达式；写入按源码顺序规范化，并保留已有数组大小和字符串预算。重置清除本地搜索并恢复初始选择，隐藏时保留搜索与选择。
+`multi-select` 是有正文容器，正文为一个或多个 `option` 子项或一个动态 `options` 表达式，`label` 必填，`bind` 可省略；公开值为按源码顺序排列的字符串数组，默认空数组，该绑定为独占 family。`initial` 是逗号分隔的静态选项 value 列表；option.value 非空、唯一且不含逗号。`max-selected` 为非负整数，默认选项数。组件内置搜索和清空，达到上限后仍可取消已选项，`disabled` 可以使用布尔表达式；写入按源码顺序规范化，并保留已有数组大小和字符串预算。重置清除本地搜索并恢复初始选择，隐藏时保留搜索与选择。
 
 `range-slider` 和 `coordinate` 是无正文组件，`label` 必填，支持 `color` 与动态 `disabled`。每个 `bind-start`/`bind-end` 或 `bind-x`/`bind-y` 命名一个独占的数值槽位，省略时该槽位只保留内部状态，不能与其他控件共享；每个槽位最多一处显式初值。`x`、`y` 仍是保留参数名。范围与步长都是静态有限数，`step` 必须为正。`range-slider` 默认 `min=0`、`max=100`、`step=1`，起点默认 `min`，终点默认不超过 `max` 的最大合法步长值；`coordinate` 两个轴默认 -5 到 5，各轴初值取最接近零的合法值，支持拖动、键盘和数值输入，指针输入吸附到合法步长。端点交叉会被拒绝，不会自动交换。所有槽位在编译时初始化；多值写入和重置均为原子更新，拒绝写入时状态与 revision 保持不变。
 
@@ -390,6 +392,16 @@ null 格式化为空字符串，其余参数严格检查类型，不把字符串
 ```
 
 option.value 为非空、静态、唯一字符串；正文是选项的行内文字，可含强调，不能含另一个交互组件。select 是下拉框，choices 是选项卡片，radio-group 是单选按钮组，绑定规则相同。
+
+`select`、`choices`、`radio-group`、`multi-select` 也可以写 `options="{{ 表达式 }}"` 代替 `<option>` 子项。表达式必须求值为字符串数组，例如 `<external type="string-array">` 的值，或常量、计算值数组；每个字符串同时作为 value 和标签。option 子项与表达式互斥，同名选择器必须使用同一表达式。动态值按首次出现去重，空字符串忽略。
+
+```markdown
+<const name="subjects" value="{{ ['数学', '物理', '化学'] }}">
+
+<select bind="subject" label="科目" options="{{ subjects }}"></select>
+```
+
+运行时在发布快照前校正选择，无界面宿主和 SSR 也读取校正后的值。选项来源暂不可用时保留已有值。求值得到空数组时清除选择。列表非空时，失效的单选值回到第一项，多选值按列表顺序保留仍可用的项。宿主写入的值必须在可选列表中。选项表达式可以引用其他参数，选择绑定之间的依赖须无环。正文为空时仍需写显式结束标签。
 
 `required`、长度和 email 格式在首次失焦后显示提示，之后随输入更新。控件允许文档初始值为空；提示不产生提交或网络操作。格式无效的新文本保留为草稿，不替换最后合法的公开值。空初值在读者填写前公开为空字符串。
 
@@ -488,7 +500,7 @@ progress 是无正文组件，label/value 必填，max 默认 100，支持动态
 
 ### 9.1 共同的数据规则
 
-ReactiveMD 的 table、chart、timeline 组件正文各为一张 Markdown 表格。表头非空且唯一，每行列数一致；单元格可以有插值。第一列通常为标签，其他列根据组件要求读取类型。
+ReactiveMD 的 table、chart、timeline 组件正文各为一张 Markdown 表格；声明 `rows` 并使用生成列的 chart 例外，见 [9.3 图表](#93-图表)。表头非空且唯一，每行列数一致；单元格可以有插值。第一列通常为标签，其他列根据组件要求读取类型。
 
 `<table>` 也可使用原生 HTML 表格正文；两种语法按正文结构区分，共用渲染样式。HTML 写法支持合并单元格，默认不添加表格交互，详见 [HTML 表格兼容](html-compatibility-ch.md#两种表格写法)。
 
@@ -512,7 +524,7 @@ table 支持可选 label、searchable=true、sortable=true、page-size=10（正�
 
 搜索是全列显示文本的大小写不敏感子串匹配，去掉查询首尾空白；排序使用完整列的类型，数值列按数值，其余按文本 Unicode 码点顺序，保持同值行的原始顺序。表头点击依次升序、降序、恢复源码顺序。搜索或排序变化回到第一页，响应式数据变化后把当前页限制到有效范围。无匹配项显示“没有匹配结果”。这些交互只影响表格内部。
 
-`key` 指向静态、非空、唯一的文本列，列值不能包含插值。只有提供 `key` 时才启用选择状态，`bind` 与 `initial` 也要求同时提供 `key`；空字符串表示未选，显式 `initial` 必须匹配现有行。点击或键盘选择写入稳定标识符，排序、搜索、分页和图表隐藏图例都保留选择；面板重置恢复文档初始选择。`table` 与 `chart` 只有在有序 `key` 集合完全一致时才能共享选择绑定，且最多一处显式初值。没有 `key` 的文档保持原行为，不增加隐含绑定。
+`key` 指向静态、非空、唯一的文本列，列值不能包含插值。只有提供 `key` 时才启用选择状态，`bind` 与 `initial` 也要求同时提供 `key`；空字符串表示未选，显式 `initial` 必须匹配现有行。点击或键盘选择写入稳定标识符，排序、搜索、分页和图表隐藏图例都保留选择；面板重置恢复文档初始选择。`table` 与 `chart` 只有在有序 `key` 集合完全一致时才能共享选择绑定，且最多一处显式初值；生成行还要求运行时键值一致，因为编译期无法比较动态数组。没有 `key` 的文档保持原行为，不增加隐含绑定。
 
 ### 9.3 图表
 
@@ -527,6 +539,19 @@ table 支持可选 label、searchable=true、sortable=true、page-size=10（正�
 
 chart.kind 默认为 bar，支持 bar、line、area、scatter、donut、pie。支持可选 title、x、y、x-label、y-label。x/y 为静态表头名称，y 可使用逗号分隔的多个列名，因此列名不能包含逗号。
 
+图表也可以用本地数组生成行。写 `rows="{{ 表达式 }}"`，正文改为一至多个 `<column>` 子项：
+
+```markdown
+<const name="months" value="{{ range(1, 4) }}">
+
+<chart kind="bar" title="按月费用" rows="{{ months }}">
+<column label="月份" value="{{ item }}">
+<column label="费用" value="{{ item * 40 }}" format="currency" digits="0">
+</chart>
+```
+
+`rows` 必须求值为字符串或数字数组。列使用与 `data-table` 相同的 `item`、`index` 作用域，见 [9.5 生成表格](#95-生成表格)。列的 `label` 作为表头，`x`/`y` 与 `kind` 的现有规则继续适用。`max-rows` 是 1 至 1,000 的静态整数，默认 100；超出行数显示本地化的行预算错误；生成图表也计入文档级生成行与单元格预算。`key` 可以指定一个生成列并通过 `bind` 公开选择；没有 key 列时，生成行保留稳定的内部标识。生成图表的指针与键盘读数使用系列列的 `format`；首版不格式化分类轴标签和坐标轴刻度。省略 `rows` 时，Markdown 表格正文及其行为保持不变。
+
 | 类型 | 默认列规则 |
 | --- | --- |
 | bar、line、area | 第一列为横轴，其余列为数值系列 |
@@ -538,7 +563,7 @@ line/area 的横轴按整列类型确定为数值轴或分类轴，按源码顺�
 
 default theme 的交互图表提供主题化提示框、图例聚焦与 200ms 数据过渡。折线和面积图读取同一行的可见系列；柱状图仅读取当前一根柱；散点图定位最近点；饼图和环形图显示数值及当前可见总和中的占比。静态模式保留完整数据图形，关闭悬浮交互与动效。
 
-数值列会随参数更新。计算错误显示在对应图表，不将错误值替换为 0。提供 `key` 时，图表可以通过 `bind` 公开选择，使用与 `table` 相同的稳定行标识和选择保留规则。
+数值列会随参数更新。计算错误显示在对应图表，不将错误值替换为 0。提供 `key` 时，图表可以通过 `bind` 公开选择，使用与 `table` 相同的稳定行标识和选择保留规则；Markdown 表格与生成行两种正文均适用。
 
 ### 9.4 时间轴
 
@@ -556,7 +581,36 @@ timeline 支持可选 title、unit（显示文本，默认“分钟”），正�
 </data-table>
 ```
 
-`data-table` 是成对的块组件，必须提供可访问名称 `label`、完整数组表达式 `rows`，以及完整字符串或数字表达式 `key`。子内容只能是 1 至 20 个无结束标签的 `column` 声明。列必须提供静态标题 `label` 和完整的标量 `value` 表达式；单元格只输出文本，null 为空单元格。
+`data-table` 是成对的块组件，必须提供可访问名称 `label`、完整数组表达式 `rows`，以及完整字符串或数字表达式 `key`。子内容只能是 1 至 20 个无结束标签的 `column` 声明。列必须提供静态标题 `label` 和完整的标量 `value` 表达式；单元格只输出文本，null 或空文本为空单元格，格式化列也一样。
+
+`data-table` 接受 `searchable`（默认 false）、`sortable`（默认 false）和可选的正整数 `page-size`；省略 `page-size` 时显示全部行。搜索需要显式开启，按显示的单元格文本做大小写不敏感匹配；排序需要显式开启：列内每个非空单元格都是数值时按原始数值比较，否则按显示文本的 Unicode 码点顺序比较；点击表头依次切换升序、降序和原始顺序；只有设置 `page-size` 时才出现分页控件。`key` 必填，`bind` 以字符串公开选中行的键，`initial` 设置初始选择。搜索、排序和翻页都不会清除选择。静态模式保留选择标记，但移除交互控件。计算失败的单元格不参与搜索和数值判定，排序时按空文本处理。
+
+```markdown
+<const name="months" value="{{ ['一月', '二月', '三月'] }}">
+
+<data-table label="费用" rows="{{ months }}" key="{{ item }}" searchable sortable page-size="2" bind="picked">
+<column label="月份" value="{{ item }}" summary="count">
+<column label="费用" value="{{ index * 40 + 40 }}" format="currency" digits="0" summary="sum">
+</data-table>
+```
+
+选中第二行时，`picked` 的值为键 `"二月"`。
+
+`column` 接受 `format` = `plain`（默认）、`number`、`percent`、`scientific`、`currency`，以及可选的 `digits`（0–20）、`currency`（三位大写代码，默认 `USD`）和 `locale`（默认 `en-US`，可选 `en-US`、`zh-CN`、`de-DE`、`fr-FR`、`ja-JP`）。
+
+| `format` | 默认小数位 | 示例 |
+| --- | --- | --- |
+| `plain` | — | `12.5` 保持数字文本 |
+| `number` | 2 | `1234.5` 得到 `1,234.50` |
+| `percent` | 0 | `0.12` 得到 `12%` |
+| `scientific` | 2 | `1234` 得到 `1.23E3` |
+| `currency` | 2 | `12.5` 得到 `$12.50` |
+
+格式只改变显示文字。排序、图表取值和汇总使用原始数字。`plain` 直接显示数字文本。数字格式要求数值结果，格式化列中的非数字结果会在对应单元格显示错误。列格式应用于生成表格的单元格和生成图表的读数。
+
+数值列可用 `summary="sum"` 在表尾按列格式显示合计。`summary="count"` 统计成功求值的非空单元格。表尾汇总筛选后的全部行，翻页不改变结果。空结果显示零，合计超出数值范围时显示错误。
+
+生成表格和图表保留字符串键的空白，并把有限数字键转成字符串。共享选择要求键及其顺序一致。数据更新后，如果原键已不可用，运行时会清除选择。
 
 每行有两个局部名称：`item` 是当前字符串或数字，`index` 是当前从零开始的位置。列表达式中这两个名称覆盖同名全局值，其他引用仍读取文档环境；`rows` 自身使用普通文档作用域。
 
@@ -564,7 +618,7 @@ timeline 支持可选 title、unit（显示文本，默认“分钟”），正�
 
 `max-rows` 是 1 至 1,000 的静态整数，默认 100。整份文档各表声明的行预算总和最多 2,000，行预算乘列数的总和最多 10,000 个单元格，隐藏表格也计入。每张生成表还有 100,000 个 UTF-16 代码单元的预算，覆盖表头、单元格、错误或空状态占位文字及编码后的行键。渲染器在显示行之前检查预算，超出时显示错误，不截断数据。
 
-空数组显示表头与空状态。数据源或键求值失败时清除表格行并显示错误；单元格表达式失败只影响该单元格，其余内容继续显示。组件只生成原生表格行，不重复任意文档区块或控件。原有 Markdown 表格及其图表输入保持原有行为。
+空数组显示表头与空状态。数据源或键求值失败时清除表格行并显示错误；单元格表达式失败只影响该单元格，其余内容继续显示。组件只生成原生表格行，不重复任意文档区块或控件。Markdown 表格保持原有行为，未写 `rows` 的图表继续读取 Markdown 表格。
 
 ## 10. LaTeX 公式与函数绘图
 

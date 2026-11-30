@@ -629,6 +629,21 @@
   font-size: var(--text-xs);
 }
 
+.local-document .local-data-table th.is-numeric,
+.local-document .local-data-table td.is-numeric {
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.local-document .local-data-table tbody tr.is-selected td {
+  background: var(--local-accent-soft, var(--accent-soft));
+}
+
+.local-document .local-empty-options .md-hint {
+  color: var(--ink-muted);
+}
+
 /* --------------------------------------------------------------- responsive */
 
 @media (max-width: 620px) {

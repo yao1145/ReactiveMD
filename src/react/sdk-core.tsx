@@ -256,7 +256,9 @@ export function createReactConfigWithDefaults(
       else missing.push(`${definition.id}@${definition.version}`);
       continue;
     }
-    if (matches.length > 1) {
+    const sharedColumn = definition.id === 'reactive-md/column' && matches.every(candidate =>
+      candidate.render === matches[0].render && candidate.renderStatic === matches[0].renderStatic);
+    if (matches.length > 1 && !sharedColumn) {
       throw new TypeError(`Component id "${definition.id}" has more than one matching React implementation.`);
     }
     selected.push(matches[0]);

@@ -204,6 +204,8 @@
 
 `option` 的 `value` 是公开给表达式的值，标签文字只负责显示。可以用 `initial` 指定默认选项的 `value`。
 
+选择器也可以用 `options="{{ 表达式 }}"` 从字符串数组取选项，代替 `<option>` 子项。每个字符串同时作为 value 和标签，两种写法不能混用；第 6 节有示例。
+
 `multi-select` 的 `label` 必填，`max-selected` 限制最多选择几项。`checklist` 用 `[ ]` 和 `[x]` 标记初始状态，公开值是已勾选条目的数组。
 
 需要区间时用 `range-slider`，需要二维坐标时用 `coordinate`。它们分别用 `bind-start`/`bind-end` 和 `bind-x`/`bind-y` 公开两个数字。
@@ -228,6 +230,31 @@
 `kind` 默认为 `bar`，还支持 `line`、`area`、`scatter` 和 `donut`。单位放在 `y-label` 或表头中，单元格只写数字。
 
 图表会自动更新。需要搜索、排序和分页时，把同样的 Markdown 表格放进 `<table label="目录">...</table>`。
+
+### 生成行、格式与选项
+
+生成数据来自数组，而不是 Markdown 表格单元格。`data-table` 生成表格，`chart` 加上 `rows` 后也按同样方式生成。两种组件都为每行提供 `item`（当前值）和 `index`（位置）。
+
+```markdown
+<const name="months" value="{{ ['一月', '二月', '三月'] }}">
+
+<select bind="month" label="关注月份" options="{{ months }}"></select>
+
+<data-table label="费用方案" rows="{{ months }}" key="{{ item }}" bind="picked" searchable sortable page-size="2">
+<column label="月份" value="{{ item }}">
+<column label="费用" value="{{ index * 100 + 100 }}" format="currency" currency="CNY" locale="zh-CN" digits="0">
+<column label="占比" value="{{ (index + 1) / 3 }}" format="percent">
+</data-table>
+
+<chart kind="bar" title="按月费用" rows="{{ months }}">
+<column label="月份" value="{{ item }}">
+<column label="费用" value="{{ index * 100 + 100 }}" format="currency" currency="CNY" locale="zh-CN" digits="0">
+</chart>
+```
+
+`data-table` 用 `searchable` 开启搜索、`sortable` 开启排序、`page-size` 开启分页。`key` 指定稳定的行值，选中一行会把它写入 `picked`。带 `rows` 的 `chart` 读取 `<column>` 子项，而不是 Markdown 表格。列的 `format` 只改变显示文字，排序、图表取值和计算仍使用原始数字。`options` 用字符串数组填充选择器：每个字符串同时作为 value 和标签，不能与 `<option>` 子项混用；单选组件在列表可用后默认选中第一项。
+
+首版格式化生成的列和图表读数；静态 Markdown 表格单元格与图表坐标轴保持原有显示。
 
 ### 函数曲线
 
@@ -468,10 +495,10 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 | `checkbox` | 无正文 | `label`、`bind`、`initial`、`color` | 勾选框；布尔值，默认 `false` |
 | `date` | 无正文 | `label`、`bind`、`initial`、`min`、`max`、`required`（三者均可动态） | 日期；值为 `YYYY-MM-DD` 或空字符串 |
 | `counter` | 无正文 | `label`、`bind`、`initial`、`min=0`、`max`、`step=1` | 数字加减；自带减、加、恢复 |
-| `select` | 容器 | `label`、`bind`、`initial`、`color`；子项 `option` | 下拉单选；默认第一项 |
-| `choices` | 容器 | `label`、`bind`、`initial`、`color`；子项 `option` | 选项卡片单选 |
-| `radio-group` | 容器 | `label`、`bind`、`initial`、`color`；子项 `option` | 单选按钮组 |
-| `multi-select` | 容器 | `label`、`bind`、`initial`、`max-selected`、`color`；子项 `option` | 多选；值为字符串数组 |
+| `select` | 容器 | `label`、`bind`、`initial`、`options`、`color`；子项 `option` | 下拉单选；默认第一项 |
+| `choices` | 容器 | `label`、`bind`、`initial`、`options`、`color`；子项 `option` | 选项卡片单选 |
+| `radio-group` | 容器 | `label`、`bind`、`initial`、`options`、`color`；子项 `option` | 单选按钮组 |
+| `multi-select` | 容器 | `label`、`bind`、`initial`、`options`、`max-selected`、`color`；子项 `option` | 多选；值为字符串数组 |
 | `option` | 子项 | `value` 必填；正文为显示文字 | 用于 `select`、`choices`、`radio-group`、`multi-select` 和 `quiz` |
 
 ### 自带操作与进度
@@ -531,15 +558,15 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 | `computed` | 声明 | `name`、`value` 必填 | 顶层计算值；可读控件、常量和其他计算值；不渲染 |
 | `const` | 声明 | `name`、`value` 必填 | 顶层常量；只能读常量和内置常量；不渲染 |
 | `validation` | 声明 | `when`、`message`、`fields` 必填 | 跨字段校验；失败时显示提示 |
-| `data-table` | 容器 | `label`、`rows`、`key`、`max-rows=100`；子项 `column` | 从本地数组生成表格行；行内可用 `item`、`index` |
-| `column` | 子项 | `label`、`value` 必填 | `data-table` 的列；单元格只输出文本 |
+| `data-table` | 容器 | `label`、`rows`、`key`、`searchable=false`、`sortable=false`、`page-size`、`max-rows=100`、`bind`、`initial`；子项 `column` | 从本地数组生成表格行；行内可用 `item`、`index` |
+| `column` | 子项 | `label`、`value` 必填；`format=plain`、`digits`、`currency`、`locale` | 生成 `data-table` 或 `chart` 的列；单元格只输出文本 |
 
 ### 可视化
 
 | 标签 | 形态 | 主要属性 | 用途 |
 | --- | --- | --- | --- |
 | `table` | 容器 | `label`、`searchable=true`、`sortable=true`、`page-size=10`、`key`、`bind`、`initial` | 增强表格；正文为 Markdown 表格 |
-| `chart` | 容器 | `kind=bar`、`title`、`x`、`y`、`x-label`、`y-label`、`key`、`bind`、`initial` | 图表；正文为 Markdown 表格 |
+| `chart` | 容器 | `kind=bar`、`title`、`rows`、`max-rows=100`、`x`、`y`、`x-label`、`y-label`、`key`、`bind`、`initial` | 图表；正文为 Markdown 表格，写了 `rows` 时为 `column` 子项 |
 | `plot` | 容器 | `min=-10`、`max=10`、`samples=200`、`label`、`x-label`、`y-label` | 函数曲线；正文为一个或多个 `$$...$$` 公式块 |
 | `timeline` | 容器 | `title`、`unit="分钟"` | 时间轴；正文表格使用 `事项`、`开始`、`时长`，可选 `说明` |
 | `diagram` | 容器 | `label`、`bind`、`initial`、`direction=right/down`；子项 `node`、`edge` | 交互图解 |
@@ -548,7 +575,7 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 
 以上共 52 个标签。`option`、`tab`、`gallery-item`、`disclosure`、`node`、`edge`、`step`、`column` 是结构子项，只能放在对应父容器内，不能单独使用。
 
-`table` 和 `chart` 的 `bind`、`initial` 需要同时提供 `key`，用于公开选中行的稳定标识。`plot` 的每个 `$$...$$` 块定义一条显式、参数或隐式曲线，每个 `plot` 最多 16 条曲线。
+`table` 和 `chart` 的 `bind`、`initial` 需要同时提供 `key`，用于公开选中行的稳定标识。`data-table` 必须提供 `key`，`bind` 公开选中行的键。带 `rows` 的 `chart` 用一至多个 `column` 子项代替 Markdown 表格。`plot` 的每个 `$$...$$` 块定义一条显式、参数或隐式曲线，每个 `plot` 最多 16 条曲线。
 
 另有 `<theme name="default">`，写在正文之前，用于选择整份文档的主题。它是文档级元数据，不计入 52 个标签。
 

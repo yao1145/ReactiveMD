@@ -539,11 +539,16 @@ function publicStateSnapshot(
   return Object.freeze(state);
 }
 
+interface LocalStateResolutionOptions {
+  maxLength?: number;
+  externalValues?: Readonly<Record<string, LocalValue>>;
+}
+
 function resolveInternal(
   document: LocalDocument,
   input: string | unknown,
   baseline?: Readonly<Record<string, LocalValue>>,
-  options?: { maxLength?: number },
+  options?: LocalStateResolutionOptions,
 ): LocalStateResolution {
   const parsed = parseLocalState(input, options);
   if (!parsed.ok) return parsed;
@@ -607,7 +612,7 @@ function resolveInternal(
 
   let temporary: LocalRuntime;
   try {
-    temporary = createLocalRuntime(document);
+    temporary = createLocalRuntime(document, { externalValues: options?.externalValues });
   } catch (error) {
     return {
       ok: false,
@@ -644,7 +649,7 @@ function resolveInternal(
 export function resolveLocalState(
   document: LocalDocument,
   input: string | unknown,
-  options?: { maxLength?: number },
+  options?: LocalStateResolutionOptions,
 ): LocalStateResolution {
   try {
     return resolveInternal(document, input, undefined, options);
@@ -672,7 +677,9 @@ export function applyLocalState(
 ): Diagnostic[] {
   let resolution: LocalStateResolution;
   try {
-    resolution = resolveInternal(runtime.document, file, runtime.snapshot().state, options);
+    resolution = resolveInternal(runtime.document, file, runtime.snapshot().state, {
+      ...options, externalValues: runtime.getExternalValues?.(),
+    });
   } catch (error) {
     return [diagnostic('local.state.invalid', `Cannot apply the local state: ${errorText(error)}`)];
   }

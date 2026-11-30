@@ -162,6 +162,28 @@ function kernelPropValues(prop: KernelPropSchema): readonly string[] {
   return prop.values ?? prop.enum ?? [];
 }
 
+function validateStringPattern(
+  name: string,
+  pattern: string,
+  info: AttrState,
+  state: CompileState,
+  legacy: boolean,
+): void {
+  let accepted = true;
+  try {
+    accepted = new RegExp(pattern).test(info.raw);
+  } catch {
+    // Options validation rejects invalid patterns; do not crash if a
+    // schema bypassed it.
+  }
+  if (accepted) return;
+  if (legacy) {
+    state.report('local.host.attribute', { key: 'local.host.attribute.pattern', params: { name, pattern } }, info.offset, info.offset + info.raw.length);
+  } else {
+    state.report('local.attribute.type', { key: 'local.attribute.type.pattern', params: { name, pattern } }, info.offset, info.offset + info.raw.length);
+  }
+}
+
 function validatePropValue(
   name: string,
   prop: KernelPropSchema,
@@ -196,6 +218,8 @@ function validatePropValue(
           info.offset + info.raw.length,
           { key: staticKey, params: { name } },
         );
+      } else if (prop.pattern !== undefined) {
+        validateStringPattern(name, prop.pattern, info, state, legacy);
       }
       info.value = info.raw;
       return;
@@ -234,20 +258,7 @@ function validatePropValue(
         info.value = info.raw;
         return;
       }
-      let accepted = true;
-      try {
-        accepted = new RegExp(prop.pattern).test(info.raw);
-      } catch {
-        // Options validation rejects invalid patterns; do not crash if a
-        // schema bypassed it.
-      }
-      if (!accepted) {
-        if (legacy) {
-          state.report('local.host.attribute', { key: 'local.host.attribute.pattern', params: { name, pattern: prop.pattern } }, info.offset, info.offset + info.raw.length);
-        } else {
-          state.report('local.attribute.type', { key: 'local.attribute.type.pattern', params: { name, pattern: prop.pattern } }, info.offset, info.offset + info.raw.length);
-        }
-      }
+      validateStringPattern(name, prop.pattern, info, state, legacy);
       info.value = info.raw;
       return;
     }

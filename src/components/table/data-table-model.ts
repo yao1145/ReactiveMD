@@ -6,6 +6,13 @@ import {
   MAX_LOCAL_VALUE_CHARACTERS,
 } from '../../contracts/limits';
 import { compileExpression, type LocalExpression } from '../../local/evaluation/expression/compile';
+import { generatedRowKey } from '../../local/evaluation/choice-values';
+import {
+  formatCurrency,
+  formatNumber,
+  formatPercent,
+  formatScientific,
+} from '../../local/evaluation/expression/formatting';
 
 type Localize = (english: string, chinese: string) => string;
 
@@ -30,19 +37,53 @@ export class DataTableFailureError extends Error {
   }
 }
 
+/* ------------------------------------------------------------------- types */
+
+/** Display formats a generated column may declare. `plain` keeps source text. */
+export const DATA_TABLE_COLUMN_FORMATS = [
+  'plain',
+  'number',
+  'percent',
+  'scientific',
+  'currency',
+] as const;
+
+export type DataTableColumnFormat = (typeof DATA_TABLE_COLUMN_FORMATS)[number];
+
+/** A raw scalar kept alongside the display text for later chart consumption. */
+export type DataTableCellValue = string | number | boolean | null;
+
 export interface DataTableCell {
+  /** False when evaluation or formatting failed; `text` stays empty. */
   ok: boolean;
+  /** Display text: formatted for typed columns, plain otherwise. */
   text: string;
+  /** Raw scalar value; never the formatted text. */
+  value: DataTableCellValue;
+  /** Finite numeric value when the raw value is a number, otherwise null. */
+  numeric: number | null;
 }
 
 export interface DataTableRow {
+  /** Internal encoded identity used as the React key and duplicate guard. */
   key: string;
+  /** Scalar key exposed through the selection binding text. */
+  keyValue: string | number;
   cells: DataTableCell[];
 }
 
 export interface DataTableColumnSpec {
   label: string;
   value: string;
+  summary?: 'sum' | 'count';
+  /** Defaults to `plain`. Unknown values fall back to plain text. */
+  format?: DataTableColumnFormat;
+  /** Fraction digit count, 0-20; each format applies its own default. */
+  digits?: number;
+  /** Three-letter uppercase currency code for `currency`; defaults to USD. */
+  currency?: string;
+  /** Supported `Intl` locale; defaults to en-US. */
+  locale?: string;
 }
 
 export interface DataTableModel {
@@ -58,10 +99,55 @@ export type DataTableBuildResult =
 export interface DataTableBuildOptions {
   readonly rows: readonly LocalValue[];
   readonly columns: readonly DataTableColumnSpec[];
-  readonly keyExpression: string;
+  /** Required for selection tables; generated charts omit it and key by index. */
+  readonly keyExpression?: string;
   readonly runtime: { evaluate(expression: string): LocalValue };
   readonly maxRows?: number;
   readonly budget?: number;
+}
+
+/* -------------------------------------------------------------- formatting */
+
+/** Display a numeric value with a generated column format; null for plain. */
+export function formatDataTableNumber(value: number, spec: DataTableColumnSpec): string | null {
+  const format = spec.format && spec.format !== 'plain' ? spec.format : null;
+  if (format === null) return null;
+  try {
+    return formatNumericCell(format, value, spec);
+  } catch {
+    return null;
+  }
+}
+
+const DEFAULT_FORMAT_DIGITS: Record<Exclude<DataTableColumnFormat, 'plain'>, number> = {
+  number: 2,
+  percent: 0,
+  scientific: 2,
+  currency: 2,
+};
+
+export function isDataTableColumnFormat(value: unknown): value is DataTableColumnFormat {
+  return typeof value === 'string'
+    && (DATA_TABLE_COLUMN_FORMATS as readonly string[]).includes(value);
+}
+
+function formatNumericCell(
+  format: Exclude<DataTableColumnFormat, 'plain'>,
+  value: number,
+  spec: DataTableColumnSpec,
+): string {
+  const digits = spec.digits ?? DEFAULT_FORMAT_DIGITS[format];
+  const locale = spec.locale ?? 'en-US';
+  switch (format) {
+    case 'number':
+      return formatNumber(value, digits, locale);
+    case 'percent':
+      return formatPercent(value, digits, locale);
+    case 'scientific':
+      return formatScientific(value, digits, locale);
+    case 'currency':
+      return formatCurrency(value, spec.currency ?? 'USD', digits, locale);
+  }
 }
 
 /* ----------------------------------------------------------------- helpers */
@@ -74,13 +160,49 @@ function scalarText(value: LocalValue): string | null {
   return null;
 }
 
-export function encodeDataTableKey(value: LocalValue): string | null {
-  if (typeof value === 'string') return value === '' ? null : `s:${value}`;
+interface EncodedDataTableKey {
+  key: string;
+  keyValue: string | number;
+}
+
+function encodeKey(value: LocalValue): EncodedDataTableKey | null {
+  if (typeof value === 'string') {
+    return value === '' ? null : { key: `s:${value}`, keyValue: value };
+  }
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return null;
-    return `n:${value === 0 ? 0 : value}`;
+    const keyValue = value === 0 ? 0 : value;
+    return { key: `n:${keyValue}`, keyValue };
   }
   return null;
+}
+
+export function encodeDataTableKey(value: LocalValue): string | null {
+  return encodeKey(value)?.key ?? null;
+}
+
+/** Public selection text for one row: the scalar key as a string. */
+export function dataTableSelectionText(row: DataTableRow): string {
+  return generatedRowKey(row.keyValue) ?? '';
+}
+
+/** Write a row's scalar key through the selection binding. */
+export function writeDataTableSelection(
+  row: DataTableRow,
+  write: (value: string) => void,
+): string {
+  const value = dataTableSelectionText(row);
+  write(value);
+  return value;
+}
+
+/** Resolve the stored selection text to one row; unknown text selects nothing. */
+export function selectedDataTableRow(
+  model: DataTableModel,
+  stored: string,
+): DataTableRow | null {
+  if (stored === '') return null;
+  return model.rows.find((row) => dataTableSelectionText(row) === stored) ?? null;
 }
 
 function scopedEnvironment(
@@ -156,15 +278,17 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
   if (rowsProblem) return { ok: false, failure: rowsProblem };
   if (rows.length > maxRows) return { ok: false, failure: 'rows-budget' };
 
-  let keyed: LocalExpression;
-  try {
-    keyed = compileExpression(keyExpression);
-  } catch {
-    return { ok: false, failure: 'key' };
-  }
-  const keyDependencies = keyed.dependencies;
-  if (keyDependencies.length !== 1 || keyDependencies[0] !== 'item') {
-    return { ok: false, failure: 'key' };
+  let keyed: LocalExpression | null = null;
+  if (keyExpression !== undefined) {
+    try {
+      keyed = compileExpression(keyExpression);
+    } catch {
+      return { ok: false, failure: 'key' };
+    }
+    const keyDependencies = keyed.dependencies;
+    if (keyDependencies.length !== 1 || keyDependencies[0] !== 'item') {
+      return { ok: false, failure: 'key' };
+    }
   }
 
   const compiledColumns = columns.map((column) => {
@@ -185,6 +309,8 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
     if (textLength > budget) throw new DataTableFailureError('text-budget');
   };
   const errorTextLength = Math.max('Cannot compute'.length, '无法计算'.length);
+  const errorCell = (): DataTableCell =>
+    ({ ok: false, text: '', value: null, numeric: null });
 
   const seen = new Set<string>();
   const modelRows: DataTableRow[] = [];
@@ -194,44 +320,84 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
       const item = rows[index];
       const locals: Record<string, LocalValue> = { item, index };
 
-      let key: string | null = null;
-      try {
-        key = encodeDataTableKey(keyed.evaluate(locals));
-      } catch {
-        return { ok: false, failure: 'key' };
+      const encoded: EncodedDataTableKey | null = keyed === null
+        ? { key: `i:${index}`, keyValue: index }
+        : (() => {
+          try {
+            return encodeKey(keyed.evaluate(locals));
+          } catch {
+            return null;
+          }
+        })();
+      if (encoded === null) return { ok: false, failure: 'key' };
+      if (keyed !== null) {
+        if (seen.has(encoded.key)) return { ok: false, failure: 'key' };
+        charge(encoded.key.length);
+        seen.add(encoded.key);
       }
-      if (key === null) return { ok: false, failure: 'key' };
-      if (seen.has(key)) return { ok: false, failure: 'key' };
-      charge(key.length);
-      seen.add(key);
 
       const cells: DataTableCell[] = [];
       for (const column of compiledColumns) {
         if (!column.expression) {
           charge(errorTextLength);
-          cells.push({ ok: false, text: '' });
+          cells.push(errorCell());
           continue;
         }
-        let text: string | null = null;
+        let value: LocalValue;
         try {
-          text = scalarText(
-            column.expression.evaluate(
-              scopedEnvironment(runtime, column.expression.dependencies, locals),
-            ),
+          value = column.expression.evaluate(
+            scopedEnvironment(runtime, column.expression.dependencies, locals),
           );
         } catch {
-          text = null;
-        }
-        if (text === null) {
           charge(errorTextLength);
-          cells.push({ ok: false, text: '' });
+          cells.push(errorCell());
           continue;
         }
+        const plain = scalarText(value);
+        if (plain === null) {
+          charge(errorTextLength);
+          cells.push(errorCell());
+          continue;
+        }
+        const numeric = typeof value === 'number' && Number.isFinite(value) ? value : null;
+        const format = isDataTableColumnFormat(column.spec.format) ? column.spec.format : 'plain';
+        let text = plain;
+        if (format !== 'plain') {
+          if (value === null || value === '') {
+            // Null and empty text stay empty cells; only incompatible non-empty
+            // values are formatting errors.
+            cells.push({ ok: true, text: '', value: value as DataTableCellValue, numeric: null });
+            continue;
+          }
+          if (numeric === null) {
+            // Formatting is display-only: keep the raw value, mark the cell.
+            charge(errorTextLength);
+            cells.push({
+              ok: false,
+              text: '',
+              value: value as DataTableCellValue,
+              numeric: null,
+            });
+            continue;
+          }
+          try {
+            text = formatNumericCell(format, numeric, column.spec);
+          } catch {
+            charge(errorTextLength);
+            cells.push({
+              ok: false,
+              text: '',
+              value: value as DataTableCellValue,
+              numeric,
+            });
+            continue;
+          }
+        }
         charge(text.length);
-        cells.push({ ok: true, text });
+        cells.push({ ok: true, text, value: value as DataTableCellValue, numeric });
       }
 
-      modelRows.push({ key, cells });
+      modelRows.push({ key: encoded.key, keyValue: encoded.keyValue, cells });
     }
   } catch (error) {
     if (error instanceof DataTableFailureError) {
@@ -248,6 +414,171 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
       empty: rows.length === 0,
     },
   };
+}
+
+/* ------------------------------------------------------------------- view */
+
+export interface DataTableSortState {
+  readonly column: number;
+  readonly direction: 'asc' | 'desc';
+}
+
+export interface DataTablePageOptions {
+  /** Case-insensitive search over computed cell display text. */
+  readonly search?: string;
+  readonly sort?: DataTableSortState | null;
+  /** One-based page number; clamped to the available pages. */
+  readonly page?: number;
+  /** Positive integer page size; null or undefined disables paging. */
+  readonly pageSize?: number | null;
+}
+
+export interface DataTablePage {
+  /** Rows on the current page after search and sort. */
+  readonly rows: DataTableRow[];
+  /** All matched rows in source order, before sorting and pagination. */
+  readonly filteredRows: readonly DataTableRow[];
+  /** True when every non-empty computed cell of the column holds a finite number. */
+  readonly numericColumns: boolean[];
+  /** Row count after search and before paging. */
+  readonly total: number;
+  /** Clamped, one-based page number. */
+  readonly page: number;
+  readonly pageCount: number;
+  readonly pageSize: number | null;
+  readonly sort: DataTableSortState | null;
+  readonly searching: boolean;
+}
+
+function compareCodePoints(left: string, right: string): number {
+  const a = Array.from(left);
+  const b = Array.from(right);
+  const length = Math.min(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const difference = (a[index].codePointAt(0) ?? 0) - (b[index].codePointAt(0) ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return a.length - b.length;
+}
+
+function cellText(cell: DataTableCell | undefined): string {
+  return cell?.ok ? cell.text : '';
+}
+
+function cellNumber(cell: DataTableCell | undefined): number {
+  return cell?.ok && cell.numeric !== null ? cell.numeric : Number.NEGATIVE_INFINITY;
+}
+
+export function dataTableNumericColumns(model: DataTableModel): boolean[] {
+  return model.columns.map((_label, column) => {
+    let seen = false;
+    for (const row of model.rows) {
+      const cell = row.cells[column];
+      if (!cell || !cell.ok || cell.text === '') continue;
+      if (cell.numeric === null) return false;
+      seen = true;
+    }
+    return seen;
+  });
+}
+
+/** Cycle one header through ascending, descending and source order. */
+export function cycleDataTableSort(
+  current: DataTableSortState | null,
+  column: number,
+): DataTableSortState | null {
+  if (!current || current.column !== column) return { column, direction: 'asc' };
+  if (current.direction === 'asc') return { column, direction: 'desc' };
+  return null;
+}
+
+export function buildDataTablePage(
+  model: DataTableModel,
+  options: DataTablePageOptions = {},
+): DataTablePage {
+  const numericColumns = dataTableNumericColumns(model);
+  const query = (options.search ?? '').trim().toLowerCase();
+  const searching = query !== '';
+  const filtered = searching
+    ? model.rows.filter((row) =>
+        row.cells.some((cell) => cell.ok && cell.text.toLowerCase().includes(query)))
+    : model.rows;
+
+  const requested = options.sort;
+  const sort = requested
+    && Number.isInteger(requested.column)
+    && requested.column >= 0
+    && requested.column < model.columns.length
+    ? requested
+    : null;
+  let ordered = filtered;
+  if (sort) {
+    const column = sort.column;
+    const numeric = numericColumns[column] === true;
+    const direction = sort.direction === 'desc' ? -1 : 1;
+    // The source position breaks ties in both directions, so rows keep their
+    // authored order when the compared cells are equal.
+    ordered = filtered
+      .map((row, position) => ({ row, position }))
+      .sort((left, right) => {
+        const a = cellNumber(left.row.cells[column]);
+        const b = cellNumber(right.row.cells[column]);
+        const result = numeric
+          ? a === b ? 0 : a < b ? -1 : 1
+          : compareCodePoints(cellText(left.row.cells[column]), cellText(right.row.cells[column]));
+        return result === 0 ? left.position - right.position : result * direction;
+      })
+      .map((entry) => entry.row);
+  }
+
+  const requestedSize = options.pageSize;
+  const pageSize = typeof requestedSize === 'number'
+    && Number.isInteger(requestedSize)
+    && requestedSize > 0
+    ? requestedSize
+    : null;
+  const total = ordered.length;
+  const pageCount = pageSize === null ? 1 : Math.max(1, Math.ceil(total / pageSize));
+  const requestedPage = typeof options.page === 'number' && Number.isFinite(options.page)
+    ? Math.floor(options.page)
+    : 1;
+  const page = Math.min(pageCount, Math.max(1, requestedPage));
+  const rows = pageSize === null
+    ? ordered
+    : ordered.slice((page - 1) * pageSize, page * pageSize);
+
+  return {
+    rows,
+    filteredRows: filtered,
+    numericColumns,
+    total,
+    page,
+    pageCount,
+    pageSize,
+    sort,
+    searching,
+  };
+}
+
+export function dataTableSummaries(
+  rows: readonly DataTableRow[],
+  columns: readonly DataTableColumnSpec[],
+): (string | null)[] {
+  return columns.map((column, index) => {
+    if (!column.summary) return null;
+    let total = 0;
+    for (const row of rows) {
+      const cell = row.cells[index];
+      if (!cell?.ok || cell.text === '') continue;
+      if (column.summary === 'count') {
+        total += 1;
+      } else if (cell.numeric !== null) {
+        total += cell.numeric;
+      }
+    }
+    if (!Number.isFinite(total)) return '';
+    return column.summary === 'count' ? String(total) : formatDataTableNumber(total, column) ?? String(total);
+  });
 }
 
 /* --------------------------------------------------------------- messages */
@@ -276,4 +607,3 @@ export function dataTableFailureMessage(t: Localize, failure: DataTableFailure):
       return t('The table content exceeds the text budget.', '数据表内容超过文本上限。');
   }
 }
-

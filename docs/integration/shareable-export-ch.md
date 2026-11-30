@@ -120,7 +120,7 @@ const saved = JSON.stringify(file);
 const diagnostics = importLocalState(runtime, saved);
 ```
 
-`exportLocalState` 只读取公开参数。`importLocalState` 校验源码摘要、语法、参数集合和槽位约束后应用；导入失败时运行时状态不变。两者都是宿主显式调用，运行时本身仍不会保存或发送状态。只做校验、不改动运行中实例时使用 `resolveLocalState(document, input)`。
+`exportLocalState` 只读取公开参数。`importLocalState` 在应用前校验源码摘要、语法、参数集合和约束，导入失败时保留已有状态。两者都由宿主显式调用。只做校验时使用 `resolveLocalState(document, input)`。如果保存的选择依赖宿主提供的选项或行键，请在第三个参数传入 `{ externalValues }`。向运行中的实例导入时使用该实例当前的外部值。
 
 Demo 导出对话框可以把当前预览参数下载为状态文件，供后续 CLI 构建使用。较低层的 `createLocalStateFile`、`parseLocalState`、`applyLocalState` 和 `serializeLocalState` 仍可从 `reactive-md` 使用。
 

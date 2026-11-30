@@ -27,6 +27,7 @@ import {
   type NumericConstraints,
 } from './compiler-values';
 import { RESERVED_NAMES } from '../evaluation/expression/compile';
+import { usesDynamicOptions, usesGeneratedSelection } from '../evaluation/choice-values';
 import { plainCompiledData } from '../transport/compiled-data';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 import type { LocalBindingFamily } from '../../contracts/schema-core';
@@ -150,6 +151,10 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
   }
 
   const options = bindingOptions(first.entry, state, first.entry.kernel, family);
+  const dynamicOptions = group.members.some((member) =>
+    usesDynamicOptions(member.entry.definition) && member.attrs.options !== undefined);
+  const generatedSelection = family === 'selection' && group.members.some((member) =>
+    usesGeneratedSelection(member.entry.definition, member.attrs.rows));
   let constraints: NumericConstraints | undefined;
   if (bindingSchema.kind === 'number') {
     constraints = numericConstraints(first.entry, first.attrs);
@@ -174,11 +179,27 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
     }
   }
 
-  if (family === 'choice' || family === 'selection') {
-    for (const member of group.members.slice(1)) {
-      const other = bindingOptions(member.entry, state, member.entry.kernel, family);
-      if (other.join('\u0000') !== options.join('\u0000')) {
-        state.report('local.binding.option', { key: 'local.binding.option', params: { key: group.key } }, member.entry.node.range.start, member.entry.node.range.end);
+  if (family === 'choice' || (family === 'selection' && !generatedSelection)) {
+    const optionsSource = (member: GroupMember): string | undefined => {
+      if (!usesDynamicOptions(member.entry.definition)) return undefined;
+      const raw = member.attrs.options?.raw;
+      if (raw === undefined) return undefined;
+      const full = /^\s*\{\{([\s\S]*)\}\}\s*$/.exec(raw);
+      return (full ? full[1] : raw).trim();
+    };
+    const firstSource = optionsSource(first);
+    if (dynamicOptions) {
+      for (const member of group.members.slice(1)) {
+        if (optionsSource(member) !== firstSource) {
+          state.report('local.binding.option', { key: 'local.binding.option', params: { key: group.key } }, member.entry.node.range.start, member.entry.node.range.end);
+        }
+      }
+    } else {
+      for (const member of group.members.slice(1)) {
+        const other = bindingOptions(member.entry, state, member.entry.kernel, family);
+        if (other.join('\u0000') !== options.join('\u0000')) {
+          state.report('local.binding.option', { key: 'local.binding.option', params: { key: group.key } }, member.entry.node.range.start, member.entry.node.range.end);
+        }
       }
     }
   }
@@ -220,20 +241,20 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
   }
   if (family === 'multi-select') {
     initial = explicit.length
-      ? multiSelectInitial(explicit[0], options, maxItems, state, bindingSchema)
+      ? multiSelectInitial(explicit[0], options, maxItems, state, bindingSchema, !dynamicOptions)
       : [];
   } else if (family === 'collection') {
     initial = explicit.length
       ? collectionInitial(explicit[0], state, bindingSchema)
       : [];
   } else if (explicit.length > 0) {
-    initial = memberInitial(explicit[0], state, bindingSchema, options);
+    initial = memberInitial(explicit[0], state, bindingSchema, generatedSelection ? [] : options);
   } else {
     initial = defaultInitial(first, state, bindingSchema, options, constraints);
   }
 
   if (family === 'checklist' && !Array.isArray(initial)) initial = [];
-  validateInitialValue(group, first, initial, bindingSchema, options, constraints, state);
+  validateInitialValue(group, first, initial, bindingSchema, generatedSelection ? [] : options, constraints, state);
   validateStaticInitial(group, initial, state);
 
   const binding: LocalBinding = {
@@ -249,9 +270,12 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
     if (constraints.max !== undefined) binding.max = constraints.max;
     binding.step = constraints.step;
   }
-  if (options.length) binding.options = [...options];
-  if (family === 'multi-select') binding.maxItems = maxItems ?? options.length;
-  else if (maxItems !== undefined) binding.maxItems = maxItems;
+  if (options.length && !generatedSelection) binding.options = [...options];
+  if (family === 'multi-select') {
+    // Dynamic option sources have no compile-time count; omit the limit so the
+    // runtime option list controls the default maximum.
+    if (maxItems !== undefined || !dynamicOptions) binding.maxItems = maxItems ?? options.length;
+  } else if (maxItems !== undefined) binding.maxItems = maxItems;
   return binding;
 }
 
@@ -327,13 +351,14 @@ function multiSelectInitial(
   maxSelected: number | undefined,
   state: CompileState,
   binding: KernelBindingSchema,
+  knownOptions = true,
 ): string[] {
   const info = member.attrs[binding.initial];
   if (!info) return [];
   const raw = typeof info.value === 'string' ? info.value : String(info.value ?? '');
   const chosen: string[] = [];
   for (const part of raw.split(',').map((value) => value.trim()).filter(Boolean)) {
-    if (!options.includes(part)) {
+    if (knownOptions && !options.includes(part)) {
       state.report('local.initial.option', { key: 'local.initial.option.multi-select', params: { key: member.entry.node.id, value: part } }, info.offset, undefined);
       continue;
     }
@@ -342,6 +367,7 @@ function multiSelectInitial(
   if (maxSelected !== undefined && chosen.length > maxSelected) {
     state.report('local.initial.range', { key: 'local.initial.multi-select', params: { max: maxSelected } }, info.offset, undefined);
   }
+  if (!knownOptions) return chosen;
   return options.filter((value) => chosen.includes(value));
 }
 
@@ -381,7 +407,8 @@ function memberInitial(
   if (kernelValueRules(entry.kernel).some((rule) => rule.kind === 'date') && !isKernelDate(value)) {
     state.report('local.initial.date', { key: 'local.initial.date', params: { value } }, info.offset, undefined);
   }
-  if (options.length && !options.includes(value) && binding.family !== 'text' && binding.family !== 'date') {
+  if (options.length && !options.includes(value)
+    && binding.family !== 'text' && binding.family !== 'date') {
     state.report('local.initial.option', { key: 'local.initial.value.option', params: { value, options: options.join(', ') } }, info.offset, undefined);
   }
   return value;
