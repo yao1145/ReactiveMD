@@ -6,6 +6,7 @@ import {
   buildDataTableModel,
   buildDataTablePage,
   cycleDataTableSort,
+  dataTableEmptyMessage,
   dataTableNumericColumns,
   dataTableSelectionText,
   dataTableSummaries,
@@ -129,6 +130,12 @@ describe('data-table compilation', () => {
       SUBJECTS,
       '<data-table label="Interpolated" rows="{{ subjects }}" key="{{ item }}">',
       '<column label="{{ item }}" value="{{ item }}">',
+      '</data-table>',
+    ].join('\n'))).toContain('local.attribute.static');
+    expect(codes([
+      SUBJECTS,
+      '<data-table label="Empty text" rows="{{ subjects }}" key="{{ item }}" empty="{{ item }}">',
+      '<column label="C" value="{{ item }}">',
       '</data-table>',
     ].join('\n'))).toContain('local.attribute.static');
   });
@@ -537,5 +544,42 @@ describe('data-table view state', () => {
     expect(pageOf(model, { pageSize: 0 }).pageSize).toBeNull();
     expect(pageOf(model, { pageSize: 2, search: 'e', page: 2 }))
       .toMatchObject({ total: 1, page: 1, pageCount: 1 });
+  });
+});
+
+/* -------------------------------------------------------------- empty state */
+
+describe('data-table empty state', () => {
+  it('charges the custom empty text against the text budget', () => {
+    const columns: DataTableColumnSpec[] = [{ label: 'C', value: 'item' }];
+    const buildEmpty = (options: { emptyText?: string; budget?: number } = {}) =>
+      buildDataTableModel({ rows: [], columns, runtime: noGlobals, ...options });
+
+    // Label 'C' plus the seven-character default no-rows placeholder.
+    expect(buildEmpty({ budget: 8 })).toMatchObject({ ok: true });
+    expect(buildEmpty({ budget: 7 })).toEqual({ ok: false, failure: 'text-budget' });
+
+    // A non-empty custom text replaces the default charge.
+    expect(buildEmpty({ emptyText: 'x'.repeat(10), budget: 10 }))
+      .toEqual({ ok: false, failure: 'text-budget' });
+    expect(buildEmpty({ emptyText: 'x'.repeat(10), budget: 11 })).toMatchObject({ ok: true });
+
+    // A blank value falls back to the default message charge.
+    expect(buildEmpty({ emptyText: '', budget: 8 })).toMatchObject({ ok: true });
+  });
+
+  it('keeps the no-matching message for a filtered table', () => {
+    const english = (message: string): string => message;
+    const chinese = (_message: string, translated: string): string => translated;
+    const model = modelOf(['a'], [{ label: 'Value', value: 'item' }]);
+    expect(pageOf(model, { search: 'zzz' }).total).toBe(0);
+    expect(dataTableEmptyMessage(model, 'Nothing here', english)).toBe('No matching results');
+    expect(dataTableEmptyMessage(model, undefined, chinese)).toBe('没有匹配结果');
+
+    const empty = modelOf([], [{ label: 'Value', value: 'item' }]);
+    expect(dataTableEmptyMessage(empty, 'Nothing here', english)).toBe('Nothing here');
+    expect(dataTableEmptyMessage(empty, undefined, english)).toBe('No rows');
+    expect(dataTableEmptyMessage(empty, undefined, chinese)).toBe('没有数据');
+    expect(dataTableEmptyMessage(empty, '', english)).toBe('No rows');
   });
 });

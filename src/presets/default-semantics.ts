@@ -623,6 +623,7 @@ const validationDef = definition('validation', 'leaf', {
 const dataTableDef = definition('data-table', 'container', {
   props: {
     label: props.staticText(),
+    empty: props.staticText(),
     rows: props.expressionText({ required: true }),
     key: props.expressionText({ required: true }),
     searchable: props.boolean({ default: false }),

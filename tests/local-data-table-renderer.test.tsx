@@ -8,6 +8,8 @@ import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import {
   buildDataTableModel,
+  buildDataTablePage,
+  dataTableEmptyMessage,
   encodeDataTableKey,
   evaluateDataTableRows,
 } from '../src/react/rendering/table/data-table';
@@ -125,6 +127,15 @@ function renderStateful(
   );
 }
 
+function findComponentNode(nodes: LocalNode[], name: string): LocalNode | null {
+  for (const node of nodes) {
+    if (node.type === 'component' && node.name === name) return node;
+    const found = findComponentNode(node.children ?? [], name);
+    if (found) return found;
+  }
+  return null;
+}
+
 /* --------------------------------------------------------------- renderer */
 
 describe('data-table rendering', () => {
@@ -184,6 +195,39 @@ describe('data-table rendering', () => {
     expect(html).toContain('<th scope="col" data-align="center">Topic</th>');
     expect(html).toContain('local-data-table-empty');
     expect(html).toContain('No rows');
+  });
+
+  it('shows the author empty text for a genuinely empty data source', () => {
+    const node = dataTableNode({ attrs: { empty: '  No topics yet  ' } });
+    const html = renderTable(node, { subjects: [] });
+    expect(html).toContain('class="local-data-table-empty"');
+    expect(html).toContain('>No topics yet</td>');
+    expect(html).not.toContain('No rows');
+
+    const staticHtml = renderStateful(node, { subjects: [] }, {}, 'static');
+    expect(staticHtml).toContain('>No topics yet</td>');
+
+    const blank = renderTable(dataTableNode({ attrs: { empty: '   ' } }), { subjects: [] });
+    expect(blank).toContain('No rows');
+  });
+
+  it('keeps the no-matching message when a search removes every row', () => {
+    const node = dataTableNode({ attrs: { empty: 'No topics yet', searchable: 'true' } });
+    const html = renderTable(node, { subjects: ['chemistry', 'physics'] });
+    expect(html).toContain('chemistry');
+    expect(html).not.toContain('No topics yet');
+
+    const result = buildDataTableModel({
+      rows: ['chemistry', 'physics'],
+      columns: [{ label: 'Topic', value: 'item' }],
+      keyExpression: 'item',
+      runtime: fakeRuntime({}),
+    });
+    if (!result.ok) throw new Error(result.failure);
+    expect(result.model.empty).toBe(false);
+    expect(buildDataTablePage(result.model, { search: 'math' }).total).toBe(0);
+    expect(dataTableEmptyMessage(result.model, 'No topics yet', defaultLocalize))
+      .toBe('No matching results');
   });
 
   it('rejects duplicate row keys instead of reusing or dropping rows', () => {
@@ -431,14 +475,7 @@ describe('data-table through the compiled document path', () => {
       '</data-table>',
     ].join('\n'));
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
-    const findTable = (nodes: LocalNode[]): LocalNode | null => {
-      for (const node of nodes) {
-        if (node.type === 'component' && node.name === 'data-table') return node;
-        const found = findTable(node.children ?? []);
-        if (found) return found;
-      }
-      return null;
-    };
+    const findTable = (nodes: LocalNode[]): LocalNode | null => findComponentNode(nodes, 'data-table');
     const table = findTable(result.document.nodes);
     if (!table) throw new Error('Missing data-table');
     const runtime = createLocalRuntime(result.document);
@@ -459,6 +496,38 @@ describe('data-table through the compiled document path', () => {
       expect(html).toContain('<td data-align="right" class="is-numeric">4</td>');
       expect(html).toMatch(/<tfoot><tr><th scope="row" data-align="left">Summary<\/th><td data-align="left">3<\/td><\/tr><\/tfoot>/);
       expect(html).not.toContain('local-error');
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('renders the static empty text from a compiled document in both modes', () => {
+    const result = compileLocal([
+      '<const name="values" value="{{ [] }}">',
+      '<data-table label="Rows" rows="{{ values }}" key="{{ item }}" empty="No entries yet">',
+      '<column label="Value" value="{{ item }}">',
+      '</data-table>',
+    ].join('\n'));
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    const table = findComponentNode(result.document.nodes, 'data-table');
+    if (!table) throw new Error('Missing data-table');
+    const runtime = createLocalRuntime(result.document);
+    try {
+      for (const mode of ['interactive', 'static'] as const) {
+        const html = renderToStaticMarkup(
+          <>
+            {renderLegacyComponent('data-table', {
+              node: table,
+              runtime,
+              mode,
+              visible: true,
+              t: defaultLocalize,
+            })}
+          </>,
+        );
+        expect(html).toMatch(/<td class="local-data-table-empty"[^>]*>No entries yet<\/td>/);
+        expect(html).not.toContain('No rows');
+      }
     } finally {
       runtime.dispose();
     }
