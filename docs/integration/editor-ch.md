@@ -17,7 +17,7 @@ npm install reactive-md@0.9.3 reactive-md-editor@0.2.1
 npm install react@19 react-dom@19
 ```
 
-两个正式版本均已发布；只有测试尚未发布的候选版本时，才需要安装从当前源码打包的 tarball。包只提供 ESM，工具和服务端渲染需要 Node.js 22.12 或更新版本。
+两个正式版本均已发布。`reactive-md-editor@0.2.1` 声明 `reactive-md@^0.9.2`，因此在编辑器发布兼容 `0.10.0` 的版本前，请保持与 `0.9.3` 配对。只有测试尚未发布的候选版本时，才需要安装从当前源码打包的 tarball。包只提供 ESM，工具和服务端渲染需要 Node.js 22.12 或更新版本。
 
 ## 最小受控编辑器
 

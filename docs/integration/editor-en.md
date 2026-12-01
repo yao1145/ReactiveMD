@@ -17,7 +17,7 @@ npm install reactive-md@0.9.3 reactive-md-editor@0.2.1
 npm install react@19 react-dom@19
 ```
 
-Both releases are published. A tarball built from the current source is only needed for an unreleased candidate. The packages ship ESM only and need Node.js 22.12 or newer for tooling and server rendering.
+Both releases are published. `reactive-md-editor@0.2.1` declares `reactive-md@^0.9.2`, so this pair stays on `0.9.3` until the editor releases a `0.10.0`-compatible version. A tarball built from the current source is only needed for an unreleased candidate. The packages ship ESM only and need Node.js 22.12 or newer for tooling and server rendering.
 
 ## Minimal controlled editor
 

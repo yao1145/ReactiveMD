@@ -2,7 +2,7 @@
 
 **中文** · [English](support-matrix-en.md)
 
-本页定义 `reactive-md@0.9.3`、`reactive-md-editor@0.2.1` 和对应 Demo 候选的公开支持范围。配对版本见[版本与兼容性](compatibility-ch.md)。
+本页定义 `reactive-md@0.10.0` 与对应 Demo 候选的公开支持范围。已发布的 `reactive-md-editor@0.2.1` peer 范围仍为 `^0.9.2`，在下一个版本发布前请与 `0.9.3` 配对。配对版本见[版本与兼容性](compatibility-ch.md)。
 
 ## 支持等级
 

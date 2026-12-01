@@ -2,6 +2,35 @@
 
 **中文** · [English](CHANGELOG.md)
 
+## 0.10.0（2026-12-01，latest 渠道）
+
+启用 local-draft-4 并强制迁移、`<else>` 分支、键控 Markdown 数据集、表达式辅助函数与有界数组变换、数组驱动的表格与图表及动态选项、data-table 平均值汇总与对齐、交互宏，以及行内排版与作用域字体注册。
+
+### 新增
+
+- 发布 `local-draft-4`。源码在文首声明修订，`reactive-md migrate` 迁移 draft-3 源码并报告新激活的 `<else>` 与 `<dataset>` 标签。draft-4 的辅助函数与变换名称仍可作为绑定和声明名使用。
+- 新增 `<if>` 的同级 `<else>` 分支，包含配对校验、交互与静态渲染及迁移检查。
+- 新增顶层键控 Markdown `<dataset>` 声明与 `lookup(dataset, rowKey, columnName)`，供正文、命名值和生成列共享表格行。
+- 新增 `??` 空值合并；`ifBlank`、`number`、`string`、`join`、`split`、`range`、`dateAdd` 与 `formatDate` 辅助函数；`round` 的可选小数位；以及有界的 `filter`、`map` 与 `sortBy` 变换：数组上限 10,000 项，单表达式条件、投影或键求值上限 50,000 次，嵌套三层，字符串数组预算 100,000 个 UTF-16 单元。
+- 新增数组驱动的 `chart` 行、生成单元格与图表读数中的列格式化、`data-table` 的搜索、排序、分页与选择，以及单选和多选控件的 `options` 数组。
+- 新增 `data-table` 的 `summary="average"`、表格与列 `align`、动态 `row-align` 和静态 `empty` 状态。
+- 新增交互宏：文档级 `<macro>` 定义参数与输出，支持前置 `<use>` 调用、嵌套调用、实例私有状态与有界展开。
+- 新增 `<text>` 的 `size` 与 `font` 属性、通过 `createReactHost({ fonts })` 与 `defineLocalFont` 注册宿主字体别名，以及主题作用域字体注册。
+- 从根入口与导出入口暴露 `escapeInlineScript`。
+
+### 变更
+
+- 强制 `local-draft-4`（破坏性变更）。声明 `local-draft-3` 的源码必须先运行 `reactive-md migrate`，该引擎才接受。
+- 生成的 `data-table` 列与 `chart` 读数使用列格式化。静态 Markdown 表格单元格和图表坐标轴保持纯文本显示。
+
+### 修复
+
+- 加固 `escapeInlineScript`：`</script`、`<!--` 和 `<script` 在字符串、模板字面量和 `u`/`v` 正则中保持字面值，HTML 分词器无法关闭脚本元素。
+- 独立宿主构建以 `local.build.host-browser` 拒绝 Node 内置模块导入，并指出模块名与导入方。
+- 作者服务反映必填的源码属性。
+- 通过 npm override 去除重复的 KaTeX 核心，并移除重复的许可声明。
+- 修复 draft-4 复核问题：辅助函数名与保留名称、range 的 represented-value 上限、亚毫秒 `dateAdd` 输入、`<else>` 插入成对输出，以及按配对 else 节点选择分支。
+
 ## 0.9.3（2026-11-27，latest 渠道）
 
 受限嵌入与降级编译、无运行时的静态 React 与 SSR（含旧式宿主组件）、编译缓存身份与组件清单、精简的会话与扫描入口、支持暂停/恢复的多文档 Worker 池、性能报告，以及按需组件装载。

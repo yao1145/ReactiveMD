@@ -2,6 +2,35 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.10.0 (2026-12-01, latest channel)
+
+Local-draft-4 with required migration, `<else>` branches, keyed Markdown datasets, expression helpers and bounded array transforms, array-driven tables and charts with dynamic choices, data-table summaries and alignment, interaction macros, and inline typography with scoped font registration.
+
+### Added
+
+- Publish `local-draft-4`. Sources select the revision in the prologue, and `reactive-md migrate` moves draft-3 sources and reports newly active `<else>` and `<dataset>` tags. Draft-4 helper and transform names remain usable as binding and declaration names.
+- Add sibling `<else>` branches, with pairing validation, interactive and static rendering, and migration checks.
+- Add keyed Markdown `<dataset>` declarations and `lookup(dataset, rowKey, columnName)` for shared table rows.
+- Add `??` nullish coalescing; `ifBlank`, `number`, `string`, `join`, `split`, `range`, `dateAdd` and `formatDate` helpers; optional digits for `round`; and bounded `filter`, `map` and `sortBy` transforms with 10,000 elements, 50,000 condition, projection or key evaluations, three nesting levels and a 100,000 UTF-16-unit string budget.
+- Add array-driven `chart` rows, column formatting for generated cells and chart readouts, `data-table` search, sorting, paging and selection, and `options` arrays on single and multiple-choice selectors.
+- Add `summary="average"`, table and column `align`, dynamic `row-align` and a static `empty` state to `data-table`.
+- Add interaction macros: document-level `<macro>` definitions with parameters and outputs, forward `<use>` calls, nested calls, per-instance state and bounded expansion.
+- Add `<text>` size and font attributes, host font aliases through `createReactHost({ fonts })` and `defineLocalFont`, and theme-scoped font registration.
+- Export `escapeInlineScript` from the root and export entries.
+
+### Changed
+
+- Require `local-draft-4` (breaking). Sources that declare `local-draft-3` must run `reactive-md migrate` before this engine accepts them.
+- Generated `data-table` columns and `chart` readouts use column formatting. Static Markdown table cells and chart axes keep their plain display.
+
+### Fixed
+
+- Harden `escapeInlineScript` so `</script`, `<!--` and `<script` stay literal in strings, template literals and `u`/`v` regular expressions while the HTML tokenizer cannot close the script element.
+- Reject Node built-in imports in standalone host builds with `local.build.host-browser`, naming the specifier and importer.
+- Reflect required source attributes in authoring.
+- Deduplicate the KaTeX core through an npm override and remove the repeated license notices.
+- Close draft-4 review regressions in callable helper names, range represented-value limits, sub-millisecond `dateAdd` inputs, `<else>` insertion pairs and branch selection keyed by the paired else node.
+
 ## 0.9.3 (2026-11-27, latest channel)
 
 Restricted embedding and fallback compilation, runtime-free static React and SSR with legacy host components, compiler cache identity and component inventory, narrow session and scan entries, a multi-document Worker pool with pause/resume, performance reports, and on-demand component loading.

@@ -8,7 +8,7 @@
 
 [扩展 SDK 使用方](extension-sdk/README-ch.md)面向`reactive-md@0.8.0`，通过公开导出验证静态分享和离线交互分享。准备发布时使用本地构建的 tarball，SDK 契约仍为 `0.7.0`。其余较早的示例保留其 0.6.0 固定版本。
 
-用当前检出运行[流式源码](streaming)示例时，按下文打包并安装 `reactive-md-0.9.3.tgz`。示例独立使用时以 `package.json` 中固定的 `0.9.1` 为基线。
+用当前检出运行[流式源码](streaming)示例时，按下文打包并安装 `reactive-md-0.10.0.tgz`。示例独立使用时以 `package.json` 中固定的 `0.9.1` 为基线。
 
 ## 静态嵌入
 
@@ -72,7 +72,7 @@ UI 和调度连接位于 [worker/main.js](worker/main.js)；Worker 入口是 [wo
 npm pack
 
 cd examples/integration/streaming
-npm install ../../../reactive-md-0.9.3.tgz
+npm install ../../../reactive-md-0.10.0.tgz
 npm run dev
 ```
 
@@ -89,7 +89,7 @@ npm run dev
 npm pack
 
 cd examples/integration/chat-session
-npm install ../../../reactive-md-0.9.3.tgz
+npm install ../../../reactive-md-0.10.0.tgz
 npm start
 ```
 
