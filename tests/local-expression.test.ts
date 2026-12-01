@@ -58,6 +58,37 @@ describe('expression parser and evaluator', () => {
     expect(compileExpression('false ? 1 / 0 : 2').evaluate({})).toBe(2);
   });
 
+  it('coalesces null while passing falsy values through', () => {
+    expect(compileExpression('0 ?? 5').evaluate({})).toBe(0);
+    expect(compileExpression('false ?? true').evaluate({})).toBe(false);
+    expect(compileExpression("'' ?? 'x'").evaluate({})).toBe('');
+    expect(compileExpression("null ?? 'x'").evaluate({})).toBe('x');
+    expect(compileExpression('null ?? 0').evaluate({})).toBe(0);
+    expect(compileExpression('null ?? false').evaluate({})).toBe(false);
+  });
+
+  it('orders nullish coalescing between logical OR and the conditional', () => {
+    expect(compileExpression('null ?? null ?? 3').evaluate({})).toBe(3);
+    expect(compileExpression("true ?? false ? 'a' : 'b'").evaluate({})).toBe('a');
+    expect(compileExpression('true || false ?? false').evaluate({})).toBe(true);
+  });
+
+  it('skips the nullish right operand and collects both dependencies', () => {
+    expect(compileExpression("'x' ?? 1 / 0").evaluate({})).toBe('x');
+    expect(compileExpression("'x' ?? n / 0").evaluate({ n: 1 })).toBe('x');
+    expect(failure(() => compileExpression('null ?? 1 / 0').evaluate({})).code).toBe('expression-divide-by-zero');
+    expect(compileExpression('a ?? b').dependencies).toEqual(['a', 'b']);
+  });
+
+  it('infers nullish operand types', () => {
+    expect(compileExpression("null ?? 'x'").inferType({})).toBe('string');
+    expect(compileExpression('1 ?? 2').inferType({})).toBe('number');
+    expect(compileExpression('null ?? null').inferType({})).toBe('null');
+    expect(compileExpression('null ?? [1,2]').inferType({})).toBe('number-array');
+    expect(compileExpression('subjects ?? []').inferType({ subjects: 'array' })).toBe('array');
+    expect(failure(() => compileExpression("'a' ?? 1").inferType({})).code).toBe('expression-type');
+  });
+
   it('reports runtime type, domain and numeric errors', () => {
     const divide = failure(() => compileExpression('n / 0').evaluate({ n: 1 }));
     expect(divide.code).toBe('expression-divide-by-zero');
@@ -95,6 +126,28 @@ describe('expression parser and evaluator', () => {
     expect(failure(() => compileExpression('contains(done, 1)').inferType({ done: 'array' })).code).toBe('expression-type');
     expect(failure(() => compileExpression('pow(1)').inferType({})).code).toBe('expression-arity');
     expect(failure(() => compileExpression('missing(1)').inferType({})).code).toBe('expression-unknown-function');
+  });
+
+  it('implements ifBlank', () => {
+    expect(compileExpression("ifBlank('  River  ', 'unknown')").evaluate({})).toBe('River');
+    expect(compileExpression("ifBlank('   ', 'unknown')").evaluate({})).toBe('unknown');
+    expect(compileExpression("ifBlank('', 'unknown')").evaluate({})).toBe('unknown');
+    expect(compileExpression("ifBlank('\u3000\t', 'unknown')").evaluate({})).toBe('unknown');
+    expect(compileExpression("ifBlank('', '  fallback  ')").evaluate({})).toBe('  fallback  ');
+    expect(compileExpression("ifBlank('x', 'fallback')").evaluate({})).toBe('x');
+    expect(compileExpression("ifBlank(name, 'anonymous')").evaluate({ name: '  Ada ' })).toBe('Ada');
+    expect(compileExpression("ifBlank(name, 'anonymous')").inferType({ name: 'string' })).toBe('string');
+
+    expect(failure(() => compileExpression("ifBlank('a')")).code).toBe('expression-arity');
+    expect(failure(() => compileExpression("ifBlank('a', 'b', 'c')")).code).toBe('expression-arity');
+    expect(failure(() => compileExpression("ifBlank(null, 'x')").inferType({})).code).toBe('expression-type');
+    expect(failure(() => compileExpression("ifBlank('a', 1)").inferType({})).code).toBe('expression-type');
+    expect(failure(() => compileExpression("ifBlank(null, 'x')").evaluate({})).code).toBe('expression-type');
+    expect(failure(() => compileExpression("ifBlank('a', 1)").evaluate({})).code).toBe('expression-type');
+
+    expect(RESERVED_NAMES.has('ifBlank')).toBe(false);
+    expect(compileExpression('ifBlank + 1').evaluate({ ifBlank: 1 })).toBe(2);
+    expect(compileExpression('ifBlank + 1').inferType({ ifBlank: 'number' })).toBe('number');
   });
 
   it('handles string escapes and code-point comparison', () => {

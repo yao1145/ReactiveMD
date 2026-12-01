@@ -36,7 +36,7 @@ const BUILTIN_FUNCTIONS = [
   'len', 'contains', 'clamp', 'number', 'string',
   'sum', 'average', 'minOf', 'maxOf', 'range', 'join', 'split',
   'formatNumber', 'formatPercent', 'formatScientific', 'formatCurrency',
-  'trim', 'lower', 'upper', 'startsWith', 'endsWith', 'replace', 'slice',
+  'trim', 'lower', 'upper', 'startsWith', 'endsWith', 'replace', 'slice', 'ifBlank',
   'dateCompare', 'dateDiff', 'dateAdd', 'formatDate',
   'filter', 'map', 'sortBy',
 ] as const;
@@ -60,7 +60,7 @@ export const VALID_KINDS: ReadonlySet<string> = new Set(['string', 'number', 'bo
  * functions stay reserved and must always be called.
  */
 const VARIABLE_FUNCTION_NAMES: ReadonlySet<string> = new Set([
-  'number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate',
+  'number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate', 'ifBlank',
   'filter', 'map', 'sortBy',
 ]);
 

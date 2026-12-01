@@ -129,7 +129,7 @@ function lex(source: string): Token[] {
     if (source.startsWith('!==', i) || source.startsWith('===', i)) {
       throw new LocalExpressionError('expression-syntax', `Unsupported operator ${source.slice(i, i + 3)}.`, i);
     }
-    if (two === '==' || two === '!=' || two === '<=' || two === '>=' || two === '&&' || two === '||') {
+    if (two === '==' || two === '!=' || two === '<=' || two === '>=' || two === '&&' || two === '||' || two === '??') {
       tokens.push({ kind: 'punct', value: two, start: i });
       i += 2;
       continue;
@@ -167,7 +167,7 @@ export function rewriteExpressionReferences(
   return result + source.slice(start);
 }
 
-type BinaryOperator = '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | '&&' | '||';
+type BinaryOperator = '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | '&&' | '||' | '??';
 
 export type Ast =
   | { kind: 'literal'; value: LocalValue; start: number }
@@ -190,7 +190,7 @@ const ARITY: Readonly<Record<BuiltinName, readonly [number, number]>> = {
   formatNumber: [1, 4], formatPercent: [1, 3], formatScientific: [1, 3],
   formatCurrency: [1, 4],
   trim: [1, 1], lower: [1, 1], upper: [1, 1], startsWith: [2, 2],
-  endsWith: [2, 2], replace: [3, 3], slice: [2, 3],
+  endsWith: [2, 2], replace: [3, 3], slice: [2, 3], ifBlank: [2, 2],
   dateCompare: [2, 2], dateDiff: [2, 3], dateAdd: [2, 3], formatDate: [1, 2],
   filter: [2, 2], map: [2, 2], sortBy: [2, 3],
 };
@@ -312,7 +312,7 @@ export class Parser {
   }
 
   private parseConditional(depth: number): Ast {
-    const test = this.parseOr(depth);
+    const test = this.parseNullish(depth);
     if (!this.isPunct('?')) return test;
     const start = test.start;
     this.next();
@@ -320,6 +320,17 @@ export class Parser {
     this.expect(':');
     const alternate = this.parseConditional(depth + 1);
     return this.node({ kind: 'conditional', test, consequent, alternate, start }, depth, start);
+  }
+
+  private parseNullish(depth: number): Ast {
+    let left = this.parseOr(depth);
+    while (this.isPunct('??')) {
+      const start = left.start;
+      this.next();
+      const right = this.parseOr(depth);
+      left = this.node({ kind: 'binary', operator: '??', left, right, start }, depth, start);
+    }
+    return left;
   }
 
   private parseOr(depth: number): Ast {

@@ -153,6 +153,22 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
           requireKind(left, 'boolean', ast.start, 'Logical operators require booleans');
           requireKind(right, 'boolean', ast.start, 'Logical operators require booleans');
           return 'boolean';
+        case '??': {
+          // A direct empty literal can adopt a string-array sibling's element
+          // kind, matching the conditional rule, so `subjects ?? []` works.
+          if (
+            (left === 'array' && ast.right.kind === 'array' && ast.right.elements.length === 0)
+            || (right === 'array' && ast.left.kind === 'array' && ast.left.elements.length === 0)
+          ) return 'array';
+          const unified = unifyKinds(left, right);
+          if (unified === null) {
+            return typeError(
+              `Operator "??" requires matching types or one null, got ${kindName(left)} and ${kindName(right)}.`,
+              ast.start,
+            );
+          }
+          return unified;
+        }
       }
       break;
     }
@@ -333,6 +349,10 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
           if (args[2] !== undefined) {
             requireKind(args[2], 'number', ast.start, 'Function slice requires a numeric end index');
           }
+          return 'string';
+        case 'ifBlank':
+          requireKind(args[0], 'string', ast.start, 'Function ifBlank requires a string');
+          requireKind(args[1], 'string', ast.start, 'Function ifBlank requires a string fallback');
           return 'string';
         case 'dateCompare':
           requireKind(args[0], 'string', ast.start, 'Function dateCompare requires a date string');
