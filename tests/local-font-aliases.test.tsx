@@ -8,6 +8,7 @@ import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import { createReactHost } from '../src/react';
 import { LocalDocumentView } from '../src/react/rendering/document/LocalDocumentView';
+import { renderLocalStaticMarkup } from '../src/react/static-server';
 import { createLocalConfig, readLocalConfig } from '../src/sdk/config';
 import { defineLocalFont } from '../src/sdk/font';
 import { composeLocalTheme, defineLocalTheme } from '../src/sdk/theme';
@@ -56,6 +57,8 @@ describe('host and theme font aliases', () => {
     for (const [selected, family] of [['default', 'Host Body'], ['paper', theme.fonts?.brand]] as const) {
       const result = compileLocal(`<theme name="${selected}">\n\n<text font="brand" size="20">Sample</text>`, host.compileOptions);
       if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+      const staticResult = renderLocalStaticMarkup({ document: result.document, reactConfig: host.reactConfig });
+      expect(staticResult).toMatchObject({ ok: true, markup: expect.stringContaining(`font-family:&quot;${family}&quot;`) });
       const runtime = createLocalRuntime(result.document);
       try {
         const html = renderToStaticMarkup(<LocalDocumentView

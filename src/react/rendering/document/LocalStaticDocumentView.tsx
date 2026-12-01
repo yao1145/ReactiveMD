@@ -12,6 +12,8 @@ import { collectLocalFootnotes } from '../../../local/parsing/footnotes';
 import { createHeadingAnchors } from '../../../local/parsing/heading-anchors';
 import { LOCAL_SYNTAX_VERSION, type Diagnostic } from '../../../local/types';
 import { resolveLocalTheme } from '../../../themes/document-theme';
+import { activeLocalFontAliases } from '../../../contracts/font-aliases';
+import { LocalFontAliasesContext } from '../../font-aliases';
 import { LocalLocaleProvider, localize } from '../../localization';
 import type { LocalDocumentViewProps } from './LocalDocumentViewCore';
 import { EndnotesView, renderNodes } from './render-nodes';
@@ -68,6 +70,10 @@ function StaticProjection({ document, reactConfig, themes, colorScheme = 'auto',
   const scheme = useResolvedColorScheme(rootRef, colorScheme);
   const t = (en: string, zh: string) => localize(locale, en, zh);
   const theme = resolveLocalTheme(document.theme, reactConfig?.config.themes ?? themes, document.themeRange, document.source);
+  const fontAliases = useMemo(
+    () => activeLocalFontAliases(reactConfig?.config, document.theme),
+    [reactConfig?.config, document.theme],
+  );
   const policy = intersectCapabilityPolicy(document.capabilities?.policy, capabilityGrants);
   const authorCss = policy.enableCss ? document.capabilities?.styles.map(style => scopeAuthorStyles(style.text)).join('\n') : undefined;
   const staticRuntime = useMemo(() => createStaticRuntime(document), [document]);
@@ -91,9 +97,11 @@ function StaticProjection({ document, reactConfig, themes, colorScheme = 'auto',
       style={{ colorScheme: scheme }} aria-label={t('Static document', '静态文档')}>
       {authorCss && <style data-rmd-author-css="" dangerouslySetInnerHTML={{ __html: authorCss }} />}
       {trace?.observer?.onTrace && <RenderLifecycle trace={trace} />}
-      {renderNodes(env, document.nodes, true)}
-      {env.footnotes.entries.length > 0 && <EndnotesView entries={env.footnotes.entries} env={env} t={t}
-        titleId={`${instanceId}-footnotes-title`} />}
+      <LocalFontAliasesContext.Provider value={fontAliases}>
+        {renderNodes(env, document.nodes, true)}
+        {env.footnotes.entries.length > 0 && <EndnotesView entries={env.footnotes.entries} env={env} t={t}
+          titleId={`${instanceId}-footnotes-title`} />}
+      </LocalFontAliasesContext.Provider>
     </article>
   </LocalLocaleProvider>;
 }
