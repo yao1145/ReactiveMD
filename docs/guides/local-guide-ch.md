@@ -384,27 +384,24 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 
 这些对齐在默认模式下直接可用，不需要开启 CSS 或扩展 HTML。对齐使用 `align` 属性；`style` 和事件属性不会执行。
 
-### 用宏复用一组控件
-
-在文首写 `<!-- reactive-md: local-draft-4 + macros -->`，用 `<macro name="room" params="title" outputs="count">` 定义一组控件，再用 `<use macro="room" title="西教室" bind-count="west">` 创建实例。每次调用有自己的控件状态。将内部的 `count` 映射到 `west` 后，正文可用 `{{ west }}` 读取它。编辑器可补全宏名、必填参数和输出映射，也可折叠定义区。完整示例见[交互宏语法](../reference/local-interaction-syntax-ch.md#45-交互宏)。
-
 ## 8. 高级功能
 
-### if 与 alert
+### if 与 else
 
 ```markdown
 <number bind="people" label="人数" initial="3" min="1" max="30">
 
 <if when="{{ people >= 5 }}">
-<alert tone="success" title="团体优惠">
 人数达到 5 人，可以申请团体价格。
-</alert>
 </if>
+<else>
+少于 5 人按标准价格计算。
+</else>
 ```
 
 `if` 的 `when` 必须是完整的布尔插值，写成 `when="{{ people >= 5 }}"`。条件为真时显示内部内容，为假时隐藏。
 
-`alert` 是一块提示，`tone` 可取 `info`、`success`、`warning` 或 `error`，默认 `info`；`error` 使用红色危险色调。`title` 可选，正文继续使用 Markdown。
+`else` 是 else 分支，必须紧跟在同一个容器中的 `<if>` 之后；注释和空行可以隔开，其他内容不行。一个 `<if>` 最多配一个 `<else>`，需要更多分支时在分支内部再嵌套 `<if>`。
 
 ### accordion 与 disclosure
 
@@ -438,6 +435,10 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 `jump` 创建行内跳转，`to` 写目标名称，不带前导 `#`。`appearance` 可取 `link` 或 `button`，默认 `link`。
 
 `anchor` 标记一个显式跳转目标，`id` 必填，在文档内唯一。`jump` 也可以指向标题自动生成的锚点，例如 `## 细节` 对应 `to="细节"`；标题重复时会自动加后缀，显式 `anchor` 的名称更容易控制。目标不存在或 ID 重复会产生编译错误。
+
+### 用宏复用一组控件
+
+在文首写 `<!-- reactive-md: local-draft-4 + macros -->`，用 `<macro name="room" params="title" outputs="count">` 定义一组控件，再用 `<use macro="room" title="西教室" bind-count="west">` 创建实例。每次调用有自己的控件状态。将内部的 `count` 映射到 `west` 后，正文可用 `{{ west }}` 读取它。编辑器可补全宏名、必填参数和输出映射，也可折叠定义区。完整示例见[交互宏语法](../reference/local-interaction-syntax-ch.md#45-交互宏)。
 
 ## 9. 其它功能
 
@@ -480,6 +481,16 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 ```
 
 `tooltip` 是行内说明，`text` 必填。读者用指针悬停或键盘聚焦时可以看到说明，适合补充一个短语或名称。
+
+### alert
+
+```markdown
+<alert tone="success" title="团体优惠">
+人数达到 5 人，可以申请团体价格。
+</alert>
+```
+
+`alert` 是一块提示，`tone` 可取 `info`、`success`、`warning` 或 `error`，默认 `info`；`error` 使用红色危险色调。`title` 可选，正文继续使用 Markdown。
 
 ## 常见错误
 

@@ -384,27 +384,24 @@ Monthly cost: **{{ people * (annual ? 80 : 100) }} USD**.
 
 These alignments work in the default mode without enabling CSS or extended HTML. Use the `align` attribute; `style` and event attributes do not run.
 
-### Reuse a group of controls with a macro
-
-Enable macros with `<!-- reactive-md: local-draft-4 + macros -->`. Define a group with `<macro name="room" params="title" outputs="count">` and create an instance with `<use macro="room" title="West room" bind-count="west">`. Each call owns its control values. The output mapping makes the internal `count` available as `{{ west }}` in the rest of the document. Use the editor to complete the call or fold the definition. See the [interaction macro example](../reference/local-interaction-syntax-en.md#45-interaction-macros).
-
 ## 8. Advanced features
 
-### if and alert
+### if and else
 
 ```markdown
 <number bind="people" label="People" initial="3" min="1" max="30">
 
 <if when="{{ people >= 5 }}">
-<alert tone="success" title="Group discount">
 At 5 or more people, you can request group pricing.
-</alert>
 </if>
+<else>
+Standard pricing applies below five people.
+</else>
 ```
 
 `if` requires a complete boolean interpolation in `when`, such as `when="{{ people >= 5 }}"`. It shows its content when the condition is true and hides it when false.
 
-`alert` is a callout block. `tone` accepts `info`, `success`, `warning` or `error` and defaults to `info`; `error` uses the red danger palette. `title` is optional, and the body continues to use Markdown.
+`else` is the alternative branch. It must directly follow an `<if>` in the same container; comments and blank lines may separate them, but other content may not. An `<if>` accepts at most one `<else>`; nest another `<if>` inside a branch for more choices.
 
 ### accordion and disclosure
 
@@ -438,6 +435,10 @@ This is the jump target.
 `jump` creates an inline link to a target. Write the target name in `to` without a leading `#`. `appearance` accepts `link` or `button` and defaults to `link`.
 
 `anchor` marks an explicit jump target. `id` is required and must be unique in the document. `jump` can also target an automatically generated heading anchor, such as `to="Details"` for `## Details`; repeated headings get suffixes, so an explicit `anchor` is easier to control. A missing target or duplicate ID is a compile error.
+
+### Reuse a group of controls with a macro
+
+Enable macros with `<!-- reactive-md: local-draft-4 + macros -->`. Define a group with `<macro name="room" params="title" outputs="count">` and create an instance with `<use macro="room" title="West room" bind-count="west">`. Each call owns its control values. The output mapping makes the internal `count` available as `{{ west }}` in the rest of the document. Use the editor to complete the call or fold the definition. See the [interaction macro example](../reference/local-interaction-syntax-en.md#45-interaction-macros).
 
 ## 9. Other features
 
@@ -480,6 +481,16 @@ At <tooltip text="8 or more people will trigger a venue capacity reminder.">8 pe
 ```
 
 `tooltip` is an inline explanation and requires `text`. Readers see it on pointer hover or keyboard focus. Use it for a short phrase or name.
+
+### alert
+
+```markdown
+<alert tone="success" title="Group discount">
+At 5 or more people, you can request group pricing.
+</alert>
+```
+
+`alert` is a callout block. `tone` accepts `info`, `success`, `warning` or `error` and defaults to `info`; `error` uses the red danger palette. `title` is optional, and the body continues to use Markdown.
 
 ## Common errors
 
