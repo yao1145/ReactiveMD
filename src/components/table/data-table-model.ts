@@ -117,6 +117,11 @@ export interface DataTableBuildOptions {
   readonly keyExpression?: string;
   /** Dynamic per-row alignment expression; evaluated with `item` and `index`. */
   readonly rowAlign?: string;
+  /**
+   * Author text for the empty-state cell of a genuinely empty data source.
+   * Charged against the text budget instead of the default no-rows message.
+   */
+  readonly emptyText?: string;
   readonly runtime: { evaluate(expression: string): LocalValue };
   readonly maxRows?: number;
   readonly budget?: number;
@@ -354,7 +359,12 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
 
   let textLength = 0;
   for (const column of columns) textLength += column.label.length;
-  if (rows.length === 0) textLength += Math.max('No rows'.length, '没有数据'.length);
+  if (rows.length === 0) {
+    const emptyText = options.emptyText;
+    textLength += emptyText !== undefined && emptyText !== ''
+      ? emptyText.length
+      : Math.max('No rows'.length, '没有数据'.length);
+  }
   if (textLength > budget) return { ok: false, failure: 'text-budget' };
 
   const charge = (length: number): void => {
@@ -652,6 +662,20 @@ export function dataTableSummaries(
 }
 
 /* --------------------------------------------------------------- messages */
+
+/**
+ * Text of the single empty-state cell. A genuinely empty data source shows the
+ * author's `empty` text when supplied and the localized default otherwise; a
+ * search that matches no row keeps the localized no-matching message.
+ */
+export function dataTableEmptyMessage(
+  model: Pick<DataTableModel, 'empty'>,
+  emptyText: string | undefined,
+  t: Localize,
+): string {
+  if (!model.empty) return t('No matching results', '没有匹配结果');
+  return emptyText !== undefined && emptyText !== '' ? emptyText : t('No rows', '没有数据');
+}
 
 export function dataTableFailureMessage(t: Localize, failure: DataTableFailure): string {
   switch (failure) {

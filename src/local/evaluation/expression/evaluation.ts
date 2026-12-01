@@ -618,6 +618,12 @@ function evalNode(
         );
       }
 
+      if (ast.operator === '??') {
+        const left = evalNode(ast.left, env, budget, depth + 1);
+        if (left !== null) return left;
+        return evalNode(ast.right, env, budget, depth + 1);
+      }
+
       const left = evalNode(ast.left, env, budget, depth + 1);
       const right = evalNode(ast.right, env, budget, depth + 1);
       switch (ast.operator) {
@@ -981,6 +987,14 @@ function evalNode(
             ? undefined
             : requireNumber(args[2], ast.start, 'Function slice requires a numeric end index');
           return runLocalFunction(ast.start, () => sliceCodePoints(text, start, end));
+        }
+        case 'ifBlank': {
+          const text = requireString(args[0], ast.start, 'Function ifBlank requires a string');
+          const fallback = requireString(args[1], ast.start, 'Function ifBlank requires a string fallback');
+          return runLocalFunction(ast.start, () => {
+            const trimmed = trimText(text);
+            return trimmed === '' ? fallback : trimmed;
+          });
         }
         case 'dateCompare': {
           const left = requireString(args[0], ast.start, 'Function dateCompare requires a date string');

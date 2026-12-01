@@ -60,7 +60,7 @@ Tags have two forms:
 
 Every input needs a `label`. Add `bind` when other content needs the value. When nothing reads the control, omit `bind`; for example, `<timer label="Focus" duration="60">` still works on its own.
 
-Parameter names use letters, digits and underscores, start with a letter or underscore, and are case-sensitive. `x`, `y`, `pi`, `e` and the older built-in function names are reserved. The draft-4 helpers (`number`, `string`, `range`, `join`, `split`, `dateAdd`, `formatDate`) and the transforms (`filter`, `map`, `sortBy`) may also be parameter names; `name(` calls the function and a bare name reads the parameter. Put display text in `label`.
+Parameter names use letters, digits and underscores, start with a letter or underscore, and are case-sensitive. `x`, `y`, `pi`, `e` and the older built-in function names are reserved. The draft-4 helpers (`number`, `string`, `range`, `join`, `split`, `dateAdd`, `formatDate`, `ifBlank`) and the transforms (`filter`, `map`, `sortBy`) may also be parameter names; `name(` calls the function and a bare name reads the parameter. Put display text in `label`.
 
 Controls that share a parameter must have the same type. Numeric controls must also match `min`, `max` and `step`, and the parameter gets only one explicit `initial`.
 
@@ -151,6 +151,7 @@ Common expression forms:
 | Arithmetic | `+ - * / %` | `people * 100` |
 | Comparison | `== != < <= > >=` | `people >= 5` |
 | Logic | `! && \|\|` | `people > 0 && people < 10` |
+| Nullish coalescing | `a ?? b` | `picked ?? 'Nothing picked yet'` |
 | Conditional | `condition ? valueWhenTrue : valueWhenFalse` | `annual ? 80 : 100` |
 | Functions | Math, string, date and formatting functions | `round(2.6)`, `len(topics)` |
 
@@ -183,7 +184,7 @@ Due: {{ dateAdd('2026-01-30', 3) }}
 Readable: {{ formatDate('2026-02-02') }}
 ```
 
-`number(text)` accepts decimal or scientific text; `string(value)` converts a scalar back to text. `join` combines a string or numeric array, `split` creates one, and `range(start, end)` creates a numeric array without the end value. `round(value, digits)` rounds numerically, `dateAdd` adds days or another supported time unit, and `formatDate` uses a supported locale.
+`number(text)` accepts decimal or scientific text; `string(value)` converts a scalar back to text. `join` combines a string or numeric array, `split` creates one, and `range(start, end)` creates a numeric array without the end value. `round(value, digits)` rounds numerically, `dateAdd` adds days or another supported time unit, and `formatDate` uses a supported locale. `ifBlank(text, fallback)` returns the fallback when the trimmed text is empty; `??` takes the right side only when the left side is null, so `0`, `false` and empty strings pass through.
 
 Division by zero, a type error or a non-finite result shows "Unable to calculate" in that spot while other content keeps updating. In a Markdown table, escape logical OR `||` as `\|\|`.
 
@@ -274,7 +275,7 @@ Generated data comes from arrays instead of Markdown table cells. `data-table` b
 </chart>
 ```
 
-`data-table` adds search with `searchable`, sorting with `sortable` and paging with `page-size`. `key` names the stable row value, and selecting a row writes it to `picked`. A `chart` with `rows` reads `<column>` children instead of a Markdown table. A column's `format` changes display text only; sorting, chart values and calculations still use the raw number. `align` sets a fixed alignment (`left`, `center` or `right`) for the table or one column; tables default to `center`. `row-align` chooses a body row's alignment from a full `{{ }}` expression with `item` and `index`. A column's `align` wins over `row-align`, which wins over the table's `align`; selection cells stay centered. `summary="sum"` or `summary="average"` on a numeric column adds that value to the footer using the column's format, and an average with no numeric cells shows nothing. `options` fills a selector from a string array: each string is both the value and the label, it cannot be combined with `<option>` children, and a single-choice selector takes the first option when the list becomes available.
+`data-table` adds search with `searchable`, sorting with `sortable` and paging with `page-size`. A static `empty` replaces the default placeholder when there are no rows; a search that matches no row keeps the no-matching-results message. `key` names the stable row value, and selecting a row writes it to `picked`. A `chart` with `rows` reads `<column>` children instead of a Markdown table. A column's `format` changes display text only; sorting, chart values and calculations still use the raw number. `align` sets a fixed alignment (`left`, `center` or `right`) for the table or one column; tables default to `center`. `row-align` chooses a body row's alignment from a full `{{ }}` expression with `item` and `index`. A column's `align` wins over `row-align`, which wins over the table's `align`; selection cells stay centered. `summary="sum"` or `summary="average"` on a numeric column adds that value to the footer using the column's format, and an average with no numeric cells shows nothing. `options` fills a selector from a string array: each string is both the value and the label, it cannot be combined with `<option>` children, and a single-choice selector takes the first option when the list becomes available.
 
 This version formats generated columns and chart readouts. Static Markdown table cells and chart axes keep their plain display.
 
@@ -585,7 +586,7 @@ Most interactive controls support `label`, optional `bind`, optional `initial` a
 | `computed` | Declaration | `name`, `value` required | Top-level computed value; can read controls, constants and other computed values; not rendered |
 | `const` | Declaration | `name`, `value` required | Top-level constant; can read only constants and built-in constants; not rendered |
 | `validation` | Declaration | `when`, `message`, `fields` required | Cross-field validation; shows a message when it fails |
-| `data-table` | Container | `label`, `rows`, `key`, `searchable=false`, `sortable=false`, `page-size`, `max-rows=100`, `align=center`, `row-align`, `bind`, `initial`; child `column` | Generates table rows from a local array; `item` and `index` are available in each row; `row-align` sets body-row alignment |
+| `data-table` | Container | `label`, `rows`, `key`, `searchable=false`, `sortable=false`, `page-size`, `max-rows=100`, `align=center`, `row-align`, `empty`, `bind`, `initial`; child `column` | Generates table rows from a local array; `item` and `index` are available in each row; `row-align` sets body-row alignment; `empty` replaces the default placeholder when there are no rows |
 | `column` | Child | `label`, `value` required; `format=plain`, `digits`, `currency`, `locale`, `summary`, `align` | A generated `data-table` or `chart` column; cells output text only; `summary=sum/average/count` and `align` apply to generated tables |
 
 ### Visualizations

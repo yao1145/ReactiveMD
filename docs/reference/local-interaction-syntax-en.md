@@ -120,7 +120,7 @@ The parser identifies code, math regions and tag boundaries first, then interpre
 
 ### 4.1 Naming and types
 
-`bind` uses `[A-Za-z_][A-Za-z0-9_]*` and is case-sensitive. Variable types are determined by the component, not guessed from text content. `x`, `y`, `pi`, `e`, `true`, `false`, `null` and the pre-draft-4 expression function names are reserved. The draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` and the transforms `filter`, `map` and `sortBy` may also be bindings or declarations; a following `(` selects the call form.
+`bind` uses `[A-Za-z_][A-Za-z0-9_]*` and is case-sensitive. Variable types are determined by the component, not guessed from text content. `x`, `y`, `pi`, `e`, `true`, `false`, `null` and the pre-draft-4 expression function names are reserved. The draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd`, `formatDate` and `ifBlank`, and the transforms `filter`, `map` and `sortBy`, may also be bindings or declarations; a following `(` selects the call form.
 
 | Component | Public value | Default initial value |
 | --- | --- | --- |
@@ -228,19 +228,22 @@ Interpolation can appear in paragraphs, headings, emphasis, lists, plain table c
 | Arithmetic | `+ - * / %`, unary plus/minus, parentheses |
 | Comparison | `== != < <= > >=` |
 | Logic | `!`, `&&`, `\|\|` |
+| Nullish coalescing | `a ?? b`; the right side is used only when the left side is null |
 | Conditional | `condition ? trueValue : falseValue` |
 | Conversion | number, string |
 | Math functions | abs, sqrt, floor, ceil, round (optional digits), min, max, pow, sin, cos, tan, asin, acos, atan, exp, log |
 | Common functions | len, contains, clamp |
 | Formatting | formatNumber, formatPercent, formatScientific, formatCurrency |
-| Strings | trim, lower, upper, startsWith, endsWith, replace, slice |
+| Strings | trim, lower, upper, startsWith, endsWith, replace, slice, ifBlank |
 | Arrays | join, split, range, filter, map, sortBy, sum, average, minOf, maxOf |
 | Dates | dateCompare, dateDiff, dateAdd, formatDate |
 | Constants | pi, e |
 
-Precedence runs from function calls/parentheses, unary operators, multiplication/division/remainder, addition/subtraction, relational comparison, equality comparison, logical AND, logical OR, to conditional expressions; conditional expressions are right-associative and other binary operators are left-associative. Logic and conditional expressions short-circuit.
+Precedence runs from function calls/parentheses, unary operators, multiplication/division/remainder, addition/subtraction, relational comparison, equality comparison, logical AND, logical OR, nullish coalescing, to conditional expressions; conditional expressions are right-associative, and other binary operators, including nullish coalescing, are left-associative. Nullish coalescing takes its right side only when the left side is null; `0`, `false` and the empty string pass through. Logic, nullish coalescing and conditional expressions short-circuit.
 
 `+` accepts two numbers or two strings. Comparisons do not implicitly convert between strings and numbers; relational comparison accepts only two numbers or two strings; logical operations and if conditions must be booleans. Expression string escapes use `\\`, `\'`, `\"`, `\n`, `\t`.
+
+`??` is nullish coalescing: when the left side is not null it returns that value and the right side is not evaluated. For example, `{{ pickedTopic ?? 'No topic selected yet' }}` supplies a prompt until a topic is chosen. A failing left side keeps the [5.2](#52-calculation-errors) display rules and shows "Unable to compute"; evaluation does not fall through to the right side. `??` mixes with `||` and `&&` without parentheses, and precedence decides the grouping; logical operators require booleans, so a mixed expression has one reading.
 
 min/max accept one or more numbers; pow takes a base and an exponent; clamp takes a value, lower bound and upper bound. Other math functions take one number, trigonometric functions use radians, and log is the natural logarithm. round rounds half values toward positive infinity; its optional second argument selects 0–20 decimal places with the same tie rule. len computes the number of Unicode code points in a string or the length of an array; contains checks a substring or array membership.
 
@@ -300,13 +303,13 @@ Use a named value anywhere an expression is accepted: prose, dynamic attributes,
 
 Each runtime owns its calculation cache. Computations are reused within a revision and refreshed after a successful control edit, atomic multi-slot edit or panel reset. Constants are evaluated at compilation and copied into each runtime. Hiding a section keeps its inputs and calculations; reset follows the existing control subtree rules.
 
-A failed calculation propagates its expression error when a consumer reads it. The runtime never substitutes zero, null or a previous successful value. Independent consumers continue to work, and a valid input edit lets failed consumers recover. Runtime logical and conditional operators keep their short-circuit behavior, so an unvisited branch does not read its failed value. A constant with an invalid static value is a compile error.
+A failed calculation propagates its expression error when a consumer reads it. The runtime never substitutes zero, null or a previous successful value. Independent consumers continue to work, and a valid input edit lets failed consumers recover. Runtime logical and conditional operators and `??` keep their short-circuit behavior, so an unvisited branch does not read its failed value. A constant with an invalid static value is a compile error.
 
 `document.bindings` and `document.initialState` describe writable controls. `document.computations` contains serializable declaration metadata, and `document.externals` contains the read-only external declarations. `runtime.snapshot().state` also contains successful named results for the current revision; failed results are absent. Use `runtime.evaluate(name)` to read a result with its error semantics. Declarations cannot be changed through `set` or `setMany`. Returned arrays remain protected from external mutation.
 
 Declaration diagnostics use `local.computation.*`: `placement`, `name`, `reserved`, `duplicate`, `value`, `unknown`, `cycle`, `const`, `expression` and `budget`. Expression type errors keep the existing `local.expression.*` codes, and diagnostics include source ranges, lines and columns. The graph uses an iterative dependency order, so long chains do not require recursive evaluation. Existing source, syntax-node, expression and value budgets still apply, and cycle reports are capped by the diagnostic budget.
 
-The older expression function names are reserved identifiers. A binding or declaration cannot use `sum`, `formatNumber`, `dateDiff` or any other pre-draft-4 function listed in [5.1](#51-expression-set); the compiler reports the conflict with a reserved-name diagnostic. The draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` and the transforms `filter`, `map` and `sortBy` are not reserved: a name followed by `(` is a function call, and a bare name is a variable reference.
+The older expression function names are reserved identifiers. A binding or declaration cannot use `sum`, `formatNumber`, `dateDiff` or any other pre-draft-4 function listed in [5.1](#51-expression-set); the compiler reports the conflict with a reserved-name diagnostic. The draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd`, `formatDate` and `ifBlank`, and the transforms `filter`, `map` and `sortBy`, are not reserved: a name followed by `(` is a function call, and a bare name is a variable reference.
 
 ### 5.5 Formatting, strings and dates
 
@@ -328,6 +331,7 @@ A null value formats as an empty string. Other argument types remain strict, and
 | String function | Behavior |
 | --- | --- |
 | `trim(text)` | Remove leading and trailing JavaScript Unicode whitespace |
+| `ifBlank(text, fallback)` | Trim leading and trailing whitespace; return the fallback verbatim when the result is empty, otherwise return the trimmed text; both arguments must be strings, and null is a type error |
 | `lower(text)`, `upper(text)` | Default Unicode case conversion, independent of locale |
 | `startsWith(text, search)`, `endsWith(text, search)` | Case-sensitive literal checks; empty search matches |
 | `replace(text, search, replacement)` | Replace every non-overlapping literal match; empty search is an error; replacement text such as `$&` stays literal |
@@ -362,9 +366,9 @@ Days: {{ days == null ? 'Choose both dates' : formatNumber(days, 0) }}
 First fee: {{ fees[0] }}. Total: {{ sum(fees) }}.
 ```
 
-Array literals contain only strings or only finite numbers. Expressions inside a literal can read the document's named values. Nested arrays, mixed element types, booleans and null elements are rejected. `[]` is an empty numeric array by default; a direct empty literal in a conditional branch adopts a string-array sibling's kind, so `show ? subjects : []` works for string selections. Checklist and multi-select values remain string arrays. The public type `LocalValue` gains `number[]`, and `LocalValueKind` gains `number-array`; the existing `array` kind continues to mean a string array.
+Array literals contain only strings or only finite numbers. Expressions inside a literal can read the document's named values. Nested arrays, mixed element types, booleans and null elements are rejected. `[]` is an empty numeric array by default; a direct empty literal in a conditional branch or in a `??` operand adopts the other side's string-array kind, so `show ? subjects : []` and `subjects ?? []` work for string selections. Checklist and multi-select values remain string arrays. The public type `LocalValue` gains `number[]`, and `LocalValueKind` gains `number-array`; the existing `array` kind continues to mean a string array.
 
-Indexing is zero based: `values[0]` reads the first element. The index must be a finite safe integer. An integer outside the collection, including a negative index, returns null; a non-integer index is an error. Indexing a string or a scalar is a type error. Arrays cannot be interpolated as text; use an index, `len`, an aggregate or a data table.
+Indexing is zero based: `values[0]` reads the first element. The index must be a finite safe integer. An integer outside the collection, including a negative index, returns null; a non-integer index is an error. An out-of-range index therefore yields null, and `{{ values[0] ?? 'default' }}` supplies a fallback. Indexing a string or a scalar is a type error. Arrays cannot be interpolated as text; use an index, `len`, an aggregate or a data table.
 
 `len` counts both kinds of array. `contains` accepts a string member for a string array, a number for a numeric array, and a substring for a string. Every array is bounded by 10,000 elements; array literals also consume the existing expression-length, AST-node and evaluation budgets. The total contents of a string array keep the existing character budget. Returned runtime arrays are copied, and snapshot arrays are frozen.
 
@@ -677,7 +681,7 @@ timeline supports optional title and unit (display text, default "minutes"), and
 
 `data-table` is a paired block component. It requires an accessible `label`, a complete array expression in `rows`, and a complete string or number expression in `key`. Its only children are 1 to 20 void `column` declarations. A column requires a static `label` and a complete scalar `value` expression. Cells output plain text; null or empty text gives an empty cell, including in formatted columns.
 
-`data-table` accepts `searchable` (default false), `sortable` (default false) and an optional positive-integer `page-size`; without `page-size` every row is shown. Search is opt-in and matches the displayed cell text, ignoring case; sorting is opt-in, compares raw values numerically when every non-empty cell in the column is numeric and otherwise compares display text by Unicode code point order; clicking a header cycles ascending, descending and source order; paging controls appear only with `page-size`. With its required `key`, `bind` exposes the selected row key as a string and `initial` sets the starting selection. Selection is preserved across search, sort and page changes. Static mode keeps the selection marker but removes interactive controls. Cells that fail to compute are omitted from search and numeric detection and sort as empty text.
+`data-table` accepts `searchable` (default false), `sortable` (default false) and an optional positive-integer `page-size`; without `page-size` every row is shown. Search is opt-in and matches the displayed cell text, ignoring case; sorting is opt-in, compares raw values numerically when every non-empty cell in the column is numeric and otherwise compares display text by Unicode code point order; clicking a header cycles ascending, descending and source order; paging controls appear only with `page-size`. With its required `key`, `bind` exposes the selected row key as a string and `initial` sets the starting selection. Selection is preserved across search, sort and page changes. Static mode keeps the selection marker but removes interactive controls. Cells that fail to compute are omitted from search and numeric detection and sort as empty text. A static `empty` text replaces the default no-rows message for an empty data source; a search that matches no row keeps the no-matching-results message.
 
 `data-table` also takes a static `align` (`left`, `center` or `right`, default `center`) and a dynamic `row-align`. The table alignment applies to header, body and summary cells. `row-align` is one complete interpolation evaluated for each body row with `item` and `index`; it must produce `left`, `center` or `right`, and an invalid or failing result falls back to the column and table alignment. Alignment precedence is the column `align`, then `row-align`, then the table `align`, then `center`. A column's static `align` overrides both the row and table alignment for that column's header, cells and summary cell. `row-align` affects body rows only: header and summary rows keep the column and table alignment, and selection cells stay centered.
 
@@ -714,7 +718,7 @@ Keys depend only on `item`, including at least one reference to it. They cannot 
 
 `max-rows` is a static integer from 1 to 1,000, defaulting to 100. Across the document, declared row budgets may total at most 2,000 and row budgets multiplied by their column counts may total at most 10,000 cells. Hidden tables count too. Each generated table also has a budget of 100,000 UTF-16 code units for header text, cell text, error and empty placeholders, and encoded row keys. The renderer checks budgets before exposing rows; exceeding them reports an error without truncating the data.
 
-An empty array displays the headers and an empty-state message. Failure of the row source or a key clears the table's rows and displays an error. A cell-expression failure is shown in that cell while independent cells remain readable. The component creates native table rows, not arbitrary repeated document sections or controls. Markdown tables keep their original behavior, and a chart without `rows` keeps its Markdown table input.
+An empty array displays the headers and an empty-state message: the `empty` text when supplied, otherwise the default no-rows message. A search with no matches keeps the dedicated no-matching-results message. Failure of the row source or a key clears the table's rows and displays an error. A cell-expression failure is shown in that cell while independent cells remain readable. The component creates native table rows, not arbitrary repeated document sections or controls. Markdown tables keep their original behavior, and a chart without `rows` keeps its Markdown table input.
 
 ## 10. LaTeX math and function plots
 

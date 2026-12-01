@@ -3,6 +3,8 @@ import { TableSurface } from '../../../components/shared/table-surface';
 /** Compatibility exports for the canonical data-table model. */
 export {
   buildDataTableModel,
+  buildDataTablePage,
+  dataTableEmptyMessage,
   dataTableFailureMessage,
   encodeDataTableKey,
   evaluateDataTableRows,

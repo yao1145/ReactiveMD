@@ -386,6 +386,56 @@
       "codes": [
         "local.transform.order"
       ]
+    },
+    {
+      "name": "nullish-coalescing-keeps-falsy-values",
+      "source": "<const name=\"items\" value=\"{{ ['a'] }}\">\n<const name=\"zero\" value=\"{{ 0 }}\">\n<const name=\"blank\" value=\"{{ '' }}\">\n<const name=\"missing\" value=\"{{ null }}\">\n\nMiss: {{ items[3] ?? 'none' }}. Zero: {{ zero ?? 5 }}. Blank: [{{ blank ?? 'none' }}]. Missing: {{ missing ?? 'none' }}.",
+      "ok": true,
+      "codes": [],
+      "text": "Miss: {{ items[3] ?? 'none' }}. Zero: {{ zero ?? 5 }}. Blank: [{{ blank ?? 'none' }}]. Missing: {{ missing ?? 'none' }}.",
+      "expectedText": "Miss: none. Zero: 0. Blank: []. Missing: none."
+    },
+    {
+      "name": "nullish-coalescing-skips-a-failing-right-side",
+      "source": "<const name=\"present\" value=\"{{ 3 }}\">\n\nValue: {{ present ?? 1 / 0 }}.",
+      "ok": true,
+      "codes": [],
+      "text": "Value: {{ present ?? 1 / 0 }}.",
+      "expectedText": "Value: 3."
+    },
+    {
+      "name": "ifblank-trims-surrounding-whitespace",
+      "source": "<input bind=\"name\" label=\"Name\" initial=\"  Ada  \">\n\nName: {{ ifBlank(name, 'anonymous') }}",
+      "ok": true,
+      "codes": [],
+      "bindingNames": [
+        "name"
+      ],
+      "initial": {
+        "name": "  Ada  "
+      },
+      "text": "Name: {{ ifBlank(name, 'anonymous') }}",
+      "expectedText": "Name: Ada"
+    },
+    {
+      "name": "ifblank-falls-back-for-blank-text",
+      "source": "<input bind=\"name\" label=\"Name\" initial=\"  Ada  \">\n\nName: {{ ifBlank(name, 'anonymous') }}",
+      "ok": true,
+      "codes": [],
+      "bindingNames": [
+        "name"
+      ],
+      "initial": {
+        "name": "  Ada  "
+      },
+      "actions": [
+        {
+          "bind": "name",
+          "value": "   "
+        }
+      ],
+      "text": "Name: {{ ifBlank(name, 'anonymous') }}",
+      "expectedText": "Name: anonymous"
     }
   ]
 }
