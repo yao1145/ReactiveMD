@@ -1,5 +1,6 @@
 import type { Diagnostic, LocalCompileOptions, LocalDocument, LocalNode, SourceRange } from '../types';
 import { RESERVED_NAMES } from '../evaluation/expression/compile';
+import { ITERATION_NAMES } from '../evaluation/expression/syntax';
 import { activeLocalFontAliases, LOCAL_TEXT_COMPONENT_ID, localTextFontChoices } from '../../contracts/font-aliases';
 import { compileLocal } from '../compilation/compiler';
 import { readLocalCompileOptions } from '../../assemblies/default-options';
@@ -166,6 +167,7 @@ function authoringHostComponents(options: LocalCompileOptions | undefined): read
 interface AnalysisData {
   tokens: AuthorToken[];
   bindings: AuthorBinding[];
+  references: IdentifierRange[];
   mathReferences: IdentifierRange[];
 }
 
@@ -237,10 +239,6 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
     if (!macroBody) references.push(reference);
   };
 
-  const addReference = (start: number, end: number): void => {
-    for (const reference of expressionIdentifiers(source, start, end)) recordReference(reference);
-  };
-
   const addDeclaration = (name: string, range: SourceRange): void => {
     if (macroBody) return;
     const list = declarations.get(name);
@@ -280,6 +278,11 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
         ? rawInterpolations(decoded.text, 0, decoded.text.length)
         : [];
       if (segments.length > 0) {
+        const rowScope = component?.rules?.some(rule => rule.kind === 'scoped-expressions'
+          && rule.scope === 'row' && rule.attributes.includes(attribute.name)
+          || rule.kind === 'row-values' && rule.key === attribute.name)
+          && !component.rules.some(rule => rule.kind === 'options-body' && attribute.name === 'options'
+            || rule.kind === 'chart-table' && attribute.name === 'rows');
         let cursor = 0;
         for (const segment of segments) {
           if (segment.start > cursor) {
@@ -287,13 +290,12 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
           }
           tokens.push({ kind: 'expression', range: { start: decoded.offsets[segment.start], end: decoded.offsets[segment.end] } });
           for (const reference of expressionIdentifiers(decoded.text, segment.innerStart, segment.innerEnd)) {
-            if (component?.rules?.some(rule => rule.kind === 'scoped-expressions'
-              && rule.scope === 'row' && rule.attributes.includes(attribute.name)
-              || rule.kind === 'row-values' && rule.key === attribute.name)
-              && (reference.name === 'item' || reference.name === 'index')) continue;
-            recordReference({ name: reference.name, range: {
-              start: decoded.offsets[reference.range.start], end: decoded.offsets[reference.range.end],
-            } });
+            if (rowScope && ITERATION_NAMES.has(reference.name)) continue;
+            recordReference({
+              ...reference,
+              range: { start: decoded.offsets[reference.range.start], end: decoded.offsets[reference.range.end] },
+              ...(rowScope && !reference.scope ? { scope: 'iteration' } : {}),
+            });
           }
           cursor = segment.end;
         }
@@ -318,7 +320,11 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
       if ((node.type === 'component' || node.type === 'hostComponent') && node.name) visitComponent(node, parent);
       else if (node.type === 'interpolation') {
         tokens.push({ kind: 'expression', range: sortedRange(node.range) });
-        addReference(node.range.start + 2, Math.max(node.range.start + 2, node.range.end - 2));
+        const start = node.range.start + 2;
+        const end = Math.max(start, node.range.end - 2);
+        const raw = source.slice(start, end);
+        const tablePipes = raw.includes('\\|') && raw.trim().replace(/\\\|/g, '|') === node.value;
+        for (const reference of expressionIdentifiers(source, start, end, tablePipes)) recordReference(reference);
       } else if (node.type === 'math' || node.type === 'inlineMath') {
         tokens.push({ kind: 'math', range: sortedRange(node.range) });
         if (hostComponents.find(component => component.name === parent)?.rules?.some(rule => rule.kind === 'inline-math-reads') && node.type === 'math') {
@@ -385,7 +391,7 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
     bindings.push({ name, declarations: ranges, references: ownReferences });
   }
   bindings.sort((a, b) => a.declarations[0].start - b.declarations[0].start || a.name.localeCompare(b.name));
-  return { tokens: ordered, bindings, mathReferences };
+  return { tokens: ordered, bindings, references, mathReferences };
 }
 
 /**
@@ -901,6 +907,13 @@ export function renameLocalBinding(
   );
   if (unsafe) {
     throw new Error('The document cannot be renamed safely while parse errors remain.');
+  }
+  if (data.references.some(reference => reference.name === oldName && reference.scope === 'unknown')) {
+    throw new Error('The binding cannot be renamed safely while an expression has unresolved references.');
+  }
+  if (ITERATION_NAMES.has(newName)
+    && data.references.some(reference => reference.name === oldName && reference.scope === 'iteration')) {
+    throw new Error(`Binding "${newName}" would be shadowed by an iteration scope.`);
   }
   const seen = new Set<string>();
   const ranges: SourceRange[] = [];

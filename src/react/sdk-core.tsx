@@ -31,6 +31,7 @@ import type {
 import { validateLocalExtensionRequirements } from '../export/requirements';
 import {
   createLocalComponentContext,
+  type LenientPropRead,
   type LocalComponentAdapterEnvironment,
   type LocalComponentContext,
   type LocalReactComponent,
@@ -56,6 +57,8 @@ export {
 /** Everything a renderer needs from the document view. */
 export interface LocalReactRenderEnvironment {
   runtime: LocalRuntime;
+  /** Precomputed condition for an official conditional branch. */
+  branchCondition?: LenientPropRead;
   trace?: LocalReactTraceContext;
   authorStyle?: LocalComponentAdapterEnvironment['authorStyle'];
   authorStyleText?: LocalComponentAdapterEnvironment['authorStyleText'];
@@ -467,7 +470,7 @@ function LocalExtensionView({
     urlPolicy: environment.urlPolicy,
     imageResolver: environment.imageResolver,
   };
-  const context: LocalComponentContext = createLocalComponentContext(node, adapter);
+  const context: LocalComponentContext = createLocalComponentContext(node, adapter, environment.branchCondition);
   const ComponentImpl = environment.mode === 'static' && implementation.renderStatic
     ? implementation.renderStatic
     : implementation.render;

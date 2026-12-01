@@ -93,7 +93,7 @@ Length limits include the boundary value; larger inputs are rejected. Independen
 | Array transform iterations | 50,000 iterations | All `filter`, `map` and `sortBy` calls in one expression |
 | Array transform nesting | 3 levels | Transform calls that enclose one position; source and callback arguments both count |
 | Array transform work | 1,000,000 work units | All transforms in one expression; AST visits, array elements and string code units are charged |
-| Transform stage work | 5,000,000 work units | Each compilation evaluation, runtime transaction or document render; renders of one document revision share it, and a standalone table build uses the same limit |
+| Transform stage work | 5,000,000 work units | Each compilation evaluation, runtime transaction, server document render, or independent table or chart build |
 | Email | 254 UTF-16 code units | Each nonempty email value |
 | Compile diagnostics | 100 entries | One compilation, shared by parser and compiler |
 | Diagnostic message | 2,000 UTF-16 code units | Each displayed message; excess text is truncated |

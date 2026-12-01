@@ -4,7 +4,7 @@ import {
   type ReactNode,
 } from 'react';
 import { optionValues, usesDynamicOptions } from '../local/evaluation/choice-values';
-import { shareTransformStageKey } from '../local/evaluation/expression/transform-budget';
+import { nextConditionalSiblingIndex } from '../local/parsing/conditional-branches';
 import type {
   Diagnostic,
   LocalNode,
@@ -387,7 +387,7 @@ function kernelValue(value: LocalComponentValue): LocalValue {
   return (Array.isArray(value) ? value.slice() : value) as LocalValue;
 }
 
-type LenientPropRead =
+export type LenientPropRead =
   | { ok: true; value: LocalComponentValue }
   | { ok: false; error: unknown };
 
@@ -410,6 +410,74 @@ function readPropValue(
   } catch (error) {
     return { ok: false, error };
   }
+}
+
+export interface LocalConditionalBranchRead {
+  readonly condition: LenientPropRead;
+  readonly selection: boolean | null;
+}
+
+const skippedCondition: LenientPropRead = Object.freeze({ ok: true, value: null });
+const trueCondition: LenientPropRead = Object.freeze({ ok: true, value: true });
+const falseCondition: LenientPropRead = Object.freeze({ ok: true, value: false });
+
+export function isConditionalBranch(
+  node: LocalNode | undefined,
+  name: 'if' | 'else',
+  definitionFor: LocalComponentAdapterEnvironment['definitionFor'],
+): node is LocalNode {
+  return node?.type === 'component' && node.name === name && definitionFor(name)?.id === `reactive-md/${name}`;
+}
+
+function readWhen(node: LocalNode, definition: LocalComponentDefinition, runtime: LocalRuntime): LenientPropRead {
+  const read = readPropValue(definition, 'when', node.attrs?.when, runtime,
+    node.literalAttributes === true || node.macroLiteralAttrs?.includes('when') === true);
+  if (!read.ok) return read;
+  return read.value === true ? trueCondition : read.value === false ? falseCondition : read;
+}
+
+/** A sibling chain evaluates at most once, when its first decision is requested. */
+export function conditionalBranchReads(
+  nodes: readonly LocalNode[],
+  definitionFor: LocalComponentAdapterEnvironment['definitionFor'],
+  runtime: LocalRuntime,
+): ReadonlyMap<LocalNode, () => LocalConditionalBranchRead> {
+  const reads = new Map<LocalNode, () => LocalConditionalBranchRead>();
+  const ifDefinition = definitionFor('if');
+  const elseDefinition = definitionFor('else');
+  if (ifDefinition?.id !== 'reactive-md/if' || elseDefinition?.id !== 'reactive-md/else') return reads;
+  for (let index = 0; index < nodes.length; index += 1) {
+    const first = nodes[index];
+    if (!isConditionalBranch(first, 'if', definitionFor)) continue;
+    let next = nextConditionalSiblingIndex(nodes, index);
+    if (!isConditionalBranch(nodes[next], 'else', definitionFor)) continue;
+    const branches = [first];
+    while (isConditionalBranch(nodes[next], 'else', definitionFor)) {
+      const branch = nodes[next];
+      branches.push(branch);
+      index = next;
+      if (branch.attrs?.when === undefined) break;
+      next = nextConditionalSiblingIndex(nodes, next);
+    }
+    let results: LocalConditionalBranchRead[] | undefined;
+    branches.forEach((branch, offset) => reads.set(branch, () => {
+      if (!results) {
+        let remaining = true;
+        results = branches.map((item, position) => {
+          if (!remaining) return { condition: skippedCondition, selection: false };
+          if (position > 0 && item.attrs?.when === undefined) {
+            return { condition: skippedCondition, selection: true };
+          }
+          const condition = readWhen(item, position === 0 ? ifDefinition : elseDefinition, runtime);
+          const selection = condition.ok && typeof condition.value === 'boolean' ? condition.value : null;
+          remaining = selection === false;
+          return { condition, selection };
+        });
+      }
+      return results[offset];
+    }));
+  }
+  return reads;
 }
 
 export interface PropFailureSink {
@@ -453,8 +521,6 @@ function runtimeIdentity(runtime: LocalRuntime): object {
   if (!identity) {
     identity = Object.freeze({});
     runtimeIdentities.set(runtime, identity);
-    // Tables, charts and runtime.evaluate share one render-wide transform stage.
-    shareTransformStageKey(runtime, identity);
   }
   return identity;
 }
@@ -520,6 +586,7 @@ export function resolveComponentProps(
   attrs: Readonly<Record<string, string>> | undefined,
   runtime: LocalRuntime,
   failure?: PropFailureSink,
+  when?: LenientPropRead | (() => LenientPropRead),
 ): Record<string, LocalComponentValue> {
   if (!definition) return {};
   const attributes = attrs ?? {};
@@ -553,7 +620,19 @@ export function resolveComponentProps(
       if (failure && state) state.delete(`${failure.node.id}\u0000${name}`);
       continue;
     }
-    const read = readPropValue(definition, name, raw, runtime,
+    const condition = name === 'when' ? when : undefined;
+    if (typeof condition === 'function') {
+      let result: LenientPropRead | undefined;
+      Object.defineProperty(output, name, {
+        enumerable: true,
+        get() {
+          const read = result ??= condition();
+          return read.ok ? read.value : null;
+        },
+      });
+      continue;
+    }
+    const read = condition ?? readPropValue(definition, name, raw, runtime,
       failure?.node.literalAttributes === true || failure?.node.macroLiteralAttrs?.includes(name) === true);
     if (read.ok) {
       output[name] = read.value;
@@ -593,6 +672,7 @@ function projectionFor(
   environment: LocalComponentAdapterEnvironment,
   visible: boolean,
   cache: Map<LocalNode, LocalComponentContent>,
+  when?: LenientPropRead | (() => LenientPropRead),
 ): LocalComponentContent {
   const cached = cache.get(node);
   if (cached) return cached;
@@ -602,11 +682,18 @@ function projectionFor(
     ? Object.freeze(resolveComponentProps(definition, node.attrs, environment.runtime, {
         environment,
         node,
-      }))
+      }, when ?? (isConditionalBranch(node, 'else', environment.definitionFor) ? skippedCondition : undefined)))
     : Object.freeze({});
-  const children = (node.children ?? []).map((child) =>
-    projectionFor(child, environment, visible, cache),
-  );
+  const childNodes = node.children ?? [];
+  const childConditions = conditionalBranchReads(childNodes, environment.definitionFor, environment.runtime);
+  const children = childNodes.map(child => {
+    const read = childConditions.get(child);
+    const childWhen = read ? () => read().condition
+      : isConditionalBranch(child, 'if', environment.definitionFor)
+        ? () => readWhen(child, environment.definitionFor('if')!, environment.runtime)
+        : undefined;
+    return projectionFor(child, environment, visible, cache, childWhen);
+  });
   let value: LocalComponentValue = null;
   if (isComponent) {
     try {
@@ -1086,10 +1173,11 @@ function runtimeServicesFor(runtime: LocalRuntime): LocalRuntimeServices {
 export function createLocalComponentContext(
   node: LocalNode,
   environment: LocalComponentAdapterEnvironment,
+  condition?: LenientPropRead,
 ): LocalComponentContext {
   const definition = environment.definitionFor(node.name ?? '');
   const cache = new Map<LocalNode, LocalComponentContent>();
-  const content = projectionFor(node, environment, environment.visible, cache);
+  const content = projectionFor(node, environment, environment.visible, cache, condition);
   const runtime = contentRuntime(environment.runtime, environment.mode, environment.report);
   const runtimeServices = environment.services ?? runtimeServicesFor(environment.runtime);
   const componentId = definition?.id ?? node.name ?? node.type;

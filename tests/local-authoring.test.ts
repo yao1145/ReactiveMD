@@ -343,6 +343,61 @@ describe('renameLocalBinding', () => {
     expect(result.source).toContain('    {{ seats }}\n    <input bind="seats" label="Code">');
   });
 
+  it('renames outer bindings without changing transform-local references', () => {
+    const transformed = [
+      '<number bind="item" label="Item" initial="2">',
+      '',
+      '{{ join(map([item, 9], item)) }}',
+      '<card title="{{ join(map([item, 8], item)) }}">Card</card>',
+      '<select label="Pick" options="{{ map([item], string(item)) }}"></select>',
+      '',
+      '| Value |',
+      '| --- |',
+      String.raw`| {{ join(map([item, 7], item > 0 \|\| index == 0 ? item : 0)) }} |`,
+    ].join('\n');
+    expect(compileLocal(transformed).ok).toBe(true);
+    const references = binding(analyzeLocalSource(transformed), 'item')!.references;
+    expect(references.map(reference => transformed.slice(reference.start - 1, reference.end)))
+      .toEqual(['[item', '[item', '[item', '[item']);
+    const result = renameLocalBinding(transformed, 'item', 'total');
+    expect(result.source).toContain('map([total, 9], item)');
+    expect(result.source).toContain('map([total, 8], item)');
+    expect(result.source).toContain('map([total], string(item))');
+    expect(result.source).toContain('map([total, 7], item > 0');
+    expect(compileLocal(result.source).ok).toBe(true);
+  });
+
+  it('rejects new names that would capture a binding reference in a transform callback', () => {
+    const transformed = '<number bind="total" label="Total">\n\n{{ join(map([8, 9], total)) }}';
+    expect(() => renameLocalBinding(transformed, 'total', 'item')).toThrow(/iteration scope/i);
+    expect(() => renameLocalBinding(transformed, 'total', 'index')).toThrow(/iteration scope/i);
+
+    const sourceOnly = '<number bind="total" label="Total">\n\n{{ join(map([total, 9], item)) }}';
+    expect(renameLocalBinding(sourceOnly, 'total', 'item').source).toContain('map([item, 9], item)');
+  });
+
+  it('keeps lookup dataset names separate from same-named bindings', () => {
+    const lookup = [
+      '<input bind="stations" label="Station" initial="one">',
+      '',
+      '<dataset name="stations" key="ID">',
+      '',
+      '| ID | Label |',
+      '| --- | --- |',
+      '| one | A |',
+      '',
+      '</dataset>',
+      '',
+      "{{ lookup(stations, stations, 'Label') }}",
+    ].join('\n');
+    expect(compileLocal(lookup).ok).toBe(true);
+    const result = renameLocalBinding(lookup, 'stations', 'stationKey');
+    expect(result.edits).toHaveLength(2);
+    expect(result.source).toContain('<dataset name="stations"');
+    expect(result.source).toContain("lookup(stations, stationKey, 'Label')");
+    expect(compileLocal(result.source).ok).toBe(true);
+  });
+
   it('rejects invalid names, reserved names, collisions and unknown bindings', () => {
     expect(() => renameLocalBinding(source, 'seats', '9bad')).toThrow();
     expect(() => renameLocalBinding(source, 'seats', 'min')).toThrow();
@@ -355,6 +410,12 @@ describe('renameLocalBinding', () => {
   it('refuses to rename when parse errors could hide references', () => {
     const broken = '<input bind="seats" label="A">\n\n{{ seats';
     expect(() => renameLocalBinding(broken, 'seats', 'count')).toThrow();
+  });
+
+  it('keeps incomplete scoped expressions available for analysis while refusing ambiguous edits', () => {
+    const unfinished = '<number bind="item" label="Item">\n\n{{ map([item], item + ) }}';
+    expect(binding(analyzeLocalSource(unfinished), 'item')?.references).toHaveLength(2);
+    expect(() => renameLocalBinding(unfinished, 'item', 'total')).toThrow(/unresolved references/);
   });
 });
 

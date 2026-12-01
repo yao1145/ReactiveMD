@@ -1,5 +1,5 @@
-import { createShareableHtml, resolveLocalStateBaseline, type ShareableHtmlOptions } from '../shareable';
-import { parseLocalState } from '../local/runtime/state';
+import { createShareableHtml, type ShareableHtmlOptions } from '../shareable';
+import { resolveLocalState } from '../local/runtime/state';
 import { readLocalConfig, validateLocalDocumentConfig } from '../assemblies/default-config';
 import { localAssemblyIdentity, localAssemblySeal, localConfigKeyMatches } from '../sdk/assembly';
 import { localComponentDigest } from '../sdk/manifest';
@@ -7,7 +7,7 @@ import { getLocalComponentRegistry } from '../assemblies/default-registry';
 import { LOCAL_SDK_VERSION } from '../sdk/version';
 import type { LocalStyleResource } from '../sdk/theme';
 import type { LocalConfig, LocalExtensionRequirements } from '../sdk/types';
-import type { Diagnostic, LocalDocument } from '../local/types';
+import type { Diagnostic, LocalDocument, LocalValue } from '../local/types';
 import { LOCAL_STYLE_LAYER_ORDER } from '../themes/contract';
 import { readLocalExportResources } from './resources';
 import { createLocalBundleManifest, createLocalRestorationRequirements, localExportContentDigest, localThemeContractDigest, type LocalStandaloneBundleManifest } from './restoration';
@@ -156,6 +156,8 @@ export function createLocalExportPlan(options: LocalExportPlanOptions): LocalExp
 export interface LocalExtensionShareableOptions extends Omit<ShareableHtmlOptions, 'runtimeScript' | 'extensions'> {
   readonly document: LocalDocument;
   readonly config: LocalConfig;
+  /** Host data used to validate state for static markup rendered with the same values. */
+  readonly externalValues?: Readonly<Record<string, LocalValue>>;
   readonly bundle?: LocalStandaloneBundle;
   readonly resources?: readonly LocalStyleResource[];
   readonly requiredResources?: readonly string[];
@@ -164,16 +166,17 @@ export interface LocalExtensionShareableOptions extends Omit<ShareableHtmlOption
 /** First-phase export: the host supplies its prebuilt implementation bundle. */
 export function createLocalShareableHtml(options: LocalExtensionShareableOptions): string {
   if (options.document.source !== options.source) throw new TypeError('The compiled document does not belong to this source.');
-  const state = parseLocalState(options.state);
+  const staticOutput = options.mode === 'static';
+  const state = resolveLocalState(options.document, options.state, staticOutput
+    ? { externalValues: options.externalValues }
+    : { macroState: options.macroState });
   if (!state.ok) throw new TypeError(state.diagnostics.map(item => `[${item.code}] ${item.message}`).join('\n'));
-  const baseline = resolveLocalStateBaseline(options.document, state.file, options.mode === 'interactive' ? options.macroState : undefined);
-  if (!baseline.ok) throw new TypeError(baseline.diagnostics.map(item => `[${item.code}] ${item.message}`).join('\n'));
   const config = readLocalConfig(options.config);
   if (options.compileOptions?.hostComponents !== undefined
     || (options.compileOptions?.config && readLocalConfig(options.compileOptions.config).key !== config.key)) {
     throw new TypeError('Conflicting export component configuration.');
   }
-  const plan = createLocalExportPlan({ ...options, target: options.mode === 'static' ? 'static' : 'offline' });
+  const plan = createLocalExportPlan({ ...options, target: staticOutput ? 'static' : 'offline' });
   if (!plan.ok) throw new TypeError(plan.diagnostics.map(item => `[${item.code}] ${item.message}`).join('\n'));
   const unavailable = findUnavailableExtensionMarkup(options.staticMarkup);
   if (unavailable) {
@@ -181,6 +184,7 @@ export function createLocalShareableHtml(options: LocalExtensionShareableOptions
   }
   const html = createShareableHtml({
     ...options,
+    state: state.file,
     compileOptions: { ...options.compileOptions, config },
     extensions: plan.extensions,
     restoration: createLocalRestorationRequirements(options.document, config, plan.target, plan.resources),

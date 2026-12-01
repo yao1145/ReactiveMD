@@ -1,7 +1,9 @@
 import type { LocalNode, SourceRange } from '../types';
 import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
 import { HTML_TABLE_NAMES } from '../html/html-table';
-import { RESERVED_NAMES } from '../evaluation/expression/compile';
+import { LocalExpressionError, MAX_EXPRESSION_LENGTH, RESERVED_NAMES } from '../evaluation/expression/values';
+import { datasetName } from '../evaluation/expression/internal-names';
+import { Parser } from '../evaluation/expression/syntax';
 
 export interface RawAttribute {
   name: string;
@@ -210,11 +212,45 @@ export function decodedAttribute(source: string, range: SourceRange): { text: st
 export interface IdentifierRange {
   name: string;
   range: SourceRange;
+  scope?: 'iteration' | 'unknown';
 }
 
-/** Identifiers that are real references: strings, literals, functions are skipped. */
-export function expressionIdentifiers(source: string, start: number, end: number): IdentifierRange[] {
+/** Free references, with offsets in the original source even in Markdown table cells. */
+export function expressionIdentifiers(source: string, start: number, end: number, tablePipes = false): IdentifierRange[] {
+  let text = source.slice(start, end);
+  const offsets = tablePipes ? [start] : undefined;
+  if (offsets) {
+    text = '';
+    for (let cursor = start; cursor < end;) {
+      if (source[cursor] === '\\' && source[cursor + 1] === '|') cursor += 1;
+      text += source[cursor];
+      offsets.push(++cursor);
+    }
+  }
+  if (text.length <= MAX_EXPRESSION_LENGTH) {
+    const references: IdentifierRange[] = [];
+    const offsetAt = (offset: number) => offsets?.[offset] ?? start + offset;
+    try {
+      new Parser(text, (name, offset, inIterationScope) => {
+        if (datasetName(name) !== undefined) return;
+        references.push({
+          name,
+          range: { start: offsetAt(offset), end: offsetAt(offset + name.length) },
+          ...(inIterationScope ? { scope: 'iteration' } : {}),
+        });
+      }).parse();
+      return references;
+    } catch (error) {
+      if (!(error instanceof LocalExpressionError)) throw error;
+      // Keep reference highlighting for expressions that are still being edited.
+    }
+  }
+  return approximateExpressionIdentifiers(source, start, end);
+}
+
+function approximateExpressionIdentifiers(source: string, start: number, end: number): IdentifierRange[] {
   const found: IdentifierRange[] = [];
+  let hasScopedCall = false;
   for (let index = start; index < end; ) {
     const character = source[index];
     if (character === '"' || character === "'") {
@@ -251,7 +287,10 @@ export function expressionIdentifiers(source: string, start: number, end: number
       const name = source.slice(identifierStart, index);
       let lookahead = index;
       while (lookahead < end && isWhitespace(source[lookahead])) lookahead += 1;
-      if (source[lookahead] === '(') continue; // builtin function call
+      if (lookahead < end && source[lookahead] === '(') {
+        hasScopedCall ||= name === 'filter' || name === 'map' || name === 'sortBy' || name === 'lookup';
+        continue;
+      }
       if (name === 'true' || name === 'false' || name === 'null' || name === 'pi' || name === 'e') continue;
       if (RESERVED_NAMES.has(name)) continue;
       found.push({ name, range: { start: identifierStart, end: index } });
@@ -259,6 +298,7 @@ export function expressionIdentifiers(source: string, start: number, end: number
     }
     index += 1;
   }
+  if (hasScopedCall) for (const reference of found) reference.scope = 'unknown';
   return found;
 }
 

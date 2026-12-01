@@ -8,6 +8,7 @@ import { LocalSemanticCache } from './semantic-cache';
 import type { SemanticCacheStats } from '../compiler-services';
 import {LocalParseSession} from '../../parsing/parse-session';
 import { hasMacroSourceDirective } from '../../parsing/source-revision';
+import { conditionalBranchIssue } from '../../parsing/conditional-branches';
 import {shareCompiledData,countSharedNodes} from '../../transport/shared-data';
 import {reuseFlatRows} from './row-reuse';
 import type {InlinePlan,InlinePlanLookup} from '../../parsing/fast-markdown';
@@ -721,6 +722,14 @@ export class LocalCompileSession {
       if (cost > budget) return null;
     }
     if (cost > budget) return null;
+    if (context.some(block => block.nodes.some(node => node.type === 'component' && node.name === 'else'))
+      && old.metadata.componentDefinitions?.some(definition => definition.id === 'reactive-md/else')) {
+      const roots = [...blocks, ...context].sort((a, b) => a.from - b.from).flatMap(block => block.nodes);
+      // The isolated compiler moves component roots into a prefix, so it
+      // cannot check the Markdown siblings inserted between those roots.
+      if (roots.some((node, index) => node.type === 'component' && node.name === 'else'
+        && conditionalBranchIssue(roots, index) !== undefined)) return null;
+    }
     if (!this.sameBoundaries(source, blocks, context, recompiled, edit, options)) return null;
     this.lastStats = {mode: 'incremental', totalBlocks: blocks.length, compiledBlocks: compiled, reusedBlocks: reused, compiledCharacters: characters,
       ...(collectPerformance ? { stages: { ...(reused ? { reuseMs } : {}), ...(compiled ? { rebuildMs, parseMs, semanticMs } : {}) } } : {})};

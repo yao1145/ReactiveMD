@@ -162,6 +162,8 @@ Hosts can produce or validate a sidecar with `createLocalComponentStateRegistry`
 
 A state file carries public writable parameters only. Values declared with `<external>` are host-owned, are never exported, and are not restored from a previous session. An export therefore renders external-dependent expressions with their local "data unavailable" state unless the host integration supplies values in its own environment. Static and SSR export follow the same rule; the file never fetches data at render time.
 
+For `createLocalShareableHtml` with `mode: 'static'`, pass `externalValues` from the runtime that rendered `staticMarkup` when the saved parameters depend on host data. The exporter uses those values to validate the state and writes the rendered markup. Interactive exports validate against the data available to the standalone runtime.
+
 Host components are also host-owned. A single-file export has no host renderer or host schema, so those tags fall back to the visible unavailable placeholder while the rest of the document keeps working. Do not rely on host components in documents intended to be portable.
 
 ## Images

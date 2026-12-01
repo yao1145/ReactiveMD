@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import { LocalDocumentView } from '../src/react/rendering/document/LocalDocumentView';
+import { validationDiagnosticKey } from '../src/react/rendering/document/view-revision';
+import { renderLocalStaticDocument } from '../src/react/server';
 import type {
   Diagnostic,
   LocalDocument,
@@ -191,6 +194,46 @@ describe('validation hints', () => {
       const ids = tags.map((tag) => /\bid="([^"]+)"/.exec(tag)?.[1] ?? '');
       expect(ids).toHaveLength(2);
       expect(new Set(ids).size).toBe(2);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('keeps validation hints and fields separate for macro instances sharing a source range', () => {
+    const compiled = compileLocal([
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<macro name="counter" params="start">',
+      '<number bind="count" initial="{{ start }}" label="Count">',
+      '<validation fields="count" when="{{ count > 3 }}" message="Count is too low">',
+      '</macro>',
+      '<use macro="counter" start="{{ 2 }}">',
+      '<use macro="counter" start="{{ 6 }}">',
+    ].join('\n'));
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    const { document } = compiled;
+    const runtime = createLocalRuntime(document);
+    try {
+      const output = renderLocalStaticDocument({ document, runtime });
+      if (!output.ok) throw new Error(JSON.stringify(output.diagnostics));
+      const hints = output.markup.match(/<span[^>]*class="local-validation-hint"[^>]*>/g) ?? [];
+      const ids = hints.map(tag => /\bid="([^"]+)"/.exec(tag)?.[1]);
+      expect(ids).toHaveLength(2);
+      expect(new Set(ids).size).toBe(2);
+      expect(hints[0]).toContain('role="status"');
+      expect(hints[1]).not.toContain('role="status"');
+
+      const interactive = renderToStaticMarkup(<LocalDocumentView document={document} runtime={runtime} />);
+      const failingHintId = validationHintId(interactive);
+      expect(interactive.match(/aria-describedby="[^"]*-validation-\d+"/g)).toEqual([
+        `aria-describedby="${failingHintId}"`,
+      ]);
+
+      const firstFailure = validationDiagnosticKey(document, runtime.validate());
+      const controls = document.nodes.filter(node => node.name === 'number');
+      expect(runtime.set(controls[0], 6)).toEqual([]);
+      expect(runtime.set(controls[1], 2)).toEqual([]);
+      const secondFailure = validationDiagnosticKey(document, runtime.validate());
+      expect(secondFailure).not.toBe(firstFailure);
     } finally {
       runtime.dispose();
     }

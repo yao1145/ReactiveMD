@@ -200,7 +200,7 @@ type TransformName = 'filter' | 'map' | 'sortBy';
 const TRANSFORM_NAMES: ReadonlySet<string> = new Set<TransformName>(['filter', 'map', 'sortBy']);
 
 /** Iteration-scope names bound by a transform's callback argument. */
-const ITERATION_NAMES: ReadonlySet<string> = new Set(['item', 'index']);
+export const ITERATION_NAMES: ReadonlySet<string> = new Set(['item', 'index']);
 
 function astDepth(ast: Ast): number {
   let maximum = 0;
@@ -249,7 +249,10 @@ export class Parser {
   private readonly dependencySet = new Set<string>();
   private readonly dependencyStarts = new Map<string, number>();
 
-  constructor(source: string, private readonly onFreeReference?: (name: string, offset: number) => void) {
+  constructor(
+    source: string,
+    private readonly onFreeReference?: (name: string, offset: number, inIterationScope: boolean) => void,
+  ) {
     this.tokens = lex(source);
   }
 
@@ -449,7 +452,7 @@ export class Parser {
   }
 
   private trackReference(name: string, start: number): void {
-    this.onFreeReference?.(name, start);
+    this.onFreeReference?.(name, start, this.transformScopeDepth > 0);
     if (!this.dependencySet.has(name)) {
       this.dependencySet.add(name);
       this.dependencyNames.push(name);
@@ -460,7 +463,7 @@ export class Parser {
   /**
    * Arguments of `filter`, `map` and `sortBy`. The source argument runs at the
    * current iteration scope; the condition, projection or key runs in a scope
-   * that binds `item` and `index`, so those names are free references there.
+   * that binds `item` and `index`, so those names are local there.
    * Every argument still counts toward the static transform-nesting depth.
    */
   private parseTransformArguments(name: TransformName, start: number, depth: number): Ast[] {

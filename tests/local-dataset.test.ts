@@ -63,4 +63,19 @@ describe('Markdown datasets', () => {
     expect(result.ok).toBe(false);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ code }));
   });
+
+  it('locates an unknown dataset reference in the authored generated column', () => {
+    const source = [
+      '<data-table label="Stations" rows="{{ [\'bikes\'] }}" key="{{ item }}">',
+      '<column label="Lead" value = "{{ &quot;missing&quot; + lookup(missing, item, \'负责人\') }}">',
+      '</data-table>',
+    ].join('\n');
+    const start = source.indexOf('lookup(missing') + 'lookup('.length;
+    const result = compileLocal(source);
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics).toEqual([expect.objectContaining({
+      code: 'local.dataset.unknown',
+      range: { start, end: start + 'missing'.length },
+    })]);
+  });
 });

@@ -140,6 +140,7 @@ describe('cross-field validation rules', () => {
       expect(second).not.toBe(first);
       expect(second[0]).not.toBe(first[0]);
       expect(second[0].range).not.toBe(first[0].range);
+      expect(second[0].details).not.toBe(first[0].details);
       first[0].message = 'mutated';
       first[0].range.start = 0;
       expect(runtime.validate()[0].message).toBe('Positive');

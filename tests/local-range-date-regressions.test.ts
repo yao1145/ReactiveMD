@@ -126,4 +126,12 @@ describe('dateAdd sub-millisecond amounts', () => {
     expect(failure(() => evaluate("dateAdd('0001-01-01', -0.5, 'milliseconds')")).code)
       .toBe('expression-domain');
   });
+
+  it('preserves the day boundary for offsets smaller than the epoch timestamp precision', () => {
+    expect(evaluate("dateAdd('2026-01-01', -0.00001, 'milliseconds')")).toBe('2025-12-31');
+    expect(evaluate("dateAdd('2026-01-01', 86399999.99999, 'milliseconds')")).toBe('2026-01-01');
+    expect(evaluate("dateAdd('2026-01-01', -5e-324, 'milliseconds')")).toBe('2025-12-31');
+    expect(failure(() => evaluate("dateAdd('0001-01-01', -0.001, 'milliseconds')")).code)
+      .toBe('expression-domain');
+  });
 });

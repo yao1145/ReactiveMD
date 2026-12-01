@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import type { LocalDocument, LocalNode, LocalRuntime, LocalValue } from '../src/local/types';
 import { LocalDocumentView } from '../src/react/rendering/document/LocalDocumentView';
-import { renderLocalStaticMarkup } from '../src/react/server';
+import { renderLocalStaticDocument, renderLocalStaticMarkup } from '../src/react/server';
 
 const PAIR = [
   '<toggle bind="show" label="Show">',
@@ -46,6 +46,42 @@ function hidden(tag: string): boolean {
 }
 
 describe('<else> branches', () => {
+  it.each(['', 'panel'])('short-circuits skipped conditions in SSR inside %s', (container) => {
+    const branches = [
+      '<number bind="mode" label="Mode" initial="0">',
+      '<if when="{{ mode == 0 }}">First.</if>',
+      '<else when="{{ 1 / mode > 0 }}">Second.</else>',
+      '<else>Fallback.</else>',
+    ].join('\n');
+    const document = compile(container ? `<${container}>\n${branches}\n</${container}>` : branches);
+    const runtime = createLocalRuntime(document);
+    const evaluate = vi.spyOn(runtime, 'evaluate');
+    try {
+      expect(renderLocalStaticDocument({ document, runtime })).toMatchObject({ ok: true, diagnostics: [] });
+      expect(evaluate.mock.calls.filter(([expression]) => expression === 'mode == 0')).toHaveLength(1);
+      expect(evaluate).not.toHaveBeenCalledWith('1 / mode > 0');
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('reports a reached condition failure during SSR', () => {
+    const document = compile([
+      '<if when="{{ false }}">First.</if>',
+      '<else when="{{ 1 / 0 > 0 }}">Second.</else>',
+      '<else>Fallback.</else>',
+    ].join('\n'));
+    const runtime = createLocalRuntime(document);
+    try {
+      expect(renderLocalStaticDocument({ document, runtime })).toMatchObject({
+        ok: false,
+        diagnostics: [expect.objectContaining({ code: 'local.component.prop' })],
+      });
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('selects only the first matching branch and stops at a reached condition error', () => {
     const source = [
       '<number bind="mode" label="Mode" initial="0">',

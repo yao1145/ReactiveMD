@@ -232,11 +232,13 @@ export function addDates(date: string, amount: number, unit = 'days'): string {
   const divisor = DIFF_UNITS.get(unit);
   if (divisor === undefined) domain(`dateAdd unit must be ${DIFF_UNIT_NAMES}.`);
   if (!Number.isFinite(amount)) domain('dateAdd amount must be a finite number.');
-  const timestamp = parseUtcDate(date) + amount * divisor;
-  if (!Number.isFinite(timestamp)) domain('dateAdd result must be a valid calendar date.');
-  // `new Date` clips a fractional time value toward zero, so -0.5 ms would stay
-  // on the starting day. The containing millisecond is the floor instead.
-  const result = new Date(Math.floor(timestamp));
+  // Find the containing UTC day before adding the offset to the epoch time.
+  // Check the quotient against the original amount in case it rounded up to
+  // an integer, including a tiny negative amount that rounded to negative zero.
+  const unitsPerDay = MILLISECONDS_PER_DAY / divisor;
+  let days = Math.floor(amount / unitsPerDay);
+  if (amount < days * unitsPerDay) days -= 1;
+  const result = new Date(parseUtcDate(date) + days * MILLISECONDS_PER_DAY);
   if (!Number.isFinite(result.getTime())) domain('dateAdd result must be a valid calendar date.');
   let text: string;
   try {

@@ -29,11 +29,10 @@ import {
   LocalExpressionError,
   localValueBudgetIssue,
   createTransformStage,
-  transformStageFor,
-  transformStageKeyOf,
   type TransformStage,
   type LocalExpression,
 } from '../evaluation/expression/compile';
+import { currentTransformStage } from '../evaluation/expression/transform-budget';
 import { walkLocalNodes } from '../source/source-context';
 import { createLocalRuntimeServices, type LocalRuntimeServices } from '../../runtime-services/runtime';
 import {
@@ -57,7 +56,11 @@ import { migrateRuntimeState } from './runtime-migration';
 import { readChoiceDomain, reconcileChoice } from './runtime-choices';
 
 function cloneDiagnostic(diagnostic: Diagnostic): Diagnostic {
-  return { ...diagnostic, range: { ...diagnostic.range } };
+  return {
+    ...diagnostic,
+    range: { ...diagnostic.range },
+    ...(diagnostic.details ? { details: { ...diagnostic.details } } : {}),
+  };
 }
 
 function valuesEqual(a: LocalValue | undefined, b: LocalValue | undefined): boolean {
@@ -115,8 +118,16 @@ export function restoreLocalRuntimeValues(
   values: Readonly<Record<string, LocalValue>>,
 ): Diagnostic[] {
   const controller = runtimeControllers.get(runtime);
-  if (!controller) throw new TypeError('State restoration requires a runtime created by createLocalRuntime.');
-  return controller.restore(values);
+  if (controller) return controller.restore(values);
+  const entries = Object.entries(values);
+  if (entries.some(([key]) => key.startsWith('@'))) {
+    throw new TypeError('Private state restoration requires a runtime created by createLocalRuntime.');
+  }
+  const current = runtime.getParameters();
+  const choices = new Set(runtime.document.choiceConstraints?.map(constraint => constraint.binding));
+  const slots = new Set(Object.values(runtime.document.bindingSlots ?? {}).flatMap(group => Object.values(group)));
+  return runtime.setParameters(Object.fromEntries(entries.filter(([key, value]) =>
+    choices.has(key) || slots.has(key) || !valuesEqual(current[key], value))));
 }
 
 function freezeUpdate(result: LocalRuntimeDocumentUpdate): LocalRuntimeDocumentUpdate {
@@ -235,15 +246,12 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     for (const layer of mappedExternals.keys()) Object.assign(values, selectExternals(loaded, layer));
     return values;
   };
-  /** The transform stage for the current render/transaction revision. */
-  const currentStage = (): TransformStage => transformStageFor(transformStageKeyOf(runtime), revision);
-
   const readDynamic = (
     node: LocalNode,
     attribute: 'min' | 'max' | 'required',
     env: Record<string, LocalValue>,
-    loaded = current(),
-    stage: TransformStage = currentStage(),
+    loaded: RuntimeCore,
+    stage: TransformStage,
   ): DynamicRead => {
     const meta = loaded.document.dynamicConstraints?.[node.id]?.[attribute];
     if (!meta) return { present: false };
@@ -493,7 +501,8 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       const binding = loaded.document.bindings[key];
       const owners = loaded.controls.get(key) ?? [];
       if (restore && valuesEqual(state[key], values[key])
-        && owners.every(node => !loaded.document.dynamicConstraints?.[node.id])) {
+        && ((values[key] === '' && binding.initial === '')
+          || owners.every(node => !loaded.document.dynamicConstraints?.[node.id]))) {
         normalized[key] = state[key];
         continue;
       }
@@ -539,6 +548,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
   };
 
   const evaluateValidations = (): Diagnostic[] => {
+    const stage = createTransformStage();
     const loaded = current();
     const diagnostics: Diagnostic[] = [];
     const source = typeof loaded.document.source === 'string' ? loaded.document.source : '';
@@ -547,7 +557,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         diagnostics.push(validationDiagnostic(
           source,
           loaded.validationLineStarts,
-          item.rule.range,
+          item.rule,
           LOCAL_VALIDATION_EXPRESSION_CODE,
           boundLocalDiagnosticMessage(`Validation expression is invalid: ${item.error.message}`),
         ));
@@ -556,12 +566,12 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       if (!item.expression) continue;
       let value: LocalValue;
       try {
-        value = item.expression.evaluate(evaluationEnv, currentStage());
+        value = item.expression.evaluate(evaluationEnv, stage);
       } catch (error) {
         diagnostics.push(validationDiagnostic(
           source,
           loaded.validationLineStarts,
-          item.rule.range,
+          item.rule,
           LOCAL_VALIDATION_EXPRESSION_CODE,
           boundLocalDiagnosticMessage(
             `Validation expression failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -573,7 +583,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         diagnostics.push(validationDiagnostic(
           source,
           loaded.validationLineStarts,
-          item.rule.range,
+          item.rule,
           LOCAL_VALIDATION_EXPRESSION_CODE,
           'Validation expression must evaluate to a boolean.',
         ));
@@ -583,18 +593,18 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       diagnostics.push(validationDiagnostic(
         source,
         loaded.validationLineStarts,
-        item.rule.range,
+        item.rule,
         LOCAL_VALIDATION_FAILED_CODE,
-        safeValidationMessage(item.rule.message),
+        safeValidationMessage(item.rule.message, stage),
       ));
     }
     return diagnostics;
   };
 
-  const safeValidationMessage = (template: string): string => {
+  const safeValidationMessage = (template: string, stage: TransformStage): string => {
     let value: string;
     try {
-      value = interpolate(template, evaluationEnv, currentStage());
+      value = interpolate(template, evaluationEnv, stage);
     } catch {
       // A message may read the same failing value as its rule. Show a safe
       // default instead of leaking a raw template or an error string.
@@ -789,8 +799,9 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       ensure();
       const loaded = current();
       const values = new Map<string, LocalValue>();
+      const stage = createTransformStage();
       const readConstraint = (node: LocalNode, attribute: 'min' | 'max' | 'required'): DynamicRead =>
-        readDynamic(node, attribute, evaluationEnv, loaded, currentStage());
+        readDynamic(node, attribute, evaluationEnv, loaded, stage);
       if (fields.length === 0) return { ok: false, field: '', reason: 'unavailable' };
       for (const field of fields) {
         const value = parameterValue(loaded, field);
@@ -866,11 +877,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
 
     evaluate(expression: string): LocalValue {
       ensure();
-      // Every evaluation in one revision (one document render) shares a stage
-      // so transform work accrues across the whole render; a new revision
-      // starts a fresh stage.
-      const stage = transformStageFor(transformStageKeyOf(runtime), revision);
-      const value = compile(expression).evaluate(evaluationEnv, stage);
+      const value = compile(expression).evaluate(evaluationEnv, currentTransformStage() ?? createTransformStage());
       // Never hand out the array stored inside runtime state.
       return Array.isArray(value) ? value.slice() : value;
     },
@@ -887,7 +894,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
 
     text(template: string): string {
       ensure();
-      return interpolate(template, evaluationEnv, currentStage());
+      return interpolate(template, evaluationEnv, currentTransformStage() ?? createTransformStage());
     },
 
     reset(node: LocalNode): void {

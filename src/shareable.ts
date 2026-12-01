@@ -67,7 +67,8 @@ export interface ShareableHtmlOptions {
   staticMarkup: string;
   /** Trusted host stylesheet, normally the built reactive-md.css. */
   css: string;
-  mode: ShareableHtmlMode;
+  /** Defaults to interactive output. */
+  mode?: ShareableHtmlMode;
   /** Required for interactive output; the standalone IIFE source. */
   runtimeScript?: string;
   locale?: 'en' | 'zh';

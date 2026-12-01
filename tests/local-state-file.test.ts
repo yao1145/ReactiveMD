@@ -70,6 +70,7 @@ describe('local state file round trip', () => {
 
   it.each([
     '<input bind="value" label="Name" required="true">',
+    '<input bind="value" label="Name" required="{{ true }}">',
     '<textarea bind="value" label="Notes" required="true">',
     '<date bind="value" label="Date" required="true">',
   ])('preserves an empty required author default: %s', (source) => {
@@ -416,6 +417,31 @@ describe('local state deterministic output', () => {
 });
 
 describe('local state application', () => {
+  it.each([false, true])('restores a choice and its option-producing range slot atomically (adapted runtime: %s)', (adapted) => {
+    const document = compile([
+      '<range-slider label="Range" bind-start="low" bind-end="high" min="0" max="100">',
+      '<select bind="choice" label="Choice" options="{{ low < 50 ? [\'A\', \'B\'] : [\'C\', \'D\'] }}"></select>',
+    ].join('\n'));
+    const file = createLocalStateFile(document, { low: 75, high: 100, choice: 'D' });
+    const runtime = createLocalRuntime(document);
+    const target = adapted ? { ...runtime } : runtime;
+    try {
+      const updates: Readonly<Record<string, LocalValue>>[] = [];
+      runtime.subscribe(() => updates.push(runtime.getParameters()));
+      const before = runtime.snapshot();
+      const invalid = createLocalStateFile(document, { ...file.parameters, choice: 'A' });
+      expect(applyLocalState(target, invalid)).not.toEqual([]);
+      expect(runtime.snapshot()).toBe(before);
+      expect(updates).toEqual([]);
+
+      expect(resolveLocalState(document, file)).toMatchObject({ ok: true, state: file.parameters });
+      expect(applyLocalState(target, file)).toEqual([]);
+      expect(updates).toEqual([file.parameters]);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('normalizes arrays and slot values and leaves anonymous controls untouched', () => {
     const document = compile(SOURCE);
     const live = createLocalRuntime(document);

@@ -17,7 +17,7 @@ import {
   type LocalValue,
 } from '../../react/component-utils';
 import { DataTableFailureError, type DataTableFailure } from './data-table-model';
-import { transformStageFor } from '../../local/evaluation/expression/compile';
+import { createTransformStage, currentTransformStage, withTransformStage } from '../../local/evaluation/expression/transform-budget';
 import {
   DATA_TABLE_ALIGNMENTS,
   buildDataTableModel,
@@ -202,28 +202,25 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
       evaluate: (expression: string): LocalValue =>
         context.runtime.evaluate(expression) as LocalValue,
     };
-    // Tables and charts rendered for one document revision share the stage, so
-    // their transform work draws on one render-wide budget.
-    const stage = transformStageFor(
-      context.runtime.identity,
-      context.runtime.snapshot().revision,
-    );
-    try {
-      const rows = evaluateDataTableRows(runtime, parsed.table.rows, stage);
-      return buildDataTableModel({
-        rows,
-        columns: parsed.table.columns,
-        keyExpression: parsed.table.key,
-        maxRows: parsed.table.maxRows,
-        ...(emptyText !== '' ? { emptyText } : {}),
-        ...(parsed.table.rowAlign !== undefined ? { rowAlign: parsed.table.rowAlign } : {}),
-        runtime,
-        stage,
-      });
-    } catch (cause) {
-      const failure = cause instanceof DataTableFailureError ? cause.failure : 'rows';
-      return { ok: false, failure };
-    }
+    const stage = currentTransformStage() ?? createTransformStage();
+    return withTransformStage(stage, () => {
+      try {
+        const rows = evaluateDataTableRows(runtime, parsed.table.rows, stage);
+        return buildDataTableModel({
+          rows,
+          columns: parsed.table.columns,
+          keyExpression: parsed.table.key,
+          maxRows: parsed.table.maxRows,
+          ...(emptyText !== '' ? { emptyText } : {}),
+          ...(parsed.table.rowAlign !== undefined ? { rowAlign: parsed.table.rowAlign } : {}),
+          runtime,
+          stage,
+        });
+      } catch (cause) {
+        const failure = cause instanceof DataTableFailureError ? cause.failure : 'rows';
+        return { ok: false, failure };
+      }
+    });
   }, [context, parsed, emptyText]);
 
   const interactive = view.mode !== 'static';

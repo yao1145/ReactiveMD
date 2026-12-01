@@ -10,6 +10,7 @@ import {
 } from '../src/local/evaluation/expression/compile';
 import { buildDataTableModel } from '../src/components/table/data-table-model';
 import { LocalDocumentView } from '../src/react/rendering/document/LocalDocumentView';
+import { renderLocalStaticDocument } from '../src/react/server';
 import type { LocalDocument, LocalValue, LocalValueKind } from '../src/local/types';
 
 /* --------------------------------------------------------------- helpers */
@@ -306,6 +307,45 @@ describe('array transform failures in tables', () => {
 /* ---------------------------------------------------------------- budgets */
 
 describe('array transform budgets', () => {
+  it('gives independent evaluations and server renders their own budget', () => {
+    const expression = 'len(map(range(0, 10000), item + 1))';
+    const source = Array.from({ length: 45 }, (_, index) => `Block ${index}: {{ ${expression} }}`).join('\n\n');
+    const document = compile(source);
+    const runtime = createLocalRuntime(document);
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = renderLocalStaticDocument({ document, runtime });
+        expect(result.ok).toBe(true);
+        if (!result.ok) throw new Error('Expected a static document');
+        expect(result.markup.match(/>10000<\/span>/g)).toHaveLength(45);
+        expect(result.markup).not.toContain('local-error');
+      }
+      for (let attempt = 0; attempt < 85; attempt += 1) {
+        expect(runtime.evaluate(expression)).toBe(10000);
+      }
+      expect(runtime.snapshot().revision).toBe(0);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('bounds the total work within each server render', () => {
+    const source = Array.from({ length: 85 }, (_, index) =>
+      `Block ${index}: {{ len(map(range(0, 10000), item + 1)) }}`).join('\n\n');
+    const document = compile(source);
+    const runtime = createLocalRuntime(document);
+    try {
+      const result = renderLocalStaticDocument({ document, runtime });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('Expected a static document');
+      expect(result.markup).toContain('local-error');
+      expect(result.markup).toContain('>10000</span>');
+      expect(runtime.evaluate('len(map(range(0, 10000), item + 1))')).toBe(10000);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('fails one expression when shared iterations overflow', () => {
     const parts = Array.from(
       { length: 6 },

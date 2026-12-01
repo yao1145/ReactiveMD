@@ -68,7 +68,7 @@ export function validateDynamicOptions(document: CompileState, reject?: (node: L
     const state = attributeReports(document, entry.node, reject);
     const options = fullExpressionAttribute(attrs.options, 'local.dynamic-options', entry.name, 'options', state);
     if (!options) continue;
-    const result = validateScopedExpression(state, options.expression, options.base, env, true);
+    const result = validateScopedExpression(state, options.expression, options.base, env, true, { node: entry.node, name: 'options' });
     if (result && result.kind !== 'array'
       && !(result.kind === 'number-array' && isEmptyOptionExpression(options.expression, document))) {
       state.report(
@@ -106,7 +106,7 @@ export function validateGeneratedCharts(document: CompileState, reject?: (node: 
     let itemKind: LocalValueKind = 'string';
     let rowsInferred = false;
     if (rows) {
-      const result = validateScopedExpression(state, rows.expression, rows.base, env, true);
+      const result = validateScopedExpression(state, rows.expression, rows.base, env, true, { node: entry.node, name: 'rows' });
       if (result?.kind === 'array') {
         itemKind = 'string';
         rowsInferred = true;
@@ -124,6 +124,7 @@ export function validateGeneratedCharts(document: CompileState, reject?: (node: 
 
     const rowEnv: Record<string, LocalValueKind> = { ...env, item: itemKind, index: 'number' };
     const labels: string[] = [];
+    const stringColumns = new Map<string, LocalNode['range']>();
     for (const column of columns) {
       const columnAttrs = document.attrs.get(column.id) ?? {};
       if (columnAttrs.summary) {
@@ -146,8 +147,10 @@ export function validateGeneratedCharts(document: CompileState, reject?: (node: 
       }
       const value = fullExpressionAttribute(columnAttrs.value, 'local.data-table.value', 'column', 'value', state);
       if (!value) continue;
-      const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred);
-      if (result && result.kind !== null && result.kind !== 'string' && result.kind !== 'number') {
+      const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred, { node: column, name: 'value' });
+      if (result?.kind === 'string') {
+        stringColumns.set(labelText, column.range);
+      } else if (result && result.kind !== null && result.kind !== 'number' && result.kind !== 'null') {
         state.report(
           'local.data-table.value',
           `<column> value must evaluate to a string, number or null, but it evaluates to ${typeName(result.kind)}.`,
@@ -177,7 +180,8 @@ export function validateGeneratedCharts(document: CompileState, reject?: (node: 
       }
     }
     const kind = staticAttributeString(entry, attrs, 'kind') ?? 'bar';
-    if (kind === 'donut' || kind === 'pie') {
+    const sliceChart = kind === 'donut' || kind === 'pie';
+    if (sliceChart) {
       if (labels.length < 2) {
         state.report('local.chart.column', { key: 'local.chart.column.donut-columns' }, entry.node.range.start, entry.node.range.end);
       } else if (yNames.length > 1) {
@@ -187,6 +191,17 @@ export function validateGeneratedCharts(document: CompileState, reject?: (node: 
       }
     } else if (yNames.length === 0 && labels.length < 2) {
       state.report('local.chart.column', { key: 'local.chart.column.needs-numeric' }, entry.node.range.start, entry.node.range.end);
+    }
+
+    const xColumn = labels.includes(xName) ? xName : labels[0];
+    const defaultSeries = sliceChart ? labels.slice(1, 2) : labels.filter(label => label !== xColumn);
+    const numericColumns = new Set(yNames.length ? yNames : defaultSeries);
+    if (kind === 'scatter' && xColumn !== undefined) numericColumns.add(xColumn);
+    for (const name of numericColumns) {
+      const range = stringColumns.get(name);
+      if (range) {
+        state.report('local.chart.numeric', { key: 'chart.generatedNumericExpression', params: { name } }, range.start, range.end);
+      }
     }
   }
 }
@@ -253,7 +268,7 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
     let itemKind: LocalValueKind = 'string';
     let rowsInferred = false;
     if (rows) {
-      const result = validateScopedExpression(state, rows.expression, rows.base, env, true);
+      const result = validateScopedExpression(state, rows.expression, rows.base, env, true, { node: entry.node, name: rule.rows });
       if (result?.kind === 'array') {
         itemKind = 'string';
         rowsInferred = true;
@@ -272,7 +287,7 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
     const rowEnv: Record<string, LocalValueKind> = { ...env, item: itemKind, index: 'number' };
     const rowAlign = fullExpressionAttribute(attrs['row-align'], 'local.data-table.row-align', entry.name, 'row-align', state);
     if (rowAlign) {
-      const result = validateScopedExpression(state, rowAlign.expression, rowAlign.base, rowEnv, rowsInferred);
+      const result = validateScopedExpression(state, rowAlign.expression, rowAlign.base, rowEnv, rowsInferred, { node: entry.node, name: 'row-align' });
       if (result && result.kind !== null && result.kind !== 'string') {
         state.report(
           'local.data-table.row-align',
@@ -283,7 +298,7 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
     }
     const key = fullExpressionAttribute(attrs[rule.key], 'local.data-table.key', entry.name, rule.key, state);
     if (key) {
-      const result = validateScopedExpression(state, key.expression, key.base, rowEnv, rowsInferred);
+      const result = validateScopedExpression(state, key.expression, key.base, rowEnv, rowsInferred, { node: entry.node, name: rule.key });
       if (result) {
         const dependencies = result.compiled.dependencies;
         if (!dependencies.includes('item')) {
@@ -319,7 +334,7 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
       }
       const value = fullExpressionAttribute(columnAttrs[rule.childValue], 'local.data-table.value', rule.child, rule.childValue, state);
       if (!value) continue;
-      const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred);
+      const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred, { node: column, name: rule.childValue });
       if (entry.definition?.id === 'reactive-md/data-table' && entry.definition.replaces === undefined
         && (columnAttrs.summary?.value === 'sum' || columnAttrs.summary?.value === 'average') && result?.kind
         && result.kind !== 'number' && result.kind !== 'null') {
@@ -417,7 +432,7 @@ export function validateValidations(document: CompileState, reject?: (node: Loca
         );
       } else if (full.expression) {
         expression = full.expression;
-        const result = validateScopedExpression(state, expression, when.offset + full.start, env, true);
+        const result = validateScopedExpression(state, expression, when.offset + full.start, env, true, { node, name: rule.when });
         if (result) {
           dependencies = [...result.compiled.dependencies];
           if (result.kind !== null && result.kind !== 'boolean') {

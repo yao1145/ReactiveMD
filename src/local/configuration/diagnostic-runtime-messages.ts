@@ -276,6 +276,10 @@ export const LOCAL_RUNTIME_DIAGNOSTIC_MESSAGES = {
     en: 'Chart column "{name}" requires a number in row {row}, but the expression evaluates to {kind}.',
     zh: '图表列“{name}”第 {row} 行需要数字，但表达式结果为 {kind}。',
   },
+  'chart.generatedNumericExpression': {
+    en: 'Chart column "{name}" requires a number, but the column expression evaluates to text.',
+    zh: '图表列“{name}”需要数字，但列表达式结果为文本。',
+  },
   'timeline.numericExpression': {
     en: 'Timeline column "{name}" requires a number in row {row}, but the expression evaluates to {kind}.',
     zh: '时间线列“{name}”第 {row} 行需要数字，但表达式结果为 {kind}。',

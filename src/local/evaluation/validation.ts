@@ -7,8 +7,8 @@ import type { Diagnostic, LocalValidation, SourceRange } from '../types';
  *
  * The compiler publishes `LocalDocument.validations` in source order; the
  * runtime evaluates each rule independently against the current revision and
- * reports two stable diagnostic codes. Renderers must not infer extra fields:
- * a failed rule is identified by its tag range (`LocalValidation.range`).
+ * reports two stable diagnostic codes. Diagnostics carry the compiled rule's
+ * node ID because macro instances can share the same authored range.
  */
 
 /** A rule whose `when` expression evaluated to `false`. */
@@ -18,6 +18,25 @@ export const LOCAL_VALIDATION_EXPRESSION_CODE = 'local.validation.expression';
 
 /** Visible substitute when the rule message itself cannot be interpolated. */
 export const LOCAL_VALIDATION_FALLBACK_MESSAGE = 'Validation failed.';
+
+export function validationRangeKey(range: SourceRange): string {
+  return `${range.start}:${range.end}`;
+}
+
+/** Null marks a range shared by several rules and unusable for legacy diagnostics. */
+export function validationRuleIndicesByRange(rules: readonly LocalValidation[]): ReadonlyMap<string, number | null> {
+  const indices = new Map<string, number | null>();
+  for (const [index, rule] of rules.entries()) {
+    const key = validationRangeKey(rule.range);
+    indices.set(key, indices.has(key) ? null : index);
+  }
+  return indices;
+}
+
+export function validationDiagnosticNodeId(diagnostic: Pick<Diagnostic, 'details'>): string | undefined {
+  const nodeId = diagnostic.details?.validationNodeId;
+  return typeof nodeId === 'string' ? nodeId : undefined;
+}
 
 /** Apply the shared diagnostic message budget with the existing ellipsis style. */
 export function boundLocalDiagnosticMessage(message: string): string {
@@ -60,14 +79,12 @@ export function isLocalValidation(rule: unknown): rule is LocalValidation {
 }
 
 /**
- * Build a runtime diagnostic anchored at the validation tag. `range` comes
- * from the compiled metadata, so renderers can match the diagnostic back to
- * the tag node without any extra field.
+ * Build a runtime diagnostic with the authored location and compiled identity.
  */
 export function validationDiagnostic(
   source: string,
   lineStarts: readonly number[],
-  range: SourceRange,
+  { range, nodeId }: Pick<LocalValidation, 'range' | 'nodeId'>,
   code: string,
   message: string,
 ): Diagnostic {
@@ -88,5 +105,6 @@ export function validationDiagnostic(
     range: { start, end },
     line: low + 1,
     column: start - lineStarts[low] + 1,
+    ...(typeof nodeId === 'string' ? { details: { validationNodeId: nodeId } } : {}),
   };
 }

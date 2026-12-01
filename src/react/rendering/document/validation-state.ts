@@ -1,7 +1,13 @@
 import type { Localize } from '../../localization';
 import { useRef } from 'react';
 import type { Diagnostic, LocalDocument, LocalNode, LocalRuntime } from '../../../local/types';
-import { LOCAL_VALIDATION_EXPRESSION_CODE, LOCAL_VALIDATION_FAILED_CODE } from '../../../local/evaluation/validation';
+import {
+  LOCAL_VALIDATION_EXPRESSION_CODE,
+  LOCAL_VALIDATION_FAILED_CODE,
+  validationDiagnosticNodeId,
+  validationRangeKey,
+  validationRuleIndicesByRange,
+} from '../../../local/evaluation/validation';
 import { localCodeUnitPrefix } from '../../../local/source/source-context';
 
 export interface LocalValidationHint {
@@ -18,7 +24,7 @@ export interface LocalValidationField {
 }
 
 export interface LocalValidationState {
-  /** The hint for a rendered `<validation>` tag, matched by tag range. */
+  /** The hint for a rendered `<validation>` tag, matched by compiled node ID. */
   hintFor(node: LocalNode): LocalValidationHint | null;
   /** Current failing hints attached to a bound control/slot group. */
   fieldFor(node: LocalNode): LocalValidationField;
@@ -33,10 +39,6 @@ export const NO_VALIDATIONS: LocalValidationState = {
   hintFor: () => null,
   fieldFor: () => NO_VALIDATION_FIELD,
 };
-
-function validationRangeKey(range: { start: number; end: number }): string {
-  return `${range.start}:${range.end}`;
-}
 
 function boundedValidationText(message: string): string {
   return message.length > VALIDATION_MESSAGE_BUDGET
@@ -67,6 +69,8 @@ export function createValidationState(
   }
 
   const byRange = new Map<string, Diagnostic>();
+  const byNode = new Map<string, Diagnostic>();
+  const ruleIndices = validationRuleIndicesByRange(rules);
   for (const diagnostic of diagnostics ?? []) {
     if (
       diagnostic.code !== LOCAL_VALIDATION_FAILED_CODE
@@ -74,7 +78,9 @@ export function createValidationState(
     ) {
       continue;
     }
-    byRange.set(validationRangeKey(diagnostic.range), diagnostic);
+    const nodeId = validationDiagnosticNodeId(diagnostic);
+    if (nodeId !== undefined) byNode.set(nodeId, diagnostic);
+    else byRange.set(validationRangeKey(diagnostic.range), diagnostic);
   }
 
   const hintsByNode = new Map<string, LocalValidationHint>();
@@ -85,7 +91,7 @@ export function createValidationState(
 
   for (const [index, rule] of rules.entries()) {
     const key = validationRangeKey(rule.range);
-    const diagnostic = byRange.get(key);
+    const diagnostic = byNode.get(rule.nodeId) ?? (ruleIndices.get(key) === index ? byRange.get(key) : undefined);
     const error = diagnostics === null || diagnostic?.code === LOCAL_VALIDATION_EXPRESSION_CODE;
     const failed = diagnostic?.code === LOCAL_VALIDATION_FAILED_CODE;
     const message = failed
@@ -102,7 +108,7 @@ export function createValidationState(
       message,
     };
     hintsByNode.set(rule.nodeId, hint);
-    hintsByRange.set(key, hint);
+    if (ruleIndices.get(key) === index) hintsByRange.set(key, hint);
     if (!failed && !error) continue;
 
     for (const name of rule.fields ?? []) {
@@ -120,7 +126,7 @@ export function createValidationState(
 
   return {
     hintFor(node: LocalNode): LocalValidationHint | null {
-      return hintsByRange.get(validationRangeKey(node.range)) ?? hintsByNode.get(node.id) ?? null;
+      return hintsByNode.get(node.id) ?? hintsByRange.get(validationRangeKey(node.range)) ?? null;
     },
     fieldFor(node: LocalNode): LocalValidationField {
       const ids = fields.get(node.id);

@@ -34,8 +34,8 @@ import { ExtendedHtmlFragment } from './ExtendedHtmlFragment';
 import { StaticExternalSlot } from './StaticExternalSlot';
 import { StaticHostData } from './StaticHostData';
 import { splitHtmlDetailsChildren } from '../../../local/html/html-details';
-import { nextConditionalSiblingIndex } from '../../../local/parsing/conditional-branches';
 import { LocalBranchContext } from '../../component-utils';
+import { conditionalBranchReads, isConditionalBranch, type LenientPropRead } from '../../component-api';
 
 function headingTag(depth: number | undefined): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' {
   const level = Math.min(6, Math.max(1, depth ?? 1));
@@ -146,6 +146,7 @@ interface LocalBlockProps {
   env: RenderEnv;
   depValues: readonly LocalValue[] | null;
   resetToken: number;
+  condition?: LenientPropRead;
 }
 
 /**
@@ -154,30 +155,12 @@ interface LocalBlockProps {
  * block keeps the pre-memoization behavior of re-rendering on every revision.
  */
 function blockPropsEqual(previous: LocalBlockProps, next: LocalBlockProps): boolean {
-  return blockInputsEqual(previous, next);
+  return previous.condition === next.condition && blockInputsEqual(previous, next);
 }
 
-const LocalBlock = memo(function LocalBlock({ node, index, visible, env }: LocalBlockProps) {
-  return renderNode(env, node, index, visible, true);
+const LocalBlock = memo(function LocalBlock({ node, index, visible, env, condition }: LocalBlockProps) {
+  return renderNode(env, node, index, visible, true, condition);
 }, blockPropsEqual);
-
-function isBranch(node: LocalNode | undefined, name: 'if' | 'else'): node is LocalNode {
-  return node?.type === 'component' && node.name === name;
-}
-
-/** A failed condition ends the chain without showing a branch. */
-function branchSelection(env: ProjectionEnv, node: LocalNode): boolean | null {
-  const raw = node.attrs?.when;
-  if (raw === undefined) return null;
-  if ('runtime' in env) {
-    if (!FULL_EXPRESSION.test(raw) && raw !== 'true' && raw !== 'false') return null;
-    const read = readBooleanAttr(env.runtime, node, 'when', false);
-    return read.ok ? read.value : null;
-  }
-  if (raw === 'true') return true;
-  if (raw === 'false') return false;
-  return null;
-}
 
 function LocalBranchProvider({ elseId, selection, children }: {
   elseId: string;
@@ -186,34 +169,6 @@ function LocalBranchProvider({ elseId, selection, children }: {
 }) {
   const value = useMemo(() => ({ elseId, shown: selection === true, error: selection === null }), [elseId, selection]);
   return <LocalBranchContext.Provider value={value}>{children}</LocalBranchContext.Provider>;
-}
-
-function renderConditionalSiblings(
-  env: ProjectionEnv,
-  nodes: readonly LocalNode[],
-  renderOne: (node: LocalNode, index: number) => ReactNode,
-  renderElse: (node: LocalNode, index: number, selection: boolean | null) => ReactNode,
-): ReactNode[] {
-  const output: ReactNode[] = [];
-  for (let index = 0; index < nodes.length; index += 1) {
-    const node = nodes[index];
-    output.push(renderOne(node, index));
-    if (!isBranch(node, 'if')) continue;
-    let next = nextConditionalSiblingIndex(nodes, index);
-    if (!isBranch(nodes[next], 'else')) continue;
-    let remaining = branchSelection(env, node) === false;
-    while (isBranch(nodes[next], 'else')) {
-      const branch = nodes[next];
-      const fallback = branch.attrs?.when === undefined;
-      const selection = remaining ? (fallback ? true : branchSelection(env, branch)) : false;
-      output.push(renderElse(branch, next, selection));
-      index = next;
-      if (fallback) break;
-      remaining = remaining && selection === false;
-      next = nextConditionalSiblingIndex(nodes, next);
-    }
-  }
-  return output;
 }
 
 /**
@@ -249,13 +204,15 @@ export function renderNodes(
   block = true,
 ): ReactNode {
   if (!nodes || nodes.length === 0) return null;
+  const definitionFor = (name: string) => env.definitions.get(name);
   if (!('runtime' in env)) {
-    return renderConditionalSiblings(
-      env,
-      nodes,
-      (node, index) => renderNode(env, node, index, visible, block),
-      (node, index, selection) => renderStaticElse(env, node, nodeKey(env, node, index), visible, selection),
-    );
+    const reads = conditionalBranchReads(nodes, definitionFor, env.staticRuntime);
+    return nodes.map((node, index) => {
+      const branch = reads.get(node)?.();
+      return branch && isConditionalBranch(node, 'else', definitionFor)
+        ? renderStaticElse(env, node, nodeKey(env, node, index), visible, branch.selection)
+        : renderNode(env, node, index, visible, block);
+    });
   }
   // Inline content gets no boundary: it is recreated inside its owning block.
   if (!block) return nodes.map((node, index) => renderNode(env, node, index, visible, false));
@@ -270,7 +227,7 @@ export function renderNodes(
     currentState = null;
   }
   const state = currentState;
-  const renderOne = (node: LocalNode, index: number): ReactNode => {
+  const renderOne = (node: LocalNode, index: number, condition?: LenientPropRead): ReactNode => {
     const deps: NodeDependencies | undefined = env.dependencies.get(node.id);
     const depValues = deps == null || state === null || resetTokens === null
       ? null : deps.map((key) => state[key]);
@@ -284,14 +241,20 @@ export function renderNodes(
         env={env}
         depValues={depValues}
         resetToken={resetToken}
+        condition={condition}
       />
     );
   };
-  return renderConditionalSiblings(env, nodes, renderOne, (node, index, selection) => (
-    <LocalBranchProvider key={nodeKey(env, node, index)} elseId={node.id} selection={selection}>
-      {renderOne(node, index)}
-    </LocalBranchProvider>
-  ));
+  const reads = conditionalBranchReads(nodes, definitionFor, env.runtime);
+  return nodes.map((node, index) => {
+    const branch = reads.get(node)?.();
+    const rendered = renderOne(node, index, branch?.condition);
+    return branch && isConditionalBranch(node, 'else', definitionFor) ? (
+      <LocalBranchProvider key={nodeKey(env, node, index)} elseId={node.id} selection={branch.selection}>
+        {rendered}
+      </LocalBranchProvider>
+    ) : rendered;
+  });
 }
 
 /**
@@ -567,6 +530,7 @@ function renderNode(
   index: number,
   visible: boolean,
   block = true,
+  condition?: LenientPropRead,
 ): ReactNode {
   const key = nodeKey(env, node, index);
   const chain=renderDeepContainerChain(env,node,visible,key);
@@ -583,7 +547,7 @@ function renderNode(
     }
     return (
       <LocalErrorBoundary key={key} revision={runtimeRevision(env.runtime)}>
-        {renderComponent(env, node, visible)}
+        {renderComponent(env, node, visible, condition)}
       </LocalErrorBoundary>
     );
   }
@@ -1001,6 +965,7 @@ function renderComponent(
   env: RenderEnv,
   node: LocalNode,
   visible: boolean,
+  condition?: LenientPropRead,
 ): ReactNode {
   const name = node.name ?? '';
   // Computed/const/external declarations are document metadata, not rendered
@@ -1010,9 +975,11 @@ function renderComponent(
   const renderer = env.componentRenderer ?? env.extensionRenderer;
   if (renderer) {
     try {
+      const environment = extensionEnvironment(env, node, visible, renderNodes, renderInlineNodes);
+      if (condition) environment.branchCondition = condition;
       return createElement(Fragment, {
         key: env.stableComponentKeys ? undefined : node.id,
-      }, renderer(node, extensionEnvironment(env, node, visible, renderNodes, renderInlineNodes)));
+      }, renderer(node, environment));
     } catch (error) {
       if (!(error instanceof LocalReactExtensionMissingError)) throw error;
     }

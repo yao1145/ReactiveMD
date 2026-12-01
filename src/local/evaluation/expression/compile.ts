@@ -265,5 +265,5 @@ export function templateDependencies(template: string): string[] {
 
 export { LocalExpressionError, BUILTIN_SET, CONSTANTS, FORBIDDEN_NAMES, VALID_KINDS, RESERVED_NAMES, MAX_AST_NODES, MAX_PARSE_DEPTH, MAX_AST_DEPTH, MAX_EVAL_STEPS, MAX_EVAL_DEPTH, MAX_STRING_LENGTH, MAX_TRANSFORM_DEPTH, MAX_TRANSFORM_ITERATIONS, MAX_TRANSFORM_WORK, MAX_TRANSFORM_STAGE_WORK, arrayValueProblem, localValueBudgetIssue, localValueBudgetError } from "./values";
 export type { BuiltinName } from "./values";
-export { createTransformStage, shareTransformStageKey, transformStageFor, transformStageKeyOf } from './transform-budget';
+export { createTransformStage } from './transform-budget';
 export type { TransformStage } from './transform-budget';

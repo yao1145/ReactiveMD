@@ -410,7 +410,7 @@ Transform results are arrays and feed every existing array position: `len`, inde
 | Transform iterations | 50,000 | All transforms in one expression |
 | Transform nesting | 3 levels | Transform calls that enclose one position |
 | Transform work | 1,000,000 units | All transforms in one expression |
-| Stage work | 5,000,000 units | Each compilation evaluation, runtime transaction or document render; renders of one document revision share the stage, and a standalone table build uses the same limit |
+| Stage work | 5,000,000 units | Each compilation evaluation, runtime transaction, server document render, or independent table or chart build |
 
 Work units count AST visits, array elements read or created, and string code units read or created. `MAX_EVAL_STEPS` continues to limit AST visits per outer expression and per condition, projection or key evaluation.
 

@@ -10,6 +10,7 @@ import {
 } from '../../../local/compilation/dependencies';
 import {walkLocalNodes} from '../../../local/source/source-context';
 import { anchorRuleAttributes } from '../../../local/parsing/heading-anchors';
+import { validationDiagnosticNodeId, validationRangeKey, validationRuleIndicesByRange } from '../../../local/evaluation/validation';
 
 /**
  * Projections and memoization used to keep a rendered document's memo boundaries stable
@@ -140,25 +141,19 @@ export function validationProjectionKey(document: LocalDocument): string {
 }
 
 /**
- * Semantic signature of validation results. Each diagnostic is identified by
- * its rule index (matched through the freshly compiled rule ranges, so source
- * offsets may move), then by code and message. This keeps prose shifts stable
- * while still distinguishing "the same message now belongs to another rule".
+ * Semantic signature of validation results. The rule's node ID distinguishes
+ * macro instances even when the code, message and authored range coincide.
  */
 export function validationDiagnosticKey(
   document: LocalDocument,
-  diagnostics: readonly { code: string; message: string; range: { start: number; end: number } }[],
+  diagnostics: readonly Pick<Diagnostic, 'code' | 'message' | 'range' | 'details'>[],
 ): string {
-  const ruleByRange = new Map<string, number>();
   const rules = Array.isArray(document.validations) ? document.validations : [];
-  for (let index = 0; index < rules.length; index += 1) {
-    const range = rules[index].range;
-    ruleByRange.set(`${range.start}:${range.end}`, index);
-  }
+  const ruleByRange = validationRuleIndicesByRange(rules);
   return diagnostics
     .map((item) => {
-      const rule = ruleByRange.get(`${item.range.start}:${item.range.end}`);
-      return `${rule ?? item.range.start}:${item.code}\u0000${item.message}`;
+      const rule = validationDiagnosticNodeId(item) ?? ruleByRange.get(validationRangeKey(item.range)) ?? item.range.start;
+      return `${rule}:${item.code}\u0000${item.message}`;
     })
     .join('\u0001');
 }

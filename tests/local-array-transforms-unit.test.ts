@@ -8,10 +8,8 @@ import {
   RESERVED_NAMES,
   compileExpression,
   createTransformStage,
-  shareTransformStageKey,
-  transformStageFor,
-  transformStageKeyOf,
 } from '../src/local/evaluation/expression/compile';
+import { currentTransformStage, withTransformStage } from '../src/local/evaluation/expression/transform-budget';
 import type { LocalValue, LocalValueKind } from '../src/local';
 
 function failure(run: () => unknown): LocalExpressionError {
@@ -283,25 +281,18 @@ describe('transform budgets', () => {
     expect(untouched.work).toBe(0);
   });
 
-  it('keeps one stage per runtime key and revision', () => {
-    const runtime = {};
-    const first = transformStageFor(runtime, 1);
-    expect(transformStageFor(runtime, 1)).toBe(first);
-    first.work = 42;
-    const second = transformStageFor(runtime, 2);
-    expect(second).not.toBe(first);
-    expect(second.work).toBe(0);
-    expect(transformStageFor(runtime, 1)).not.toBe(first);
-    expect(transformStageFor(runtime, 1).work).toBe(0);
-  });
-
-  it('shares one stage between a runtime and its registered identity', () => {
-    const runtime = {};
-    const identity = {};
-    expect(transformStageKeyOf(runtime)).toBe(runtime);
-    shareTransformStageKey(runtime, identity);
-    expect(transformStageKeyOf(runtime)).toBe(identity);
-    expect(transformStageFor(transformStageKeyOf(runtime), 1))
-      .toBe(transformStageFor(identity, 1));
+  it('restores the outer stage after nested work fails', () => {
+    const outer = createTransformStage();
+    const inner = createTransformStage();
+    expect(currentTransformStage()).toBeUndefined();
+    withTransformStage(outer, () => {
+      expect(currentTransformStage()).toBe(outer);
+      expect(() => withTransformStage(inner, () => {
+        expect(currentTransformStage()).toBe(inner);
+        throw new Error('Render failed');
+      })).toThrow('Render failed');
+      expect(currentTransformStage()).toBe(outer);
+    });
+    expect(currentTransformStage()).toBeUndefined();
   });
 });

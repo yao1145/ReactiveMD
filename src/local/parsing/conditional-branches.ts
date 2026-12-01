@@ -27,3 +27,12 @@ export function nextConditionalSiblingIndex(nodes: readonly LocalNode[], index: 
   }
   return -1;
 }
+
+export function conditionalBranchIssue(nodes: readonly LocalNode[], index: number): 'without-if' | 'duplicate' | undefined {
+  const previous = nodes[previousConditionalSiblingIndex(nodes, index)];
+  if (previous?.type === 'component' && previous.name === 'if') return;
+  if (previous?.type === 'component' && previous.name === 'else') {
+    return previous.attrs?.when === undefined ? 'duplicate' : undefined;
+  }
+  return 'without-if';
+}

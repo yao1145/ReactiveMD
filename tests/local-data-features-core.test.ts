@@ -120,6 +120,36 @@ describe('generated data schema', () => {
     expect(invalidMax.diagnostics.map((item) => item.code)).not.toContain('local.budget.data-table.rows');
   });
 
+  it.each([
+    ['kind="bar" x="Category" y="Value"', 'Value', "'text'"],
+    ['kind="bar" x="Value"', 'Category', 'index + 1'],
+    ['kind="scatter" y="Value"', 'Category', 'index + 1'],
+    ['kind="pie"', 'Value', "'text'"],
+  ])('requires numbers in the numeric columns of a generated chart with %s', (attrs, label, value) => {
+    const categoryColumn = '<column label="Category" value="{{ item }}">';
+    const valueColumn = `<column label="Value" value="{{ ${value} }}">`;
+    const source = [`<chart rows="{{ ['A', 'B'] }}" ${attrs}>`, categoryColumn, valueColumn, '</chart>'].join('\n');
+    const result = compileLocal(source);
+    expect(result.ok).toBe(false);
+    const diagnostic = result.diagnostics.find(item => item.code === 'local.chart.numeric');
+    expect(diagnostic?.message).toContain(`"${label}"`);
+    expect(diagnostic && source.slice(diagnostic.range.start, diagnostic.range.end))
+      .toBe(label === 'Category' ? categoryColumn : valueColumn);
+  });
+
+  it('allows null gaps alongside numbers in generated chart series', () => {
+    const result = compileLocal([
+      '<external name="labels" type="string-array">',
+      '<chart rows="{{ labels }}">',
+      '<column label="Label" value="{{ item }}">',
+      '<column label="Missing series" value="{{ null }}">',
+      '<column label="Partial series" value="{{ index == 0 ? null : index }}">',
+      '</chart>',
+    ].join('\n'));
+    expect(result.diagnostics).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+
   it('validates static currency and locale column attributes', () => {
     expect(codes([
       '<chart rows="{{ range(1, 3) }}">',

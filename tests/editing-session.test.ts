@@ -16,6 +16,23 @@ function canonical(result:LocalCompileResult):unknown {
 }
 
 describe('persistent editing sessions',()=>{
+  it('checks conditional adjacency across edited Markdown between unchanged blocks', () => {
+    const session = createLocalCompileSession();
+    const before = '<if when="{{ true }}">First.</if>\n\n\n\n<else>Second.</else>\n\nParagraph one.\n\nParagraph two.';
+    const unrelatedEdit = before.replace('Paragraph two.', 'Updated paragraph two.');
+    const separated = unrelatedEdit.replace('\n\n\n\n', '\n\nSeparator paragraph.\n\n');
+    try {
+      expect(session.compile(before).ok).toBe(true);
+      expect(canonical(session.compile(unrelatedEdit))).toEqual(canonical(compileLocal(unrelatedEdit)));
+      expect(session.stats.mode).toBe('incremental');
+      expect(compileLocal(separated).diagnostics).toContainEqual(expect.objectContaining({ code: 'local.else' }));
+      expect(canonical(session.compile(separated))).toEqual(canonical(compileLocal(separated)));
+      expect(canonical(session.compile(before))).toEqual(canonical(compileLocal(before)));
+    } finally {
+      session.dispose();
+    }
+  });
+
   const source=(n:number)=>`<slider bind="n" label="N" initial="${n}">\n\nFirst paragraph\n\nValue {{ n * 2 }}\n\nLast paragraph`;
   it('shares unchanged nodes internally and keeps public results independent',()=>{
     const session=createLocalCompileSession();

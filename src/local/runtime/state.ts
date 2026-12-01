@@ -7,9 +7,7 @@ import { sha256Utf16 } from '../../contracts/sha256-utf16';
 import { MACRO_SYMBOL_PREFIX } from '../evaluation/expression/internal-names';
 import type {
   Diagnostic,
-  LocalBinding,
   LocalDocument,
-  LocalNode,
   LocalRuntime,
   LocalValue,
 } from '../types';
@@ -481,123 +479,6 @@ export function parseLocalState(
 }
 
 /* ------------------------------------------------------------------ */
-/* Binding plans                                                       */
-/* ------------------------------------------------------------------ */
-
-interface PublicBindingPlan {
-  key: string;
-  binding: LocalBinding;
-  node?: LocalNode;
-  /** Set when the binding belongs to a multi-slot component. */
-  slot?: string;
-}
-
-interface SlotGroupPlan {
-  node: LocalNode;
-  slots: { slot: string; key: string }[];
-}
-
-interface BindingPlans {
-  plans: PublicBindingPlan[];
-  groups: SlotGroupPlan[];
-}
-
-function indexNodes(document: LocalDocument): Map<string, LocalNode> {
-  const index = new Map<string, LocalNode>();
-  const walk = (nodes: LocalNode[]): void => {
-    for (const node of nodes) {
-      index.set(node.id, node);
-      if (node.children) walk(node.children);
-    }
-  };
-  walk(document.nodes);
-  return index;
-}
-
-function collectBindingPlans(document: LocalDocument): BindingPlans {
-  const nodes = indexNodes(document);
-  const slotBindings = new Map<string, { node: LocalNode; slot: string }>();
-  const groups: SlotGroupPlan[] = [];
-
-  for (const [nodeId, slots] of Object.entries(document.bindingSlots ?? {})) {
-    const node = nodes.get(nodeId);
-    if (!node) continue;
-    const group: SlotGroupPlan = { node, slots: [] };
-    for (const [slot, key] of Object.entries(slots)) {
-      // Internal slots still belong to the group: seeding a temporary runtime
-      // from a live snapshot must restore them atomically with public slots.
-      group.slots.push({ slot, key });
-      if (!key.startsWith('@')) slotBindings.set(key, { node, slot });
-    }
-    if (group.slots.length) groups.push(group);
-  }
-
-  const plans: PublicBindingPlan[] = [];
-  for (const [key, binding] of Object.entries(document.bindings)) {
-    if (key.startsWith('@')) continue;
-    const slot = slotBindings.get(key);
-    if (slot) {
-      plans.push({ key, binding, node: slot.node, slot: slot.slot });
-      continue;
-    }
-    const owner = binding.owner && nodes.has(binding.owner)
-      ? binding.owner
-      : binding.nodeIds.find((id) => nodes.has(id));
-    plans.push({ key, binding, node: owner ? nodes.get(owner) : undefined });
-  }
-  return { plans, groups };
-}
-
-/**
- * Write a value map through the runtime. Single-value parameters go through
- * one atomic `setParameters` call, so every value is validated against the
- * complete incoming set: a dynamic constraint such as `max="{{ a }}"` sees the
- * imported `a`, not whatever value happened to be written first. Multi-slot
- * components are then written with `setMany`, which also restores their
- * internal `@` slots atomically with the public ones.
- */
-function writeValues(
-  runtime: LocalRuntime,
-  plans: BindingPlans,
-  values: Readonly<Record<string, LocalValue>>,
-): Diagnostic[] {
-  const diagnostics: Diagnostic[] = [];
-  const scalars: Record<string, LocalValue> = Object.create(null);
-
-  for (const plan of plans.plans) {
-    if (plan.slot !== undefined) continue;
-    if (!Object.hasOwn(values, plan.key)) continue;
-    if (!plan.node) {
-      diagnostics.push(diagnostic(
-        'local.state.document',
-        `The document has no component for parameter "${plan.key}".`,
-      ));
-      continue;
-    }
-    // The compiler allows an empty required field as an author default.
-    // Preserve values already present in the runtime without treating state
-    // restoration as a new user write that must satisfy required validation.
-    if (Object.is(runtime.get(plan.node), values[plan.key])) continue;
-    scalars[plan.key] = values[plan.key];
-  }
-  if (diagnostics.length) return diagnostics;
-  diagnostics.push(...runtime.setParameters(scalars));
-
-  for (const group of plans.groups) {
-    const payload: Record<string, LocalValue> = {};
-    let any = false;
-    for (const { slot, key } of group.slots) {
-      if (!Object.hasOwn(values, key)) continue;
-      payload[slot] = values[key];
-      any = true;
-    }
-    if (any) diagnostics.push(...runtime.setMany(group.node, payload));
-  }
-
-  return diagnostics;
-}
-
-/* ------------------------------------------------------------------ */
 /* Resolution                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -622,11 +503,10 @@ export interface LocalStateResolutionOptions {
   macroState?: unknown;
 }
 
-function resolveInternal(
+function readStateValues(
   document: LocalDocument,
-  input: string | unknown,
-  baseline?: Readonly<Record<string, LocalValue>>,
-  options?: LocalStateResolutionOptions,
+  input: unknown,
+  options?: Pick<LocalStateResolutionOptions, 'maxLength' | 'macroState'>,
 ): LocalStateResolution {
   const parsed = parseLocalState(input, options);
   if (!parsed.ok) return parsed;
@@ -644,16 +524,6 @@ function resolveInternal(
     };
   }
 
-  if (parsed.file.syntax !== LOCAL_SYNTAX_VERSION) {
-    return {
-      ok: false,
-      diagnostics: [diagnostic(
-        'local.state.syntax',
-        `This state file uses syntax "${parsed.file.syntax}", but this build accepts "${LOCAL_SYNTAX_VERSION}".`,
-      )],
-    };
-  }
-
   if (parsed.file.sourceDigest !== localSourceDigest(document.source)) {
     return {
       ok: false,
@@ -664,8 +534,7 @@ function resolveInternal(
     };
   }
 
-  const bindingPlans = collectBindingPlans(document);
-  const expected = new Set(bindingPlans.plans.map((plan) => plan.key));
+  const expected = new Set(Object.keys(document.bindings).filter(key => !key.startsWith('@')));
   const diagnostics: Diagnostic[] = [];
 
   for (const key of Object.keys(parsed.file.parameters)) {
@@ -688,11 +557,10 @@ function resolveInternal(
   }
   if (diagnostics.length) return { ok: false, diagnostics };
 
-  let macro: LocalMacroStateFile | undefined;
   if (options?.macroState !== undefined) {
     const parsedMacro = parseLocalMacroState(options.macroState, options);
     if (!parsedMacro.ok) return parsedMacro;
-    macro = parsedMacro.file;
+    const macro = parsedMacro.file;
     if (macro.sourceDigest !== sha256Utf16(document.source)) {
       return { ok: false, diagnostics: [diagnostic('local.state.macro.source', 'The macro state belongs to a different source.')] };
     }
@@ -700,11 +568,22 @@ function resolveInternal(
       return { ok: false, diagnostics: [diagnostic('local.state.macro.config', 'The macro state belongs to a different compilation configuration.')] };
     }
     const keys = macroBindingKeys(document);
-    if (keys.length !== Object.keys(macro.state).length || keys.some(key => !Object.hasOwn(parsedMacro.file.state, key))) {
+    if (keys.length !== Object.keys(macro.state).length || keys.some(key => !Object.hasOwn(macro.state, key))) {
       return { ok: false, diagnostics: [diagnostic('local.state.macro.bindings', 'The macro state does not match the private bindings of this document.')] };
     }
-    for (const key of keys) expected.add(key);
+    return { ok: true, file: parsed.file, state: { ...parsed.file.parameters, ...macro.state } };
   }
+
+  return { ok: true, file: parsed.file, state: parsed.file.parameters };
+}
+
+function resolveInternal(
+  document: LocalDocument,
+  input: unknown,
+  options?: LocalStateResolutionOptions,
+): LocalStateResolution {
+  const requested = readStateValues(document, input, options);
+  if (!requested.ok) return requested;
 
   let temporary: LocalRuntime;
   try {
@@ -717,32 +596,12 @@ function resolveInternal(
   }
 
   try {
-    if (macro) {
-      const candidate: Record<string, LocalValue> = {};
-      if (baseline) {
-        for (const key of Object.keys(document.bindings)) if (Object.hasOwn(baseline, key)) candidate[key] = baseline[key];
-      }
-      Object.assign(candidate, parsed.file.parameters, macro.state);
-      const errors = restoreLocalRuntimeValues(temporary, candidate);
-      return errors.length ? { ok: false, diagnostics: errors } : {
-        ok: true, file: parsed.file, state: publicStateSnapshot(temporary, [...expected].sort()),
-      };
-    }
-    if (baseline) {
-      // For applyLocalState, validate against the live runtime's current slot
-      // values so a public slot is checked against its anonymous counterpart.
-      const seed = writeValues(temporary, bindingPlans, baseline);
-      if (seed.length) return { ok: false, diagnostics: seed };
-    }
-
-    const errors = writeValues(temporary, bindingPlans, parsed.file.parameters);
+    const errors = restoreLocalRuntimeValues(temporary, requested.state);
     if (errors.length) return { ok: false, diagnostics: errors };
-
-    const expectedKeys = [...expected].sort();
     return {
       ok: true,
-      file: parsed.file,
-      state: publicStateSnapshot(temporary, expectedKeys),
+      file: requested.file,
+      state: publicStateSnapshot(temporary, Object.keys(requested.state).sort()),
     };
   } finally {
     temporary.dispose();
@@ -759,7 +618,7 @@ export function resolveLocalState(
   options?: LocalStateResolutionOptions,
 ): LocalStateResolution {
   try {
-    return resolveInternal(document, input, undefined, options);
+    return resolveInternal(document, input, options);
   } catch (error) {
     return {
       ok: false,
@@ -772,29 +631,15 @@ export function resolveLocalState(
 /* Application                                                         */
 /* ------------------------------------------------------------------ */
 
-/**
- * Validate the file against the document (using the runtime's current state as
- * the baseline) and then write the normalized public values. Multi-slot
- * components are written atomically with `setMany`.
- */
+/** Validate and apply public parameters and optional macro values as one runtime transaction. */
 export function applyLocalState(
   runtime: LocalRuntime,
   file: LocalStateFile,
   options?: Pick<LocalStateResolutionOptions, 'maxLength' | 'macroState'>,
 ): Diagnostic[] {
-  let resolution: LocalStateResolution;
   try {
-    resolution = resolveInternal(runtime.document, file, runtime.snapshot().state, {
-      ...options, externalValues: runtime.getExternalValues?.(),
-    });
-  } catch (error) {
-    return [diagnostic('local.state.invalid', `Cannot apply the local state: ${errorText(error)}`)];
-  }
-  if (!resolution.ok) return resolution.diagnostics;
-
-  try {
-    if (options?.macroState !== undefined) return restoreLocalRuntimeValues(runtime, resolution.state);
-    return writeValues(runtime, collectBindingPlans(runtime.document), resolution.state);
+    const requested = readStateValues(runtime.document, file, options);
+    return requested.ok ? restoreLocalRuntimeValues(runtime, requested.state) : requested.diagnostics;
   } catch (error) {
     return [diagnostic('local.state.invalid', `Cannot apply the local state: ${errorText(error)}`)];
   }

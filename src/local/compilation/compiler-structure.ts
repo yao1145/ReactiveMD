@@ -33,7 +33,7 @@ import {
 import { MAX_LOCAL_ARRAY_LENGTH, MAX_LOCAL_DATA_TABLE_COLUMNS } from '../../contracts/limits';
 import { closestName } from '../../contracts/schema-core';
 import { walkLocalNodes } from '../source/source-context';
-import { previousConditionalSiblingIndex } from '../parsing/conditional-branches';
+import { conditionalBranchIssue } from '../parsing/conditional-branches';
 import { usesDynamicOptions, usesGeneratedChart } from '../evaluation/choice-values';
 import type { CompileState } from './compiler-services';
 import { localComponentRequirement } from '../../sdk/manifest';
@@ -681,15 +681,8 @@ export function validateConditionalBranches(state: CompileState): void {
     for (let index = 0; index < nodes.length; index += 1) {
       const node = nodes[index];
       if (node.type === 'component' && node.name === 'else') {
-        const previousIndex = previousConditionalSiblingIndex(nodes, index);
-        const previous = previousIndex >= 0 ? nodes[previousIndex] : undefined;
-        if (previous?.type === 'component' && previous.name === 'else') {
-          if (previous.attrs?.when === undefined) {
-            state.report('local.else', { key: 'local.else.duplicate' }, node.range.start, node.range.end);
-          }
-        } else if (!(previous?.type === 'component' && previous.name === 'if')) {
-          state.report('local.else', { key: 'local.else.without-if' }, node.range.start, node.range.end);
-        }
+        const issue = conditionalBranchIssue(nodes, index);
+        if (issue) state.report('local.else', { key: `local.else.${issue}` }, node.range.start, node.range.end);
       }
       if (node.children?.length) visit(node.children);
     }

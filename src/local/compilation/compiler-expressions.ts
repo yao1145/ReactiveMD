@@ -10,6 +10,7 @@ import {
 import { compileExpression, expressionDependencyOffset, LocalExpressionError, type LocalExpression } from '../evaluation/expression/compile';
 import { datasetName } from '../evaluation/expression/internal-names';
 import type { LocalBinding, LocalDocument, LocalNode, LocalValue, LocalValueKind } from '../types';
+import { decodedAttribute, readTagAt } from '../source/authoring-syntax';
 import { walkLocalNodes } from '../source/source-context';
 import { kernelRule, kernelRules, type KernelRule } from '../../contracts/component-kernel';
 import { isKernelAnchorId, kernelNavigationIssues } from '../configuration/kernel-value-rules';
@@ -304,6 +305,28 @@ function reportExpressionError(state: CompileState, error: unknown, base: number
   );
 }
 
+function authoredDatasetOffset(
+  source: string,
+  attribute: { node: LocalNode; name: string },
+  expression: LocalExpression,
+  dependency: string,
+): number | undefined {
+  const tag = readTagAt(source, attribute.node.range.start);
+  const range = tag?.attrs.find(item => item.name === attribute.name)?.valueRange;
+  if (!range) return undefined;
+  const decoded = decodedAttribute(source, range);
+  const authored = fullInterpolation(decoded.text);
+  if (!authored) return undefined;
+  try {
+    // Macro expansion may change the length of identifiers in the expression.
+    const original = authored.expression === expression.source ? expression : compileExpression(authored.expression);
+    const offset = expressionDependencyOffset(original, dependency);
+    return offset === undefined ? undefined : decoded.offsets[authored.start + offset];
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Compile one expression against a caller-provided type environment. Used by
  * the row scope of data tables and by validation rules; ordinary attributes
@@ -315,6 +338,7 @@ export function validateScopedExpression(
   base: number,
   env: Record<string, LocalValueKind>,
   infer: boolean,
+  attribute: { node: LocalNode; name: string },
 ): ScopedExpression | null {
   if (!expression.trim()) {
     state.report('local.expression.empty', 'Interpolation expression cannot be empty.', base);
@@ -331,13 +355,20 @@ export function validateScopedExpression(
   let missing = false;
   for (const dependency of compiled.dependencies) {
     if (!Object.hasOwn(env, dependency)) {
+      missing = true;
+      const dataset = datasetName(dependency);
+      if (dataset !== undefined) {
+        const start = authoredDatasetOffset(state.source, attribute, compiled, dependency)
+          ?? base + (expressionDependencyOffset(compiled, dependency) ?? 0);
+        state.report('local.dataset.unknown', { key: 'dataset.unknown', params: { name: dataset } }, start, start + dataset.length);
+        continue;
+      }
       const suggestion = suggestName(dependency, names);
       state.report(
         'local.binding.unknown',
         `Reference to undeclared parameter ${dependency}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
         base + Math.max(0, expression.indexOf(dependency)),
       );
-      missing = true;
     }
   }
   if (missing || !infer) return { compiled, kind: null };

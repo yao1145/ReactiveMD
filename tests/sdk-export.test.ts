@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
-import { exportLocalState } from '../src/local/runtime/state';
+import { captureLocalMacroState, exportLocalState } from '../src/local/runtime/state';
+import { renderLocalStaticDocument } from '../src/react/server';
 import { createLocalConfig } from '../src/sdk/config';
 import { defineLocalComponent, localComponentDigest } from '../src/sdk/manifest';
 import { defineLocalTheme } from '../src/sdk/theme';
@@ -91,5 +92,63 @@ describe('SDK portable exports', () => {
     expect(staticHtml).not.toContain('window.sdkReady');
     expect(() => createLocalShareableHtml({ ...options, mode:'static', staticMarkup:'<span data-rmd-extension-error="true">broken</span>' })).toThrow();
     runtime.dispose();
+  });
+
+  it('validates public and private values together in the default interactive mode', () => {
+    const macroSource = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<use macro="entry" bind-value="amount">',
+      '<macro name="entry" outputs="value">',
+      '<number label="Limit" bind="cap" initial="4">',
+      '<number label="Amount" bind="value" initial="2" max="{{ cap }}">',
+      '</macro>',
+    ].join('\n');
+    const compiled = compileLocal(macroSource, { config });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    const runtime = createLocalRuntime(compiled.document);
+    try {
+      const limit = compiled.document.nodes.find(node => node.attrs?.label === 'Limit')!;
+      expect(runtime.set(limit, 10)).toEqual([]);
+      expect(runtime.setParameter('amount', 8)).toEqual([]);
+      const macroState = captureLocalMacroState(runtime);
+      const options = {
+        document: compiled.document, config, source: macroSource, state: exportLocalState(runtime),
+        macroState, staticMarkup: '<article>Amount 8</article>', title: 'Entry', css: '',
+        bundle: defineLocalStandaloneBundle('void 0;', config),
+      };
+      expect(createLocalShareableHtml(options)).toContain(macroState.sourceDigest);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('uses host values to validate a rendered static export without embedding the external domain', () => {
+    const externalSource = [
+      '<external name="subjects" type="string-array">',
+      '<select bind="subject" label="Subject" options="{{ subjects }}"></select>',
+    ].join('\n');
+    const exportConfig = createLocalConfig();
+    const compiled = compileLocal(externalSource, { config: exportConfig });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    const externalValues = { subjects: ['UnselectedDomainMember', 'Physics'] };
+    const runtime = createLocalRuntime(compiled.document, { externalValues });
+    try {
+      expect(runtime.setParameter('subject', 'Physics')).toEqual([]);
+      const rendered = renderLocalStaticDocument({ document: compiled.document, runtime });
+      if (!rendered.ok) throw new Error(JSON.stringify(rendered.diagnostics));
+      const options = {
+        document: compiled.document, config: exportConfig, source: externalSource, state: exportLocalState(runtime),
+        externalValues, staticMarkup: rendered.markup, title: 'Subjects', css: '',
+      };
+      const html = createLocalShareableHtml({ ...options, mode: 'static' });
+      expect(html).toContain('Physics');
+      expect(html).not.toContain('UnselectedDomainMember');
+      expect(() => createLocalShareableHtml({ ...options, mode: 'static', externalValues: { subjects: ['Chemistry'] } }))
+        .toThrow(/local.runtime.value/);
+      expect(() => createLocalShareableHtml({ ...options, bundle: defineLocalStandaloneBundle('void 0;', exportConfig) }))
+        .toThrow(/local.runtime.value/);
+    } finally {
+      runtime.dispose();
+    }
   });
 });

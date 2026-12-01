@@ -10,6 +10,7 @@ import {
 import { findUnavailableExtensionMarkup, unavailableExtensionMessage } from '../export/render-markup';
 import { getLocalComponentRegistry } from '../assemblies/default-registry';
 import type { Diagnostic } from '../local/types';
+import { createTransformStage, withTransformStage } from '../local/evaluation/expression/transform-budget';
 import type { LocalStyleResource } from '../sdk/theme';
 import { validateLocalDocumentConfig } from '../assemblies/default-config';
 import { validateLocalReactExtensions } from './sdk';
@@ -40,10 +41,10 @@ export function renderLocalStaticDocument(
   try {
     // Retain React's text boundaries for static-first standalone hydration.
     // The controls still render in read-only static mode.
-    const markup = renderToString(createElement(LocalDocumentView, {
+    const markup = withTransformStage(createTransformStage(), () => renderToString(createElement(LocalDocumentView, {
       ...options, mode: 'static', staticFirst: false,
       onDiagnostics(items) { diagnostics.push(...items); options.onDiagnostics?.(items); },
-    }));
+    })));
     const unavailable = findUnavailableExtensionMarkup(markup);
     if (unavailable) {
       diagnostics.push(extensionDiagnostic('local.extension.ssr-render', unavailableExtensionMessage(unavailable)));
