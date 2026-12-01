@@ -26,12 +26,12 @@ Reactive MD 目前是 0.x 预览版。本页说明包版本、语法版本、可
 | 编辑器样式入口 | `reactive-md-editor/styles.css` | 独立编辑器样式，作用域限定在编辑器根节点 |
 | 机器可读清单 | [compatibility-manifest.json](https://github.com/yao1145/ReactiveMD/blob/main/docs/compatibility/compatibility-manifest.json) | 跨包版本、协议、Demo 候选包、运行时版本与推荐安装组合。格式见 [compatibility-manifest.schema.json](compatibility-manifest.schema.json)，可以用 `npm run compatibility:verify` 校验。 |
 
-同一组版本标识记录在机器可读清单中，按 JSON Schema 校验，并对照引擎常量、已安装运行时版本、编辑器包与 Demo tarball 检查。声明范围与实测版本分别记录。
+当引擎源码版本与编辑器、Demo 使用的引擎版本不同时，清单用 `engine.checkoutVersion` 记录源码版本，用 `engine.version` 记录配对版本。校验脚本对照引擎常量检查源码版本，并对照编辑器、Demo 候选包和锁文件检查配对。
 
 | 编辑器 | 引擎 peer | 配对引擎 |
 | --- | --- | --- |
-| `0.2.1` | `^0.9.2` | `0.9.2` |
-| `0.2.0` | `^0.9.0` | `0.9.1`（上一组验收组合） |
+| `0.2.1` | `^0.9.2` | `0.9.3` |
+| `0.2.1` | `^0.9.2` | `0.9.2`（上一组验收组合） |
 
 成对发布前，从引擎仓库运行 `npm run compatibility:verify`。按清单中的产物先发布引擎，再比对 npm 上的引擎完整性值和编辑器锁定的候选包，随后发布编辑器。
 

@@ -26,12 +26,12 @@ Reactive MD is currently a 0.x preview. This page covers package versions, synta
 | Editor style entry | `reactive-md-editor/styles.css` | Independent editor styles, scoped to the editor root |
 | Machine-readable manifest | [compatibility-manifest.json](https://github.com/yao1145/ReactiveMD/blob/main/docs/compatibility/compatibility-manifest.json) | Cross-package versions, protocols, Demo candidates, runtime versions and the recommended install set. See the [schema](compatibility-manifest.schema.json). Run `npm run compatibility:verify` to check the manifest. |
 
-The same identities are recorded in the machine-readable manifest, validated against its JSON Schema, and checked against the engine constants, installed runtime versions, the editor package and the Demo tarballs. Declared ranges and tested versions are stored separately.
+The manifest records the engine source version in `engine.checkoutVersion` when it differs from the engine version used by the editor and Demo in `engine.version`. The verifier checks the source against the engine constants and the pairing against the editor, Demo tarballs and lockfiles.
 
 | Editor | Engine peer | Paired engine |
 | --- | --- | --- |
-| `0.2.1` | `^0.9.2` | `0.9.2` |
-| `0.2.0` | `^0.9.0` | `0.9.1` (previous verified pair) |
+| `0.2.1` | `^0.9.2` | `0.9.3` |
+| `0.2.1` | `^0.9.2` | `0.9.2` (previous verified pair) |
 
 Run `npm run compatibility:verify` from the engine repository before a paired release. Publish the engine artifact listed in the manifest first. Compare its npm integrity value with the candidate pinned by the editor, then publish the editor.
 

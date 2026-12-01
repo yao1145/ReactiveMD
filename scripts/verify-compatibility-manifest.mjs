@@ -269,8 +269,9 @@ if (schemaErrors.length > 0) {
 pass(`manifest matches ${path.basename(schemaPath)}`);
 
 const enginePackage = await readJson('package.json');
+const engineCheckoutVersion = manifest.engine.checkoutVersion ?? manifest.engine.version;
 equal(enginePackage.name, manifest.engine.name, 'engine package name');
-equal(enginePackage.version, manifest.engine.version, 'engine version');
+equal(enginePackage.version, engineCheckoutVersion, 'engine checkout version');
 equal(enginePackage.peerDependencies?.react, manifest.runtimes.react.declared, 'engine React peer');
 equal(enginePackage.peerDependencies?.['react-dom'], manifest.runtimes['react-dom'].declared, 'engine react-dom peer');
 equal(enginePackage.peerDependencies?.vite, manifest.runtimes.vite.declared, 'engine Vite peer');
@@ -301,7 +302,7 @@ for (const [file, pattern] of componentDocs) {
   }
   equal(match[1], manifest.protocols.component, `${file} component protocol`);
   equal(match[2], manifest.protocols.syntax, `${file} syntax revision`);
-  equal(match[3], manifest.engine.version, `${file} package version`);
+  equal(match[3], engineCheckoutVersion, `${file} package version`);
 }
 
 async function checkInstalledRuntime(directory, name, label) {

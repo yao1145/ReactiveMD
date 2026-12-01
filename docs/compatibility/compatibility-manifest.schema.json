@@ -15,7 +15,8 @@
       "required": ["name", "version"],
       "properties": {
         "name": { "const": "reactive-md" },
-        "version": { "$ref": "#/$defs/semver" }
+        "version": { "$ref": "#/$defs/semver", "description": "Engine version used by the install pair and Demo candidate." },
+        "checkoutVersion": { "$ref": "#/$defs/semver", "description": "Current engine source version when it differs from the install pair." }
       }
     },
     "editor": {

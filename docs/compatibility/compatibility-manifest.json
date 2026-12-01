@@ -3,7 +3,8 @@
   "schema": "reactive-md-compatibility/v1",
   "engine": {
     "name": "reactive-md",
-    "version": "0.9.3"
+    "version": "0.9.3",
+    "checkoutVersion": "0.10.0"
   },
   "editor": {
     "name": "reactive-md-editor",
