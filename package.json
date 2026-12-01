@@ -305,6 +305,11 @@
       "optional": true
     }
   },
+  "overrides": {
+    "mafs": {
+      "katex": "$katex"
+    }
+  },
   "devDependencies": {
     "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
     "@lezer/common": "1.5.4",
