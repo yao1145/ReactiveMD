@@ -149,6 +149,29 @@ const CURRENCY = [
 ].join('\n');
 
 describe('generated chart rows', () => {
+  it('uses dataset lookups in generated columns and in the selection key', () => {
+    const source = [
+      '<dataset name="stations" key="id">',
+      '| id | Name | Jobs |',
+      '| --- | --- | --- |',
+      '| bikes | Bikes | 8 |',
+      '</dataset>',
+      '',
+      '<chart kind="bar" rows="{{ [\'bikes\'] }}" x="Station" y="Jobs" key="Station" bind="picked" initial="Bikes">',
+      '<column label="Station" value="{{ lookup(stations, item, \'Name\') }}">',
+      '<column label="Jobs" value="{{ number(lookup(stations, item, \'Jobs\') ?? \'0\') }}">',
+      '</chart>',
+    ].join('\n');
+    const { document, runtime } = compile(source);
+    try {
+      const html = mountLegacyChart(findVisual(document.nodes, 'chart'), runtime, 'en');
+      expect(html).toContain('aria-label="Jobs, Bikes: 8"');
+      expect(html).toContain('local-visual-bar is-selected');
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('renders bars, legend and labels from rows and column declarations', () => {
     const html = mount(REVENUE);
 

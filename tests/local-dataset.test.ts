@@ -45,6 +45,7 @@ describe('Markdown datasets', () => {
       if (!rendered.ok) throw new Error(JSON.stringify(rendered.diagnostics));
       expect(rendered.markup).toContain('自行车');
       expect(rendered.markup).toContain('Sam');
+      expect(rendered.markup).toContain('<td data-align="center">Sam</td>');
       expect(rendered.markup).not.toContain('Iris');
     } finally {
       runtime.dispose();

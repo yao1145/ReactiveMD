@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type {
-  LocalComponentContext,
-  LocalComponentContent,
+import {
+  readComponentExpressionDependency,
+  type LocalComponentContext,
+  type LocalComponentContent,
 } from '../../react/component-api';
 import {
   FieldError,
@@ -14,7 +15,6 @@ import {
   useComponentView,
   useResetToken,
   useWriter,
-  type LocalValue,
 } from '../../react/component-utils';
 import { DataTableFailureError, type DataTableFailure } from './data-table-model';
 import { createTransformStage, currentTransformStage, withTransformStage } from '../../local/evaluation/expression/transform-budget';
@@ -199,8 +199,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
   const result = useMemo((): DataTableBuildResult | null => {
     if (!parsed.ok) return null;
     const runtime = {
-      evaluate: (expression: string): LocalValue =>
-        context.runtime.evaluate(expression) as LocalValue,
+      evaluate: (name: string) => readComponentExpressionDependency(context.runtime, name),
     };
     const stage = currentTransformStage() ?? createTransformStage();
     return withTransformStage(stage, () => {

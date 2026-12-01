@@ -42,11 +42,12 @@ import {
   type LocalValue,
   type PlotPoint,
 } from '../../react/component-utils';
-import type {
-  LocalComponentContext,
-  LocalComponentContent,
-  LocalComponentTableCell,
-  LocalComponentTableProjection,
+import {
+  readComponentExpressionDependency,
+  type LocalComponentContext,
+  type LocalComponentContent,
+  type LocalComponentTableCell,
+  type LocalComponentTableProjection,
 } from '../../react/component-api';
 import {
   DEFAULT_LOCAL_DATA_TABLE_ROWS,
@@ -469,8 +470,7 @@ function buildGeneratedChartSource(context: LocalComponentContext): GeneratedCha
   const columns = chartColumnSpecs(context.content);
   if (!columns.ok) return columns;
   const runtime = {
-    evaluate: (expression: string): LocalValue =>
-      context.runtime.evaluate(expression) as LocalValue,
+    evaluate: (name: string) => readComponentExpressionDependency(context.runtime, name),
   };
   const stage = currentTransformStage() ?? createTransformStage();
   return withTransformStage(stage, () => {

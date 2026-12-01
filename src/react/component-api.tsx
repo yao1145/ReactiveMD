@@ -4,6 +4,7 @@ import {
   type ReactNode,
 } from 'react';
 import { optionValues, usesDynamicOptions } from '../local/evaluation/choice-values';
+import { datasetName } from '../local/evaluation/expression/internal-names';
 import { nextConditionalSiblingIndex } from '../local/parsing/conditional-branches';
 import type {
   Diagnostic,
@@ -733,6 +734,17 @@ function projectionFor(
 }
 
 const runtimeIdentities = new WeakMap<LocalRuntime, object>();
+const componentRuntimes = new WeakMap<LocalComponentRuntime, LocalRuntime>();
+
+/** Resolve a free reference for an expression evaluated in a generated row scope. */
+export function readComponentExpressionDependency(runtime: LocalComponentRuntime, name: string): LocalValue {
+  if (datasetName(name) !== undefined) {
+    // A dataset is a separate namespace. Its internal dependency symbol is not an expression.
+    const dataset = componentRuntimes.get(runtime)?.document?.computations?.[name];
+    if (dataset?.kind === 'const' && Array.isArray(dataset.value)) return dataset.value;
+  }
+  return runtime.evaluate(name) as LocalValue;
+}
 
 function contentRuntime(
   runtime: LocalRuntime,
@@ -762,7 +774,7 @@ function contentRuntime(
       column: 1,
     }];
   };
-  return Object.freeze({
+  const projected = Object.freeze({
     identity,
     get(item: LocalComponentContent, slot?: string): LocalComponentValue {
       return publicComponentValue(runtime.get(nodeOf(item), slot === 'value' ? undefined : slot));
@@ -846,6 +858,8 @@ function contentRuntime(
       }
     },
   });
+  componentRuntimes.set(projected, runtime);
+  return projected;
 }
 
 function bindingHandle(

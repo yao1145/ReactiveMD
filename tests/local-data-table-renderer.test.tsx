@@ -465,6 +465,39 @@ describe('data-table alignment', () => {
 /* ------------------------------------------- compiled document regression */
 
 describe('data-table through the compiled document path', () => {
+  it('reads datasets from row sources, row alignment and column expressions', () => {
+    const result = compileLocal([
+      '<dataset name="stations" key="id">',
+      '| id | Lead | Align |',
+      '| --- | --- | --- |',
+      '| bikes | Sam | right |',
+      '</dataset>',
+      '',
+      '<data-table label="Rows" rows="{{ [lookup(stations, \'bikes\', \'id\')] }}" key="{{ item }}"',
+      ' row-align="{{ lookup(stations, item, \'Align\') }}">',
+      '<column label="Lead" value="{{ lookup(stations, item, \'Lead\') }}">',
+      '</data-table>',
+    ].join('\n'));
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    const table = findComponentNode(result.document.nodes, 'data-table');
+    if (!table) throw new Error('Missing data-table');
+    const runtime = createLocalRuntime(result.document);
+    try {
+      for (const mode of ['interactive', 'static'] as const) {
+        const html = renderToStaticMarkup(renderLegacyComponent('data-table', {
+          node: table,
+          runtime,
+          mode,
+          visible: true,
+          t: defaultLocalize,
+        }));
+        expect(html).toContain('<td data-align="right">Sam</td>');
+      }
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('resolves scoped row-align without eager evaluation and renders average summaries', () => {
     const result = compileLocal([
       '<const name="values" value="{{ [1, 2] }}">',
