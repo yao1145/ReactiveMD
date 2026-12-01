@@ -242,8 +242,8 @@
 
 <data-table label="费用方案" rows="{{ months }}" key="{{ item }}" bind="picked" searchable sortable page-size="2">
 <column label="月份" value="{{ item }}">
-<column label="费用" value="{{ index * 100 + 100 }}" format="currency" currency="CNY" locale="zh-CN" digits="0">
-<column label="占比" value="{{ (index + 1) / 3 }}" format="percent">
+<column label="费用" value="{{ index * 100 + 100 }}" format="currency" currency="CNY" locale="zh-CN" digits="0" align="right">
+<column label="占比" value="{{ (index + 1) / 3 }}" format="percent" summary="average">
 </data-table>
 
 <chart kind="bar" title="按月费用" rows="{{ months }}">
@@ -252,7 +252,7 @@
 </chart>
 ```
 
-`data-table` 用 `searchable` 开启搜索、`sortable` 开启排序、`page-size` 开启分页。`key` 指定稳定的行值，选中一行会把它写入 `picked`。带 `rows` 的 `chart` 读取 `<column>` 子项，而不是 Markdown 表格。列的 `format` 只改变显示文字，排序、图表取值和计算仍使用原始数字。`options` 用字符串数组填充选择器：每个字符串同时作为 value 和标签，不能与 `<option>` 子项混用；单选组件在列表可用后默认选中第一项。
+`data-table` 用 `searchable` 开启搜索、`sortable` 开启排序、`page-size` 开启分页。`key` 指定稳定的行值，选中一行会把它写入 `picked`。带 `rows` 的 `chart` 读取 `<column>` 子项，而不是 Markdown 表格。列的 `format` 只改变显示文字，排序、图表取值和计算仍使用原始数字。`align` 为整张表或某一列设置固定对齐（`left`、`center`、`right`），表格默认 `center`；`row-align` 用完整 `{{ }}` 插值按正文行选择对齐，作用域内有 `item` 和 `index`。优先级为列 `align` 高于 `row-align`，`row-align` 高于表格 `align`；选择列单元格始终居中。数值列加 `summary="sum"` 或 `summary="average"` 会在表尾按列格式显示合计或平均值，没有数值单元格时平均值不显示。`options` 用字符串数组填充选择器：每个字符串同时作为 value 和标签，不能与 `<option>` 子项混用；单选组件在列表可用后默认选中第一项。
 
 首版格式化生成的列和图表读数；静态 Markdown 表格单元格与图表坐标轴保持原有显示。
 
@@ -558,8 +558,8 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 | `computed` | 声明 | `name`、`value` 必填 | 顶层计算值；可读控件、常量和其他计算值；不渲染 |
 | `const` | 声明 | `name`、`value` 必填 | 顶层常量；只能读常量和内置常量；不渲染 |
 | `validation` | 声明 | `when`、`message`、`fields` 必填 | 跨字段校验；失败时显示提示 |
-| `data-table` | 容器 | `label`、`rows`、`key`、`searchable=false`、`sortable=false`、`page-size`、`max-rows=100`、`bind`、`initial`；子项 `column` | 从本地数组生成表格行；行内可用 `item`、`index` |
-| `column` | 子项 | `label`、`value` 必填；`format=plain`、`digits`、`currency`、`locale` | 生成 `data-table` 或 `chart` 的列；单元格只输出文本 |
+| `data-table` | 容器 | `label`、`rows`、`key`、`searchable=false`、`sortable=false`、`page-size`、`max-rows=100`、`align=center`、`row-align`、`bind`、`initial`；子项 `column` | 从本地数组生成表格行；行内可用 `item`、`index`；`row-align` 设置正文行对齐 |
+| `column` | 子项 | `label`、`value` 必填；`format=plain`、`digits`、`currency`、`locale`、`summary`、`align` | 生成 `data-table` 或 `chart` 的列；单元格只输出文本；`summary=sum/average/count` 与 `align` 作用于生成表格 |
 
 ### 可视化
 

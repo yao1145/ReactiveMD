@@ -4,6 +4,8 @@ import {
 } from '../src/react/rendering/legacy-component-adapter';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { compileLocal } from '../src/local/compilation/compiler';
+import { createLocalRuntime } from '../src/local/runtime/runtime';
 import {
   buildDataTableModel,
   encodeDataTableKey,
@@ -134,7 +136,7 @@ describe('data-table rendering', () => {
     expect(html).toContain('class="md-table-scroll local-data-table-scroll"');
     expect(html).toContain('<table class="md-table local-data-table" aria-label="Selected topics">');
     expect(html).toContain('<thead>');
-    expect(html).toContain('<th scope="col">Topic</th>');
+    expect(html).toContain('<th scope="col" data-align="center">Topic</th>');
     expect(html).toContain('<tbody>');
     expect(html).toContain('chemistry');
     expect(html).toContain('physics');
@@ -179,7 +181,7 @@ describe('data-table rendering', () => {
 
   it('keeps the headers and shows an explicit empty state', () => {
     const html = renderTable(dataTableNode(), { subjects: [] });
-    expect(html).toContain('<th scope="col">Topic</th>');
+    expect(html).toContain('<th scope="col" data-align="center">Topic</th>');
     expect(html).toContain('local-data-table-empty');
     expect(html).toContain('No rows');
   });
@@ -251,8 +253,8 @@ describe('data-table typed display', () => {
 
     expect(html).toContain(formatCurrency(1234.5));
     expect(html).toContain(formatPercent(0.125, 1, 'de-DE'));
-    expect(html).toContain(`<td class="is-numeric">${formatCurrency(1234.5)}</td>`);
-    expect(html).toContain(`<td class="is-numeric">${formatPercent(0.125, 1, 'de-DE')}</td>`);
+    expect(html).toContain(`<td data-align="center" class="is-numeric">${formatCurrency(1234.5)}</td>`);
+    expect(html).toContain(`<td data-align="center" class="is-numeric">${formatPercent(0.125, 1, 'de-DE')}</td>`);
     // The plain column keeps String(value); formatting is display-only.
     expect(html).toContain('>1234.5<');
   });
@@ -272,6 +274,194 @@ describe('data-table typed display', () => {
     expect(html).toContain('Cannot compute');
     expect(html).toContain('alpha');
     expect(html).toContain('beta');
+  });
+});
+
+/* -------------------------------------------------------------- alignment */
+
+describe('data-table alignment', () => {
+  it('centers headers, body cells and the summary row by default', () => {
+    const html = renderTable(
+      dataTableNode({
+        children: [
+          columnNode(0, 'Topic', '{{ item }}', { summary: 'count' }),
+          columnNode(1, 'Fee', '{{ (index + 1) * 10 }}', { summary: 'sum' }),
+        ],
+      }),
+      { subjects: ['Math', 'Chemistry'] },
+    );
+
+    expect(html).toContain('<th scope="col" data-align="center">Topic</th>');
+    expect(html).toContain('<th scope="col" data-align="center" class="is-numeric">Fee</th>');
+    expect(html).toContain('<td data-align="center">Math</td>');
+    expect(html).toContain('<td data-align="center">Chemistry</td>');
+    expect(html).toMatch(
+      /<tfoot><tr><th scope="row" data-align="center">Summary 2<\/th><td data-align="center">30<\/td><\/tr><\/tfoot>/,
+    );
+  });
+
+  it('applies the static table align to headers, body cells and the summary', () => {
+    const html = renderTable(
+      dataTableNode({
+        attrs: { align: 'left' },
+        children: [columnNode(0, 'Topic', '{{ item }}', { summary: 'count' })],
+      }),
+      { subjects: ['Math'] },
+    );
+
+    expect(html).toContain('<th scope="col" data-align="left">Topic</th>');
+    expect(html).toContain('<td data-align="left">Math</td>');
+    expect(html).toMatch(/<th scope="row" data-align="left">Summary 1<\/th>/);
+  });
+
+  it('keeps a sortable header cell on the table alignment', () => {
+    const html = renderTable(
+      dataTableNode({ attrs: { align: 'right', sortable: 'true' } }),
+      { subjects: ['chemistry'] },
+    );
+    expect(html).toContain('<th scope="col" data-align="right" aria-sort="none">');
+  });
+
+  it('lets a column align override the table align', () => {
+    const html = renderTable(
+      dataTableNode({
+        attrs: { align: 'left' },
+        children: [
+          columnNode(0, 'Topic', '{{ item }}'),
+          columnNode(1, 'Fee', '{{ (index + 1) * 10 }}', { align: 'right', summary: 'sum' }),
+        ],
+      }),
+      { subjects: ['Math'] },
+    );
+
+    expect(html).toContain('<th scope="col" data-align="left">Topic</th>');
+    expect(html).toContain('<th scope="col" data-align="right" class="is-numeric">Fee</th>');
+    expect(html).toContain('<td data-align="left">Math</td>');
+    expect(html).toContain('<td data-align="right" class="is-numeric">10</td>');
+    expect(html).toMatch(
+      /<tfoot><tr><th scope="row" data-align="left">Summary<\/th><td data-align="right">10<\/td><\/tr><\/tfoot>/,
+    );
+  });
+
+  it('applies the row-align expression to body cells only', () => {
+    const html = renderTable(
+      dataTableNode({
+        attrs: { 'row-align': "{{ index % 2 == 0 ? 'left' : 'right' }}" },
+        children: [columnNode(0, 'Topic', '{{ item }}', { summary: 'count' })],
+      }),
+      { subjects: ['alpha', 'beta'] },
+    );
+
+    expect(html).toContain('<th scope="col" data-align="center">Topic</th>');
+    expect(html).toContain('<td data-align="left">alpha</td>');
+    expect(html).toContain('<td data-align="right">beta</td>');
+    expect(html).toMatch(/<th scope="row" data-align="center">Summary 2<\/th>/);
+  });
+
+  it('keeps a column align ahead of the row align', () => {
+    const html = renderTable(
+      dataTableNode({
+        attrs: { 'row-align': "{{ index == 0 ? 'left' : 'right' }}" },
+        children: [
+          columnNode(0, 'Topic', '{{ item }}', { align: 'center' }),
+          columnNode(1, 'Position', '{{ index }}'),
+        ],
+      }),
+      { subjects: ['alpha', 'beta'] },
+    );
+
+    // Column 0 keeps its static center; column 1 follows the row expression.
+    expect(html).toContain('<td data-align="center">alpha</td>');
+    expect(html).toContain('<td data-align="left" class="is-numeric">0</td>');
+    expect(html).toContain('<td data-align="center">beta</td>');
+    expect(html).toContain('<td data-align="right" class="is-numeric">1</td>');
+  });
+
+  it('falls back to the table align when row-align is invalid or fails', () => {
+    const invalid = renderTable(
+      dataTableNode({ attrs: { align: 'right', 'row-align': "{{ 'justify' }}" } }),
+      { subjects: ['alpha'] },
+    );
+    expect(invalid).toContain('<td data-align="right">alpha</td>');
+
+    const failing = renderTable(
+      dataTableNode({ attrs: { 'row-align': '{{ missing }}' } }),
+      { subjects: ['alpha'] },
+    );
+    expect(failing).toContain('<td data-align="center">alpha</td>');
+  });
+
+  it('keeps selection cells centered under every alignment', () => {
+    const html = renderTable(
+      dataTableNode({
+        attrs: { align: 'left', bind: 'picked', 'row-align': "{{ 'right' }}" },
+      }),
+      { subjects: ['alpha'] },
+    );
+    expect(html).toContain('<th scope="col" data-align="center" class="local-visual-select-column">');
+    expect(html).toContain('<td class="local-visual-select-cell" data-align="center">');
+  });
+
+  it('keeps the empty state centered regardless of the table align', () => {
+    const html = renderTable(dataTableNode({ attrs: { align: 'left' } }), { subjects: [] });
+    expect(html).toContain('class="local-data-table-empty" data-align="center"');
+  });
+
+  it('renders average summaries with the column format', () => {
+    const html = renderTable(
+      dataTableNode({
+        children: [columnNode(0, 'Fee', '{{ item * 2 }}', { summary: 'average' })],
+      }),
+      { subjects: [1, 2] },
+    );
+    expect(html).toMatch(/<tfoot><tr><th scope="row" data-align="center">Summary 3<\/th><\/tr><\/tfoot>/);
+  });
+});
+
+/* ------------------------------------------- compiled document regression */
+
+describe('data-table through the compiled document path', () => {
+  it('resolves scoped row-align without eager evaluation and renders average summaries', () => {
+    const result = compileLocal([
+      '<const name="values" value="{{ [1, 2] }}">',
+      '<data-table label="Rows" rows="{{ values }}" key="{{ item }}" align="left"' +
+        ' row-align="{{ index % 2 == 0 ? \'left\' : \'right\' }}">',
+      '<column label="Value" value="{{ item }}">',
+      '<column label="Double" value="{{ item * 2 }}" summary="average" format="number" digits="0">',
+      '</data-table>',
+    ].join('\n'));
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    const findTable = (nodes: LocalNode[]): LocalNode | null => {
+      for (const node of nodes) {
+        if (node.type === 'component' && node.name === 'data-table') return node;
+        const found = findTable(node.children ?? []);
+        if (found) return found;
+      }
+      return null;
+    };
+    const table = findTable(result.document.nodes);
+    if (!table) throw new Error('Missing data-table');
+    const runtime = createLocalRuntime(result.document);
+    try {
+      const html = renderToStaticMarkup(
+        <>
+          {renderLegacyComponent('data-table', {
+            node: table,
+            runtime,
+            mode: 'interactive',
+            visible: true,
+            t: defaultLocalize,
+          })}
+        </>,
+      );
+      expect(html).toContain('<th scope="col" data-align="left" class="is-numeric">Value</th>');
+      expect(html).toContain('<td data-align="left" class="is-numeric">1</td>');
+      expect(html).toContain('<td data-align="right" class="is-numeric">4</td>');
+      expect(html).toMatch(/<tfoot><tr><th scope="row" data-align="left">Summary<\/th><td data-align="left">3<\/td><\/tr><\/tfoot>/);
+      expect(html).not.toContain('local-error');
+    } finally {
+      runtime.dispose();
+    }
   });
 });
 

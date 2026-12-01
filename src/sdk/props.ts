@@ -279,7 +279,7 @@ export function resolveLocalComponentProp(
   const scoped = definition.rules?.some(rule =>
     rule.kind === 'scoped-expressions' && rule.attributes.includes(name)
     || rule.kind === 'row-values' && (rule.rows === name || rule.key === name));
-  if (scoped && raw !== undefined && prop.kind === 'string') return raw;
+  if (scoped && raw !== undefined && (prop.kind === 'string' || prop.kind === 'enum')) return raw;
   return resolveProp(definition, name, prop, raw, runtime);
 }
 

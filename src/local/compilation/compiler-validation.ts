@@ -270,6 +270,17 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
     }
 
     const rowEnv: Record<string, LocalValueKind> = { ...env, item: itemKind, index: 'number' };
+    const rowAlign = fullExpressionAttribute(attrs['row-align'], 'local.data-table.row-align', entry.name, 'row-align', state);
+    if (rowAlign) {
+      const result = validateScopedExpression(state, rowAlign.expression, rowAlign.base, rowEnv, rowsInferred);
+      if (result && result.kind !== null && result.kind !== 'string') {
+        state.report(
+          'local.data-table.row-align',
+          `<${entry.name}> row-align must evaluate to a string, got ${typeName(result.kind)}.`,
+          rowAlign.base,
+        );
+      }
+    }
     const key = fullExpressionAttribute(attrs[rule.key], 'local.data-table.key', entry.name, rule.key, state);
     if (key) {
       const result = validateScopedExpression(state, key.expression, key.base, rowEnv, rowsInferred);
@@ -310,9 +321,9 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
       if (!value) continue;
       const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred);
       if (entry.definition?.id === 'reactive-md/data-table' && entry.definition.replaces === undefined
-        && columnAttrs.summary?.value === 'sum' && result?.kind
+        && (columnAttrs.summary?.value === 'sum' || columnAttrs.summary?.value === 'average') && result?.kind
         && result.kind !== 'number' && result.kind !== 'null') {
-        state.report('local.data-table.value', 'A sum summary requires a numeric column.', columnAttrs.summary.offset);
+        state.report('local.data-table.value', 'A sum or average summary requires a numeric column.', columnAttrs.summary.offset);
       }
       if (result && (result.kind === 'array' || result.kind === 'number-array')) {
         state.report(

@@ -18,6 +18,7 @@ import {
 } from '../../react/component-utils';
 import { DataTableFailureError, type DataTableFailure } from './data-table-model';
 import {
+  DATA_TABLE_ALIGNMENTS,
   buildDataTableModel,
   buildDataTablePage,
   cycleDataTableSort,
@@ -28,6 +29,7 @@ import {
   isDataTableColumnFormat,
   selectedDataTableRow,
   writeDataTableSelection,
+  type DataTableAlign,
   type DataTableBuildResult,
   type DataTableColumnSpec,
   type DataTableSortState,
@@ -60,6 +62,11 @@ type ColumnFormatMetadata = Pick<
   'format' | 'digits' | 'currency' | 'locale'
 >;
 
+function isDataTableAlign(value: unknown): value is DataTableAlign {
+  return typeof value === 'string'
+    && (DATA_TABLE_ALIGNMENTS as readonly string[]).includes(value);
+}
+
 /** Read the optional display format of one projected `<column>` child. */
 function columnFormatMetadata(child: LocalComponentContent): ColumnFormatMetadata {
   const metadata: ColumnFormatMetadata = {};
@@ -90,6 +97,10 @@ interface ParsedDataTable {
   rows: string;
   key: string;
   maxRows: number;
+  /** Table-wide static alignment; the model default is `center`. */
+  align: DataTableAlign;
+  /** Raw dynamic per-row alignment expression, when authored. */
+  rowAlign?: string;
   columns: DataTableColumnSpec[];
 }
 
@@ -122,6 +133,11 @@ function parseDataTable(context: LocalComponentContext): ParseResult {
     }
   }
 
+  const align = isDataTableAlign(context.props.align) ? context.props.align : 'center';
+  // `row-align` is a scoped expression prop: the resolved prop value is
+  // unusable outside a row, so read the authored literal instead.
+  const rowAlign = fullExpression(context.content.attrs['row-align']) ?? undefined;
+
   const children = context.content.children.filter((child) => !isIgnorableChild(child));
   const columns: DataTableColumnSpec[] = [];
   for (const child of children) {
@@ -137,16 +153,25 @@ function parseDataTable(context: LocalComponentContext): ParseResult {
     const value = fullExpression(child.attrs.value);
     if (columnLabel === '' || !value) return { ok: false, failure: 'columns' };
     const summary = child.props.summary;
+    const columnAlign = child.props.align;
     columns.push({
       label: columnLabel, value, ...columnFormatMetadata(child),
-      ...(summary === 'sum' || summary === 'count' ? { summary } : {}),
+      ...(summary === 'sum' || summary === 'average' || summary === 'count' ? { summary } : {}),
+      ...(isDataTableAlign(columnAlign) ? { align: columnAlign } : {}),
     });
   }
   if (columns.length < 1 || columns.length > MAX_LOCAL_DATA_TABLE_COLUMNS) {
     return { ok: false, failure: 'columns' };
   }
 
-  return { ok: true, table: { label, rows, key, maxRows, columns } };
+  return {
+    ok: true,
+    table: {
+      label, rows, key, maxRows, align,
+      ...(rowAlign !== undefined ? { rowAlign } : {}),
+      columns,
+    },
+  };
 }
 
 function pageSizeAttr(context: LocalComponentContext): number | null {
@@ -181,6 +206,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
         columns: parsed.table.columns,
         keyExpression: parsed.table.key,
         maxRows: parsed.table.maxRows,
+        ...(parsed.table.rowAlign !== undefined ? { rowAlign: parsed.table.rowAlign } : {}),
         runtime,
       });
     } catch (cause) {
@@ -242,6 +268,14 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
   const summaries = dataTableSummaries(pageView.filteredRows, parsed.table.columns);
   const summaryLabel = view.t('Summary', '汇总');
 
+  // Header and summary cells use column > table; body cells insert the dynamic
+  // per-row value between them. Selection stays centered everywhere.
+  const tableAlign = parsed.table.align;
+  const columnAlign = (index: number): DataTableAlign =>
+    parsed.table.columns[index]?.align ?? tableAlign;
+  const bodyAlign = (index: number, rowAlign: DataTableAlign | null): DataTableAlign =>
+    parsed.table.columns[index]?.align ?? rowAlign ?? tableAlign;
+
   const changeSort = (column: number) => {
     setPage(1);
     setSort((current) => cycleDataTableSort(current, column));
@@ -273,7 +307,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
         <thead>
           <tr>
             {selectable ? (
-              <th scope="col" className="local-visual-select-column">
+              <th scope="col" data-align="center" className="local-visual-select-column">
                 <span className="local-visual-sr-only">{view.t('Select', '选择')}</span>
               </th>
             ) : null}
@@ -281,6 +315,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
               <th
                 key={`column-${index}`}
                 scope="col"
+                data-align={columnAlign(index)}
                 aria-sort={sortable ? sortAria(index) : undefined}
                 className={pageView.numericColumns[index] ? 'is-numeric' : undefined}
               >
@@ -314,7 +349,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
         <tbody>
           {model.empty || pageView.total === 0 ? (
             <tr>
-              <td className="local-data-table-empty" colSpan={columnCount}>
+              <td className="local-data-table-empty" data-align="center" colSpan={columnCount}>
                 {model.empty
                   ? view.t('No rows', '没有数据')
                   : view.t('No matching results', '没有匹配结果')}
@@ -331,7 +366,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
                   data-state={selected ? 'selected' : undefined}
                 >
                   {selectable ? (
-                    <td className="local-visual-select-cell">
+                    <td className="local-visual-select-cell" data-align="center">
                       {interactive ? (
                         <button
                           type="button"
@@ -363,6 +398,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
                   {row.cells.map((cell, index) => (
                     <td
                       key={`cell-${index}`}
+                      data-align={bodyAlign(index, row.align ?? null)}
                       className={pageView.numericColumns[index] ? 'is-numeric' : undefined}
                     >
                       {cell.ok ? (
@@ -382,16 +418,16 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
         {summaries.some(value => value !== null) ? (
           <tfoot>
             <tr>
-              {selectable ? <th scope="row">{summaryLabel}</th> : null}
+              {selectable ? <th scope="row" data-align="center">{summaryLabel}</th> : null}
               {summaries.map((value, index) => {
                 const contents = value === ''
                   ? <span className="local-error">{view.t('Cannot compute', '无法计算')}</span>
                   : value;
                 return index === 0 && !selectable ? (
-                  <th key={index} scope="row">
+                  <th key={index} scope="row" data-align={columnAlign(0)}>
                     {summaryLabel}{value !== null ? <> {contents}</> : null}
                   </th>
-                ) : <td key={index}>{contents}</td>;
+                ) : <td key={index} data-align={columnAlign(index)}>{contents}</td>;
               })}
             </tr>
           </tfoot>

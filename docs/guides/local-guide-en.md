@@ -242,8 +242,8 @@ Generated data comes from arrays instead of Markdown table cells. `data-table` b
 
 <data-table label="Fee plan" rows="{{ months }}" key="{{ item }}" bind="picked" searchable sortable page-size="2">
 <column label="Month" value="{{ item }}">
-<column label="Fee" value="{{ index * 100 + 100 }}" format="currency" digits="0">
-<column label="Share" value="{{ (index + 1) / 3 }}" format="percent">
+<column label="Fee" value="{{ index * 100 + 100 }}" format="currency" digits="0" align="right">
+<column label="Share" value="{{ (index + 1) / 3 }}" format="percent" summary="average">
 </data-table>
 
 <chart kind="bar" title="Fee by month" rows="{{ months }}">
@@ -252,7 +252,7 @@ Generated data comes from arrays instead of Markdown table cells. `data-table` b
 </chart>
 ```
 
-`data-table` adds search with `searchable`, sorting with `sortable` and paging with `page-size`. `key` names the stable row value, and selecting a row writes it to `picked`. A `chart` with `rows` reads `<column>` children instead of a Markdown table. A column's `format` changes display text only; sorting, chart values and calculations still use the raw number. `options` fills a selector from a string array: each string is both the value and the label, it cannot be combined with `<option>` children, and a single-choice selector takes the first option when the list becomes available.
+`data-table` adds search with `searchable`, sorting with `sortable` and paging with `page-size`. `key` names the stable row value, and selecting a row writes it to `picked`. A `chart` with `rows` reads `<column>` children instead of a Markdown table. A column's `format` changes display text only; sorting, chart values and calculations still use the raw number. `align` sets a fixed alignment (`left`, `center` or `right`) for the table or one column; tables default to `center`. `row-align` chooses a body row's alignment from a full `{{ }}` expression with `item` and `index`. A column's `align` wins over `row-align`, which wins over the table's `align`; selection cells stay centered. `summary="sum"` or `summary="average"` on a numeric column adds that value to the footer using the column's format, and an average with no numeric cells shows nothing. `options` fills a selector from a string array: each string is both the value and the label, it cannot be combined with `<option>` children, and a single-choice selector takes the first option when the list becomes available.
 
 This version formats generated columns and chart readouts. Static Markdown table cells and chart axes keep their plain display.
 
@@ -558,8 +558,8 @@ Most interactive controls support `label`, optional `bind`, optional `initial` a
 | `computed` | Declaration | `name`, `value` required | Top-level computed value; can read controls, constants and other computed values; not rendered |
 | `const` | Declaration | `name`, `value` required | Top-level constant; can read only constants and built-in constants; not rendered |
 | `validation` | Declaration | `when`, `message`, `fields` required | Cross-field validation; shows a message when it fails |
-| `data-table` | Container | `label`, `rows`, `key`, `searchable=false`, `sortable=false`, `page-size`, `max-rows=100`, `bind`, `initial`; child `column` | Generates table rows from a local array; `item` and `index` are available in each row |
-| `column` | Child | `label`, `value` required; `format=plain`, `digits`, `currency`, `locale` | A generated `data-table` or `chart` column; cells output text only |
+| `data-table` | Container | `label`, `rows`, `key`, `searchable=false`, `sortable=false`, `page-size`, `max-rows=100`, `align=center`, `row-align`, `bind`, `initial`; child `column` | Generates table rows from a local array; `item` and `index` are available in each row; `row-align` sets body-row alignment |
+| `column` | Child | `label`, `value` required; `format=plain`, `digits`, `currency`, `locale`, `summary`, `align` | A generated `data-table` or `chart` column; cells output text only; `summary=sum/average/count` and `align` apply to generated tables |
 
 ### Visualizations
 

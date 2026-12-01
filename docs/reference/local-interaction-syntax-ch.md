@@ -98,7 +98,7 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 
 属性中的 `&quot;`、`&apos;`、`&amp;`、`&lt;`、`&gt;` 解码为相应文字；反斜杠不用于转义属性引号。数值和布尔属性的动态值必须是一个完整插值，结果保持原类型；文本属性可包含多段插值。
 
-`bind`、`initial`、`name`、`id`、`value`（选项标识）、`to`、`from`、`answer`、`kind`、字段映射、列格式和布局枚举是静态属性。`number`、`slider` 的 `min/max`，`date` 的 `min/max/required`，以及 `input`、`textarea` 的 `required` 可以使用一个完整插值动态求值；`select`、`choices`、`radio-group`、`multi-select` 的 `options` 是动态属性，须写成一个完整插值，结果为字符串数组。`column` 的格式属性 `format`、`digits`、`currency`、`locale` 是静态属性；`step`、长度限制、静态 option 子项和 range-slider/coordinate 的边界仍为静态。绘图的 `min/max` 也可以动态，以支持调整观察区间。`textarea` 的 `rows` 是静态行数，`data-table.rows` 是必填表达式，`chart.rows` 是可选表达式，不要混淆。
+`bind`、`initial`、`name`、`id`、`value`（选项标识）、`to`、`from`、`answer`、`kind`、字段映射、列格式、生成表格对齐和布局枚举是静态属性。`number`、`slider` 的 `min/max`，`date` 的 `min/max/required`，以及 `input`、`textarea` 的 `required` 可以使用一个完整插值动态求值；`select`、`choices`、`radio-group`、`multi-select` 的 `options` 是动态属性，须写成一个完整插值，结果为字符串数组。`data-table` 的 `row-align` 是动态属性：须写成一个完整插值，按正文行以 `item`、`index` 求值，结果为 `left`、`center` 或 `right`。`column` 的格式属性 `format`、`digits`、`currency`、`locale` 是静态属性；`step`、长度限制、静态 option 子项和 range-slider/coordinate 的边界仍为静态。绘图的 `min/max` 也可以动态，以支持调整观察区间。`textarea` 的 `rows` 是静态行数，`data-table.rows` 是必填表达式，`chart.rows` 是可选表达式，不要混淆。
 
 动态约束在写入和显示时检查。其他参数使范围收窄、已有值不再合法时，保留该值并在控件上显示约束错误，绝不自动裁剪或静默改成最近合法值。同名绑定必须声明相同的静态范围和步长；边界为动态时，表达式也必须相同。
 
@@ -585,6 +585,8 @@ timeline 支持可选 title、unit（显示文本，默认“分钟”），正�
 
 `data-table` 接受 `searchable`（默认 false）、`sortable`（默认 false）和可选的正整数 `page-size`；省略 `page-size` 时显示全部行。搜索需要显式开启，按显示的单元格文本做大小写不敏感匹配；排序需要显式开启：列内每个非空单元格都是数值时按原始数值比较，否则按显示文本的 Unicode 码点顺序比较；点击表头依次切换升序、降序和原始顺序；只有设置 `page-size` 时才出现分页控件。`key` 必填，`bind` 以字符串公开选中行的键，`initial` 设置初始选择。搜索、排序和翻页都不会清除选择。静态模式保留选择标记，但移除交互控件。计算失败的单元格不参与搜索和数值判定，排序时按空文本处理。
 
+`data-table` 还接受静态 `align`（`left`、`center` 或 `right`，默认 `center`）和动态 `row-align`。表格对齐作用于表头、正文和汇总单元格。`row-align` 是一个完整插值，按每个正文行以 `item`、`index` 求值，结果必须是 `left`、`center` 或 `right`；结果非法或求值失败时回退到列与表格的对齐。优先级从高到低为列 `align`、`row-align`、表格 `align`、`center`。列的静态 `align` 覆盖行对齐和表格对齐，作用于该列的表头、单元格和汇总单元格。`row-align` 只影响正文行：表头和汇总行保持列与表格的对齐，选择列单元格始终居中。
+
 ```markdown
 <const name="months" value="{{ ['一月', '二月', '三月'] }}">
 
@@ -596,7 +598,7 @@ timeline 支持可选 title、unit（显示文本，默认“分钟”），正�
 
 选中第二行时，`picked` 的值为键 `"二月"`。
 
-`column` 接受 `format` = `plain`（默认）、`number`、`percent`、`scientific`、`currency`，以及可选的 `digits`（0–20）、`currency`（三位大写代码，默认 `USD`）和 `locale`（默认 `en-US`，可选 `en-US`、`zh-CN`、`de-DE`、`fr-FR`、`ja-JP`）。
+`column` 接受 `format` = `plain`（默认）、`number`、`percent`、`scientific`、`currency`，以及可选的 `digits`（0–20）、`currency`（三位大写代码，默认 `USD`）和 `locale`（默认 `en-US`，可选 `en-US`、`zh-CN`、`de-DE`、`fr-FR`、`ja-JP`）。在 `data-table` 中，列还接受可选的静态 `align`（`left`、`center` 或 `right`）和静态 `summary`（`sum`、`average` 或 `count`，见下文）。
 
 | `format` | 默认小数位 | 示例 |
 | --- | --- | --- |
@@ -608,7 +610,7 @@ timeline 支持可选 title、unit（显示文本，默认“分钟”），正�
 
 格式只改变显示文字。排序、图表取值和汇总使用原始数字。`plain` 直接显示数字文本。数字格式要求数值结果，格式化列中的非数字结果会在对应单元格显示错误。列格式应用于生成表格的单元格和生成图表的读数。
 
-数值列可用 `summary="sum"` 在表尾按列格式显示合计。`summary="count"` 统计成功求值的非空单元格。表尾汇总筛选后的全部行，翻页不改变结果。空结果显示零，合计超出数值范围时显示错误。
+数值列可用 `summary="sum"` 在表尾按列格式显示合计，用 `summary="average"` 显示成功求值且非空单元格中的数值平均值，或用 `summary="count"` 统计成功求值的非空单元格。`sum` 和 `average` 忽略非数值单元格。`average` 用列的 `format`、`digits`、`currency`、`locale` 格式化平均值，没有数值单元格时不显示值；`sum` 在空结果下显示零。`sum` 和 `average` 在编译时要求数值列。表尾汇总筛选后的全部行，翻页不改变结果。合计或平均值超出数值范围时显示错误。
 
 生成表格和图表保留字符串键的空白，并把有限数字键转成字符串。共享选择要求键及其顺序一致。数据更新后，如果原键已不可用，运行时会清除选择。
 

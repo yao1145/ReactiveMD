@@ -50,6 +50,11 @@ export const DATA_TABLE_COLUMN_FORMATS = [
 
 export type DataTableColumnFormat = (typeof DATA_TABLE_COLUMN_FORMATS)[number];
 
+/** Cell alignment for generated tables. `center` is the default. */
+export const DATA_TABLE_ALIGNMENTS = ['left', 'center', 'right'] as const;
+
+export type DataTableAlign = (typeof DATA_TABLE_ALIGNMENTS)[number];
+
 /** A raw scalar kept alongside the display text for later chart consumption. */
 export type DataTableCellValue = string | number | boolean | null;
 
@@ -70,12 +75,16 @@ export interface DataTableRow {
   /** Scalar key exposed through the selection binding text. */
   keyValue: string | number;
   cells: DataTableCell[];
+  /** Row-level alignment from the dynamic `row-align` expression, when valid. */
+  align?: DataTableAlign | null;
 }
 
 export interface DataTableColumnSpec {
   label: string;
   value: string;
-  summary?: 'sum' | 'count';
+  summary?: 'sum' | 'average' | 'count';
+  /** Static column alignment; overrides the row and table alignment. */
+  align?: DataTableAlign;
   /** Defaults to `plain`. Unknown values fall back to plain text. */
   format?: DataTableColumnFormat;
   /** Fraction digit count, 0-20; each format applies its own default. */
@@ -101,6 +110,8 @@ export interface DataTableBuildOptions {
   readonly columns: readonly DataTableColumnSpec[];
   /** Required for selection tables; generated charts omit it and key by index. */
   readonly keyExpression?: string;
+  /** Dynamic per-row alignment expression; evaluated with `item` and `index`. */
+  readonly rowAlign?: string;
   readonly runtime: { evaluate(expression: string): LocalValue };
   readonly maxRows?: number;
   readonly budget?: number;
@@ -299,6 +310,28 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
     }
   });
 
+  let rowAlignment: LocalExpression | null = null;
+  if (options.rowAlign !== undefined) {
+    try {
+      rowAlignment = compileExpression(options.rowAlign);
+    } catch {
+      rowAlignment = null;
+    }
+  }
+  const rowAlign = (locals: Record<string, LocalValue>): DataTableAlign | null => {
+    if (!rowAlignment) return null;
+    try {
+      const value = rowAlignment.evaluate(
+        scopedEnvironment(runtime, rowAlignment.dependencies, locals),
+      );
+      return typeof value === 'string' && (DATA_TABLE_ALIGNMENTS as readonly string[]).includes(value)
+        ? value as DataTableAlign
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
   let textLength = 0;
   for (const column of columns) textLength += column.label.length;
   if (rows.length === 0) textLength += Math.max('No rows'.length, '没有数据'.length);
@@ -397,7 +430,13 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
         cells.push({ ok: true, text, value: value as DataTableCellValue, numeric });
       }
 
-      modelRows.push({ key: encoded.key, keyValue: encoded.keyValue, cells });
+      const align = rowAlign(locals);
+      modelRows.push({
+        key: encoded.key,
+        keyValue: encoded.keyValue,
+        cells,
+        ...(align ? { align } : {}),
+      });
     }
   } catch (error) {
     if (error instanceof DataTableFailureError) {
@@ -567,6 +606,7 @@ export function dataTableSummaries(
   return columns.map((column, index) => {
     if (!column.summary) return null;
     let total = 0;
+    let numericCells = 0;
     for (const row of rows) {
       const cell = row.cells[index];
       if (!cell?.ok || cell.text === '') continue;
@@ -574,7 +614,16 @@ export function dataTableSummaries(
         total += 1;
       } else if (cell.numeric !== null) {
         total += cell.numeric;
+        numericCells += 1;
       }
+    }
+    if (column.summary === 'average') {
+      // An average over no numeric cells matches `average([])`: no value at
+      // all, so the cell stays empty instead of printing a misleading zero.
+      if (numericCells === 0) return null;
+      const average = total / numericCells;
+      if (!Number.isFinite(average)) return '';
+      return formatDataTableNumber(average, column) ?? String(average);
     }
     if (!Number.isFinite(total)) return '';
     return column.summary === 'count' ? String(total) : formatDataTableNumber(total, column) ?? String(total);

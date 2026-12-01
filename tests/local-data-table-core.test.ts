@@ -393,6 +393,66 @@ describe('data-table view state', () => {
     expect(page.rows).toHaveLength(1);
     expect(dataTableSummaries(page.filteredRows, columns)).toEqual(['2', '$10.00']);
   });
+
+  it('averages numeric cells only and formats like the column', () => {
+    const columns: DataTableColumnSpec[] = [
+      {
+        label: 'Amount',
+        value: "item % 2 == 0 ? 'n/a' : item",
+        summary: 'average',
+        format: 'currency',
+        currency: 'USD',
+      },
+      {
+        label: 'Rounded',
+        value: 'item == 2 ? null : item',
+        summary: 'average',
+        format: 'number',
+        digits: 1,
+      },
+    ];
+    const model = modelOf([1, 2, 3, 4], columns);
+    // The formatted 'n/a' cells fail and the null cell stays empty; neither
+    // takes part in the average.
+    expect(model.rows[1].cells[0]).toMatchObject({ ok: false, text: '' });
+    expect(model.rows[1].cells[1]).toEqual({ ok: true, text: '', value: null, numeric: null });
+    expect(dataTableSummaries(model.rows, columns)).toEqual([
+      formatCurrency(2, 'USD', 2),
+      formatNumber((1 + 3 + 4) / 3, 1),
+    ]);
+  });
+
+  it('returns null for an average without numeric cells', () => {
+    const amount: DataTableColumnSpec = { label: 'Amount', value: 'item', summary: 'average' };
+
+    const empty = modelOf([], [amount]);
+    expect(dataTableSummaries(empty.rows, [amount])).toEqual([null]);
+
+    const text = modelOf(['a', 'b'], [amount]);
+    expect(dataTableSummaries(text.rows, [amount])).toEqual([null]);
+
+    const failed = modelOf(['abc', '12'], [{ ...amount, format: 'number' }]);
+    expect(dataTableSummaries(failed.rows, [{ ...amount, format: 'number' }])).toEqual([null]);
+  });
+
+  it('marks a non-finite average as Cannot compute', () => {
+    const columns: DataTableColumnSpec[] = [
+      { label: 'Huge', value: 'item', summary: 'average' },
+    ];
+    const model = modelOf([1e308, 1.5e308], columns);
+    expect(dataTableSummaries(model.rows, columns)).toEqual(['']);
+  });
+
+  it('keeps sum and count behavior beside average', () => {
+    const columns: DataTableColumnSpec[] = [
+      { label: 'Sum', value: "item == 2 ? 'n/a' : item", summary: 'sum' },
+      { label: 'Count', value: "item == 2 ? 'n/a' : item", summary: 'count' },
+      { label: 'Average', value: "item == 2 ? 'n/a' : item", summary: 'average' },
+    ];
+    const model = modelOf([1, 2, 3], columns);
+    // Sum and average ignore the non-numeric text; count includes it.
+    expect(dataTableSummaries(model.rows, columns)).toEqual(['4', '3', '2']);
+  });
   it('cycles header sorting through ascending, descending and source order', () => {
     expect(cycleDataTableSort(null, 0)).toEqual(ASC);
     expect(cycleDataTableSort(ASC, 0)).toEqual(DESC);
