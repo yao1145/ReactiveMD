@@ -60,7 +60,7 @@
 
 输入控件都需要 `label`。需要读取控件的值时加 `bind`；控件不需要被正文或其他组件读取时，可以省略 `bind`，例如 `<timer label="专注计时" duration="60">` 仍然可以独立使用。
 
-参数名由英文字母、数字和下划线组成，以字母或下划线开头，区分大小写。`x`、`y`、`pi`、`e` 和较早的内置函数名是保留名称。draft-4 的辅助函数名（`number`、`string`、`range`、`join`、`split`、`dateAdd`、`formatDate`）和变换名（`filter`、`map`、`sortBy`）也可以作为参数名；`name(` 表示调用函数，裸名称读取参数。中文显示文字放在 `label` 中。
+参数名由英文字母、数字和下划线组成，以字母或下划线开头，区分大小写。`x`、`y`、`pi`、`e` 和较早的内置函数名是保留名称。draft-4 的辅助函数名（`number`、`string`、`range`、`join`、`split`、`dateAdd`、`formatDate`、`ifBlank`）和变换名（`filter`、`map`、`sortBy`）也可以作为参数名；`name(` 表示调用函数，裸名称读取参数。中文显示文字放在 `label` 中。
 
 多个控件共享参数时，类型必须相同。数字控件的 `min`、`max` 和 `step` 要一致，同一个参数只写一次显式 `initial`。
 
@@ -151,6 +151,7 @@
 | 算术 | `+ - * / %` | `people * 100` |
 | 比较 | `== != < <= > >=` | `people >= 5` |
 | 逻辑 | `! && \|\|` | `people > 0 && people < 10` |
+| 空值合并 | `a ?? b` | `picked ?? '还没有选择'` |
 | 条件 | `条件 ? 成立时的值 : 否则的值` | `annual ? 80 : 100` |
 | 函数 | 数学、字符串、日期和格式化函数 | `round(2.6)`、`len(topics)` |
 
@@ -183,7 +184,7 @@
 可读日期：{{ formatDate('2026-02-02') }}
 ```
 
-`number(text)` 接受十进制或科学计数文本，`string(value)` 把标量转回文本。`join` 拼接字符串或数字数组，`split` 生成字符串数组，`range(start, end)` 生成不含终点的数字数组。`round(value, digits)` 按小数位做数值舍入，`dateAdd` 增加天数或其他支持的时间单位，`formatDate` 使用受支持的地区格式。
+`number(text)` 接受十进制或科学计数文本，`string(value)` 把标量转回文本。`join` 拼接字符串或数字数组，`split` 生成字符串数组，`range(start, end)` 生成不含终点的数字数组。`round(value, digits)` 按小数位做数值舍入，`dateAdd` 增加天数或其他支持的时间单位，`formatDate` 使用受支持的地区格式。`ifBlank(text, fallback)` 去除首尾空白后为空时返回 fallback；`??` 只在左侧为 null 时取右侧，`0`、`false` 和空字符串照常保留。
 
 除零、类型错误或结果不是有限数字时，对应位置显示“无法计算”，其他内容继续更新。在 Markdown 表格中写逻辑或 `||` 时，要转义为 `\|\|`。
 
@@ -274,7 +275,7 @@
 </chart>
 ```
 
-`data-table` 用 `searchable` 开启搜索、`sortable` 开启排序、`page-size` 开启分页。`key` 指定稳定的行值，选中一行会把它写入 `picked`。带 `rows` 的 `chart` 读取 `<column>` 子项，而不是 Markdown 表格。列的 `format` 只改变显示文字，排序、图表取值和计算仍使用原始数字。`align` 为整张表或某一列设置固定对齐（`left`、`center`、`right`），表格默认 `center`；`row-align` 用完整 `{{ }}` 插值按正文行选择对齐，作用域内有 `item` 和 `index`。优先级为列 `align` 高于 `row-align`，`row-align` 高于表格 `align`；选择列单元格始终居中。数值列加 `summary="sum"` 或 `summary="average"` 会在表尾按列格式显示合计或平均值，没有数值单元格时平均值不显示。`options` 用字符串数组填充选择器：每个字符串同时作为 value 和标签，不能与 `<option>` 子项混用；单选组件在列表可用后默认选中第一项。
+`data-table` 用 `searchable` 开启搜索、`sortable` 开启排序、`page-size` 开启分页。静态 `empty` 替换数据为空时的默认占位文字；搜索没有匹配行时仍显示“没有匹配结果”。`key` 指定稳定的行值，选中一行会把它写入 `picked`。带 `rows` 的 `chart` 读取 `<column>` 子项，而不是 Markdown 表格。列的 `format` 只改变显示文字，排序、图表取值和计算仍使用原始数字。`align` 为整张表或某一列设置固定对齐（`left`、`center`、`right`），表格默认 `center`；`row-align` 用完整 `{{ }}` 插值按正文行选择对齐，作用域内有 `item` 和 `index`。优先级为列 `align` 高于 `row-align`，`row-align` 高于表格 `align`；选择列单元格始终居中。数值列加 `summary="sum"` 或 `summary="average"` 会在表尾按列格式显示合计或平均值，没有数值单元格时平均值不显示。`options` 用字符串数组填充选择器：每个字符串同时作为 value 和标签，不能与 `<option>` 子项混用；单选组件在列表可用后默认选中第一项。
 
 首版格式化生成的列和图表读数；静态 Markdown 表格单元格与图表坐标轴保持原有显示。
 
@@ -585,7 +586,7 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 | `computed` | 声明 | `name`、`value` 必填 | 顶层计算值；可读控件、常量和其他计算值；不渲染 |
 | `const` | 声明 | `name`、`value` 必填 | 顶层常量；只能读常量和内置常量；不渲染 |
 | `validation` | 声明 | `when`、`message`、`fields` 必填 | 跨字段校验；失败时显示提示 |
-| `data-table` | 容器 | `label`、`rows`、`key`、`searchable=false`、`sortable=false`、`page-size`、`max-rows=100`、`align=center`、`row-align`、`bind`、`initial`；子项 `column` | 从本地数组生成表格行；行内可用 `item`、`index`；`row-align` 设置正文行对齐 |
+| `data-table` | 容器 | `label`、`rows`、`key`、`searchable=false`、`sortable=false`、`page-size`、`max-rows=100`、`align=center`、`row-align`、`empty`、`bind`、`initial`；子项 `column` | 从本地数组生成表格行；行内可用 `item`、`index`；`row-align` 设置正文行对齐；`empty` 替换数据为空时的默认占位文字 |
 | `column` | 子项 | `label`、`value` 必填；`format=plain`、`digits`、`currency`、`locale`、`summary`、`align` | 生成 `data-table` 或 `chart` 的列；单元格只输出文本；`summary=sum/average/count` 与 `align` 作用于生成表格 |
 
 ### 可视化

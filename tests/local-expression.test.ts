@@ -77,7 +77,11 @@ describe('expression parser and evaluator', () => {
     expect(compileExpression("'x' ?? 1 / 0").evaluate({})).toBe('x');
     expect(compileExpression("'x' ?? n / 0").evaluate({ n: 1 })).toBe('x');
     expect(failure(() => compileExpression('null ?? 1 / 0').evaluate({})).code).toBe('expression-divide-by-zero');
+    // A failing left side propagates instead of falling through to the right.
+    expect(failure(() => compileExpression('(1 / 0) ?? 2').evaluate({})).code).toBe('expression-divide-by-zero');
     expect(compileExpression('a ?? b').dependencies).toEqual(['a', 'b']);
+    expect(interpolate("{{ maybe ?? 'none' }}", { maybe: null })).toBe('none');
+    expect(interpolate("{{ maybe ?? 'none' }}", { maybe: 'picked' })).toBe('picked');
   });
 
   it('infers nullish operand types', () => {
