@@ -54,7 +54,7 @@
 | `reactive-md/runtime` | ESM | 否 | 否 | 文档标识、种子、随机、调度、组件状态注册表、网络通道 |
 | `reactive-md/runtime/browser` | ESM | 否 | 否 | `localStorage` 持久化、页面隐藏刷写、HTTP/SSE、WebSocket、WebRTC 适配 |
 | `reactive-md/observability` | ESM | 否 | 否 | 观察编译、Worker 和渲染事件，生成诊断与性能报告 |
-| `reactive-md/pdf` | ESM | 否 | 是 | 将准备好的静态 HTML 渲染为 PDF 字节 |
+| `reactive-md/pdf` | ESM | 否 | 是 | 预览：将准备好的静态 HTML 渲染为 PDF 字节 |
 | `reactive-md/styles.css` | CSS | — | — | 文档、组件与主题样式 |
 | `reactive-md/styles/minimal.css` | CSS | — | — | 精简预设所需样式 |
 | `reactive-md/screen.css` | CSS | — | — | `styles.css` 的别名 |
@@ -369,7 +369,7 @@ Node 适配器，只读取宿主显式指定的模块，第三方代码始终是
 
 ### `reactive-md/pdf`
 
-`renderLocalPdf(html, options)` 返回 PDF 字节。选项覆盖纸张、方向、页边距、背景打印与严格模式。CLI 按需加载该入口，只有输出 PDF 时才需要 Playwright 与 Chromium。
+**预览。** `renderLocalPdf(html, options)` 返回 PDF 字节。选项覆盖纸张、方向、页边距、背景打印与严格模式。CLI 按需加载该入口，只有输出 PDF 时才需要 Playwright 与 Chromium。[PDF 导出](../integration/pdf-export-ch.md)介绍 CLI 参数、Node API 与当前的预览范围。
 
 ## 浏览器运行时
 

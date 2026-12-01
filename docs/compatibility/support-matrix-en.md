@@ -38,7 +38,7 @@ The package requires Node 22.12.0 or newer. This release line verifies the liste
 | Engine Worker | `LocalCompileScheduler` and `LocalCompileWorker` | Verified | `worker-unit` | The Worker unit suite passed. |
 | Editor analysis Worker | CodeMirror analysis Worker | Declared | `editor-pack` | The packed consumer checks the Worker asset and its imports. |
 | Interaction macros | `local-draft-4 + macros` | Verified | `worker-unit` | Worker requests preserve related source ranges and recompile after definition edits. The Demo's `npm run test:export` checks offline state restoration. |
-| PDF | `reactive-md/pdf` | Verified | `pdf-static` | Tested with bundled Chromium and `pdftotext`. |
+| PDF | `reactive-md/pdf` (preview) | Verified | `pdf-static` | Preview feature. Tested with bundled Chromium and `pdftotext`. Layout and pagination may change between releases. |
 | Editor package | `reactive-md-editor` 0.2.1 | Declared | `editor-pack` | Peer range `^0.9.2`. Packed-consumer checks cover SSR, the Worker and NodeNext declarations. |
 | Compatibility manifest | Cross-repository release candidates | Declared | `compatibility-manifest` | Checks the versions, recommended install set, tarballs and lockfile integrity. |
 

@@ -47,6 +47,7 @@
 | React 源码编辑器 | [中文](integration/editor-ch.md) |
 | 作者工具 | [中文](integration/author-tools-ch.md) |
 | 分享与静态导出 | [中文](integration/shareable-export-ch.md) |
+| PDF 导出（预览） | [中文](integration/pdf-export-ch.md) |
 | 宿主网络通道 | [中文](integration/network-host-ch.md) |
 
 ## 兼容与迁移

@@ -38,7 +38,7 @@
 | 引擎 Worker | `LocalCompileScheduler` 与 `LocalCompileWorker` | Verified | `worker-unit` | 通过 Worker 单元测试。 |
 | 编辑器分析 Worker | CodeMirror 分析 Worker | Declared | `editor-pack` | 打包检查覆盖 Worker 资源及其导入。 |
 | 交互宏 | `local-draft-4 + macros` | Verified | `worker-unit` | Worker 保留关联源码范围，并在定义修改后重编译。Demo 的 `npm run test:export` 验证离线状态恢复。 |
-| PDF | `reactive-md/pdf` | Verified | `pdf-static` | 实测内置 Chromium 与 `pdftotext`。 |
+| PDF | `reactive-md/pdf`（预览） | Verified | `pdf-static` | 预览功能。实测内置 Chromium 与 `pdftotext`。版式与分页可能随版本调整。 |
 | 编辑器包 | `reactive-md-editor` 0.2.1 | Declared | `editor-pack` | peer 为 `^0.9.2`。打包验证 SSR、Worker 和 NodeNext 声明。 |
 | 兼容性清单 | 三仓候选集合 | Declared | `compatibility-manifest` | 验收检查版本、建议安装组合、候选包及锁文件完整性。 |
 

@@ -16,7 +16,7 @@ The first rendered pass is static. After the embedded runtime hydrates it, contr
 
 **Static HTML** (`--mode static`) contains read-only values and no executable script cargo. It is intended for archives, static sites and email attachments. Interactive action buttons, form widgets and the reset action are removed.
 
-**Static PDF** (`--format pdf`) prints the static HTML through Chromium. All three formats use the same React renderer and evaluate conditional content, interpolations, tables, formulas, and charts against the selected state.
+**Static PDF** (preview) prints the static HTML through Chromium. All three formats use the same React renderer and evaluate conditional content, interpolations, tables, formulas, and charts against the selected state. [PDF export](pdf-export-en.md) covers the print engine, CLI flags and the current preview scope.
 
 ## CLI
 
@@ -61,17 +61,7 @@ Exit codes are separate so build automation can distinguish failures:
 | `4` | Input/output file failure |
 | `5` | Asset or security-policy failure |
 
-Pass `--state-file` to select the export state. Install the optional print engine to build a PDF.
-
-```sh
-npm install playwright
-npx playwright install chromium
-reactive-md build doc.reactive.md -o doc.pdf --format pdf --pdf-margin 12mm
-```
-
-PDF output defaults to A4 portrait with backgrounds. Use `--pdf-paper Letter`, `--pdf-landscape`, or `--pdf-background off` to change those settings. In Node, pass static HTML to `renderLocalPdf` from `reactive-md/pdf` to get the PDF bytes.
-
-Use `--pdf-margin` to override the default page margins. The CLI warns when Chromium cannot decode an image. With `--strict`, it stops the export.
+Pass `--state-file` to select the export state. PDF builds need the optional print engine; see [PDF export](pdf-export-en.md).
 
 ## Migrating source
 
@@ -305,7 +295,7 @@ The generated HTML also contains the source, notices and any inlined images.
 
 ## Current scope
 
-The CLI provides `build`, `lint`, and `migrate`. Export formats include interactive HTML, static HTML, and static PDF. Standard HTML export supports state files and local raster inlining. Interactive HTML also supports component-state sidecars, standalone mount APIs, auto-mount, and the Web Component.
+The CLI provides `build`, `lint`, and `migrate`. Export formats include interactive HTML, static HTML, and static PDF (preview). Standard HTML export supports state files and local raster inlining. Interactive HTML also supports component-state sidecars, standalone mount APIs, auto-mount, and the Web Component.
 
 
 Single-file static-first hydration is covered by the Playwright Chromium checks and local Edge checks. Firefox, Safari/WebKit and general server-side hydration remain unverified and are not claimed as supported.

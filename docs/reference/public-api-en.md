@@ -54,7 +54,7 @@ The engine ships ESM only and targets Node.js 22.12 or newer in Node builds. Rea
 | `reactive-md/runtime` | ESM | No | No | Document identity, seeds, random, scheduler, component-state registry, network channels |
 | `reactive-md/runtime/browser` | ESM | No | No | `localStorage` persistence, page-hide flush, HTTP/SSE, WebSocket, WebRTC adapters |
 | `reactive-md/observability` | ESM | No | No | Observe compilation, Workers and rendering, and produce diagnostic and performance reports |
-| `reactive-md/pdf` | ESM | No | Yes | Render prepared static HTML to PDF bytes through Playwright |
+| `reactive-md/pdf` | ESM | No | Yes | Preview: render prepared static HTML to PDF bytes through Playwright |
 | `reactive-md/styles.css` | CSS | — | — | Document, component and theme styles |
 | `reactive-md/styles/minimal.css` | CSS | — | — | Styles for the minimal preset |
 | `reactive-md/screen.css` | CSS | — | — | Alias of `styles.css` |
@@ -369,7 +369,7 @@ Directory and manual options are mutually exclusive. `loadLocalDirectoryHost` ex
 
 ### `reactive-md/pdf`
 
-`renderLocalPdf(html, options)` returns PDF bytes. Options cover paper format, orientation, margins, background printing and a strict mode. The CLI loads this entry on demand, so Playwright and Chromium are only required for PDF output.
+**Preview.** `renderLocalPdf(html, options)` returns PDF bytes. Options cover paper format, orientation, margins, background printing and a strict mode. The CLI loads this entry on demand, so Playwright and Chromium are only required for PDF output. [PDF export](../integration/pdf-export-en.md) documents the CLI flags, the Node API and the current preview scope.
 
 ## Browser runtime
 

@@ -47,6 +47,7 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 | React source editor | [English](integration/editor-en.md) |
 | Author tools | [English](integration/author-tools-en.md) |
 | Sharing and static export | [English](integration/shareable-export-en.md) |
+| PDF export (preview) | [English](integration/pdf-export-en.md) |
 | Host network channels | [English](integration/network-host-en.md) |
 
 ## Compatibility and migration

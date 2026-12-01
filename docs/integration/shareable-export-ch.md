@@ -16,7 +16,7 @@
 
 **静态 HTML**（`--mode static`）只包含只读结果，不携带可执行运行时。它适合邮件附件、归档和静态站点。供交互使用的按钮、表单控件和重置操作会被移除。
 
-**静态 PDF**（`--format pdf`）使用 Chromium 将静态 HTML 排版为分页文档。三个产物共用 React 渲染，使用所选状态计算条件内容、插值、表格、公式和图表。
+**静态 PDF**（预览）使用 Chromium 将静态 HTML 排版为分页文档。三个产物共用 React 渲染，使用所选状态计算条件内容、插值、表格、公式和图表。[PDF 导出](pdf-export-ch.md)介绍打印引擎、CLI 参数与当前的预览范围。
 
 ## CLI
 
@@ -59,17 +59,7 @@ reactive-md lint "docs/**/*.reactive.md" --json --strict
 | `4` | 输入/输出文件错误 |
 | `5` | 资源或安全策略错误 |
 
-使用 `--state-file` 指定导出状态。直接构建 PDF 时先安装可选引擎。
-
-```sh
-npm install playwright
-npx playwright install chromium
-reactive-md build doc.reactive.md -o doc.pdf --format pdf --pdf-margin 12mm
-```
-
-默认纸张为 A4，纵向排版并打印背景。可用 `--pdf-paper Letter`、`--pdf-landscape` 和 `--pdf-background off` 调整。Node 调用方也可以将静态 HTML 传给 `reactive-md/pdf` 的 `renderLocalPdf`，获取 PDF 字节。
-
-`--pdf-margin` 覆盖默认页边距。Chromium 无法解码图片时，CLI 会发出警告。加上 `--strict` 会终止导出。
+使用 `--state-file` 指定导出状态。PDF 构建需要可选打印引擎，见 [PDF 导出](pdf-export-ch.md)。
 
 ## 迁移源码
 
@@ -303,7 +293,7 @@ Demo 的 `vite.export-assets.ts` 用它把样式表、打印样式表、notices�
 
 ## 当前范围
 
-CLI 提供 `build`、`lint` 和 `migrate`。导出格式包括交互 HTML、静态 HTML 和静态 PDF。标准 HTML 导出支持状态文件和本地位图内联，交互 HTML 还支持组件状态 sidecar、自动挂载、standalone API 和 Web Component。
+CLI 提供 `build`、`lint` 和 `migrate`。导出格式包括交互 HTML、静态 HTML 和静态 PDF（预览）。标准 HTML 导出支持状态文件和本地位图内联，交互 HTML 还支持组件状态 sidecar、自动挂载、standalone API 和 Web Component。
 
 
 单文件静态首屏水合由 Playwright Chromium 和本地 Edge 检查覆盖。Firefox、Safari/WebKit 以及通用服务端水合尚未验证，不作支持声明。
