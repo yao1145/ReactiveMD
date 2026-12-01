@@ -34,6 +34,47 @@ function fixture() {
 }
 
 describe('shareable HTML envelope', () => {
+  it('keeps a range ordered when resetting an exported macro with a private endpoint', () => {
+    const source = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<macro name="interval" outputs="lo">',
+      '<panel title="Range">',
+      '<range-slider label="Interval" min="0" max="10" bind-start="lo" initial-start="1" initial-end="3">',
+      '</panel>',
+      '</macro>',
+      '<use macro="interval" bind-lo="lo">',
+      '<number label="Unrelated" bind="count" min="0" max="10" initial="1">',
+    ].join('\n');
+    const compiled = compileLocal(source);
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    const runtime = createLocalRuntime(compiled.document);
+    try {
+      const range = findComponent(compiled.document.nodes, 'range-slider');
+      expect(runtime.setMany(range, { start: 7, end: 9 })).toEqual([]);
+      expect(runtime.setParameter('count', 5)).toEqual([]);
+      const state = createLocalStateFile(compiled.document, runtime.snapshot().state);
+      const macroState = captureLocalMacroState(runtime);
+      runtime.reset(compiled.document.nodes[0]);
+      expect([runtime.get(range, 'start'), runtime.get(range, 'end')]).toEqual([1, 3]);
+
+      const prepared = prepareStandaloneDocument(source, state, undefined, undefined, undefined, false, macroState);
+      const restored = createLocalRuntime(prepared.document);
+      try {
+        const restoredRange = findComponent(prepared.document.nodes, 'range-slider');
+        expect(restoreLocalRuntimeValues(restored, prepared.restoredValues!)).toEqual([]);
+        expect([restored.get(restoredRange, 'start'), restored.get(restoredRange, 'end')]).toEqual([7, 9]);
+        restored.reset(prepared.document.nodes[0]);
+        expect([restored.get(restoredRange, 'start'), restored.get(restoredRange, 'end')]).toEqual([1, 3]);
+        restored.reset(prepared.document.nodes[1]);
+        expect(restored.getParameter('count')).toBe(5);
+      } finally {
+        restored.dispose();
+      }
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('carries exact macro state only in interactive HTML and preserves private reset defaults', () => {
     const source = [
       '<!-- reactive-md: local-draft-4 + macros -->',

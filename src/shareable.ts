@@ -254,15 +254,37 @@ export function resolveLocalStateBaseline(
   const resolved = resolveLocalState(document, state, { macroState });
   if (!resolved.ok) return resolved;
 
-  const bindings: LocalDocument['bindings'] = {};
-  for (const [key, binding] of Object.entries(document.bindings)) {
-    bindings[key] = !key.startsWith(MACRO_SYMBOL_PREFIX) && Object.hasOwn(resolved.state, key)
-      ? { ...binding, initial: cloneValue(resolved.state[key]) }
-      : binding;
+  // Related slots reset together. Keep their authored values if one slot
+  // already resets to an authored value because it is private.
+  const authoredResetKeys = new Set(Object.keys(resolved.state).filter(key => key.startsWith(MACRO_SYMBOL_PREFIX)));
+  const related = new Map<string, string[]>();
+  if (authoredResetKeys.size) {
+    for (const { nodeId, lower, upper } of document.kernel?.slotRelations ?? []) {
+      const slots = document.bindingSlots?.[nodeId];
+      const lowerKey = slots?.[lower];
+      const upperKey = slots?.[upper];
+      if (!lowerKey || !upperKey) continue;
+      const lowerPeers = related.get(lowerKey) ?? [];
+      lowerPeers.push(upperKey);
+      related.set(lowerKey, lowerPeers);
+      const upperPeers = related.get(upperKey) ?? [];
+      upperPeers.push(lowerKey);
+      related.set(upperKey, upperPeers);
+    }
+    for (const key of authoredResetKeys) {
+      for (const peer of related.get(key) ?? []) authoredResetKeys.add(peer);
+    }
   }
+
+  const bindings: LocalDocument['bindings'] = {};
   const initialState: Record<string, LocalValue> = { ...document.initialState };
-  for (const [key, value] of Object.entries(resolved.state)) {
-    if (!key.startsWith(MACRO_SYMBOL_PREFIX)) initialState[key] = cloneValue(value);
+  for (const [key, binding] of Object.entries(document.bindings)) {
+    if (authoredResetKeys.has(key) || !Object.hasOwn(resolved.state, key)) {
+      bindings[key] = binding;
+      continue;
+    }
+    bindings[key] = { ...binding, initial: cloneValue(resolved.state[key]) };
+    initialState[key] = cloneValue(resolved.state[key]);
   }
 
   return {

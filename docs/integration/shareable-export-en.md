@@ -99,7 +99,7 @@ Only public, serializable binding values are stored. The file identifies the doc
 
 Resolution verifies the source digest, syntax revision, exact public parameter set and every value against the document's constraints. Unknown, missing or invalid parameters reject the file with a named diagnostic; a mismatched file is never partially applied. Slot controls such as `<range-slider>` are validated atomically.
 
-The selected state becomes the document's reset baseline. Opening, refreshing and the panel reset action therefore return to the exported values, not to a different hidden default.
+Opening or refreshing an interactive export restores the exported values. Panel Reset also uses those values for public bindings. Private macro bindings reset to their authored defaults. When a control has ordered slots tied to a private macro binding, such as a range slider with a private endpoint, all related slots reset to their authored defaults together.
 
 Hosts can create and apply the same file without the CLI:
 
