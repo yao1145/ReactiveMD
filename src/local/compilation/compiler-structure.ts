@@ -71,6 +71,7 @@ export type ReportDiagnostic = (
   end?: number,
   details?: LocalDiagnosticDetails,
   relatedRanges?: readonly LocalDiagnosticRelatedRange[],
+  bindingNodeId?: string,
 ) => void;
 
 /**

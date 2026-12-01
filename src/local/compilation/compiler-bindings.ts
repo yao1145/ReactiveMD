@@ -32,6 +32,7 @@ import { plainCompiledData } from '../transport/compiled-data';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 import type { LocalBindingFamily } from '../../contracts/schema-core';
 import { isMacroSymbol, MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
+import type { LocalDiagnosticDetails } from '../configuration/diagnostics';
 
 /** Keep conflict bursts readable while bounding diagnostic volume. */
 const MAX_INITIAL_CONFLICT_DIAGNOSTICS = 4;
@@ -135,11 +136,15 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
   const first = group.members[0];
   const bindingSchema = group.binding;
   const family = bindingSchema.family;
+  const report = (member: GroupMember, code: string, details: LocalDiagnosticDetails) => {
+    const node = member.entry.node;
+    state.report(code, details, node.range.start, node.range.end, undefined, undefined, node.id);
+  };
 
   for (const member of group.members.slice(1)) {
     const memberBinding = kernelValueBinding(member.entry.kernel);
     if (!memberBinding || memberBinding.family !== family || memberBinding.kind !== bindingSchema.kind) {
-      state.report('local.binding.type', { key: 'local.binding.type', params: { key: group.key, kind: typeName(bindingSchema.kind), first: first.entry.name, second: member.entry.name } }, member.entry.node.range.start, member.entry.node.range.end);
+      report(member, 'local.binding.type', { key: 'local.binding.type', params: { key: group.key, kind: typeName(bindingSchema.kind), first: first.entry.name, second: member.entry.name } });
     }
   }
 
@@ -147,7 +152,7 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
   if (exclusiveOwner && group.members.length > 1) {
     for (const member of group.members) {
       if (member === exclusiveOwner) continue;
-      state.report('local.binding.exclusive', { key: 'local.binding.exclusive', params: { key: group.key, first: exclusiveOwner.entry.name, second: member.entry.name } }, member.entry.node.range.start, member.entry.node.range.end);
+      report(member, 'local.binding.exclusive', { key: 'local.binding.exclusive', params: { key: group.key, first: exclusiveOwner.entry.name, second: member.entry.name } });
     }
   }
 
@@ -166,7 +171,7 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
         || !sameNumericBound(other, constraints, 'max')
         || other.step !== constraints.step
       ) {
-        state.report('local.binding.constraint', {
+        report(member, 'local.binding.constraint', {
             key: 'local.binding.constraint',
             params: {
               key: group.key,
@@ -175,7 +180,7 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
               firstConstraints: describeConstraints(constraints),
               secondConstraints: describeConstraints(other),
             },
-          }, member.entry.node.range.start, member.entry.node.range.end);
+          });
       }
     }
   }
@@ -192,14 +197,14 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
     if (dynamicOptions) {
       for (const member of group.members.slice(1)) {
         if (optionsSource(member) !== firstSource) {
-          state.report('local.binding.option', { key: 'local.binding.option', params: { key: group.key } }, member.entry.node.range.start, member.entry.node.range.end);
+          report(member, 'local.binding.option', { key: 'local.binding.option', params: { key: group.key } });
         }
       }
     } else {
       for (const member of group.members.slice(1)) {
         const other = bindingOptions(member.entry, state, member.entry.kernel, family);
         if (other.join('\u0000') !== options.join('\u0000')) {
-          state.report('local.binding.option', { key: 'local.binding.option', params: { key: group.key } }, member.entry.node.range.start, member.entry.node.range.end);
+          report(member, 'local.binding.option', { key: 'local.binding.option', params: { key: group.key } });
         }
       }
     }
@@ -216,7 +221,7 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
     const expected = comparedAttribute(first, name);
     for (const member of group.members.slice(1)) {
       if (comparedAttribute(member, name) !== expected) {
-        state.report('local.binding.constraint', { key: 'local.binding.constraint', params: { key: group.key, first: first.entry.name, second: member.entry.name, firstConstraints: `${name} bounds`, secondConstraints: `${name} bounds` } }, member.entry.node.range.start, member.entry.node.range.end);
+        report(member, 'local.binding.constraint', { key: 'local.binding.constraint', params: { key: group.key, first: first.entry.name, second: member.entry.name, firstConstraints: `${name} bounds`, secondConstraints: `${name} bounds` } });
       }
     }
   }
@@ -235,9 +240,11 @@ function resolveGroup(group: Group, state: CompileState): LocalBinding | null {
       for (let step = 1; step < conflictLines.length && peers.length < MAX_CONFLICT_PEERS; step += 1) {
         peers.push(conflictLines[(index + step) % conflictLines.length]);
       }
-      state.report('local.initial.duplicate', peers.length
+      const member = explicit[index];
+      const detail: LocalDiagnosticDetails = peers.length
           ? { key: 'local.initial.duplicate-peers', params: { key: group.key, count: explicit.length, lines: peers.join(', ') } }
-          : { key: 'local.initial.duplicate', params: { key: group.key, count: explicit.length } }, explicit[index].attrs[bindingSchema.initial].offset, undefined);
+          : { key: 'local.initial.duplicate', params: { key: group.key, count: explicit.length } };
+      state.report('local.initial.duplicate', detail, member.attrs[bindingSchema.initial].offset, undefined, undefined, undefined, member.entry.node.id);
     }
   }
   if (family === 'multi-select') {

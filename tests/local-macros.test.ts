@@ -132,6 +132,23 @@ describe('interaction macros', () => {
     expect(diagnostic.relatedRanges?.map(item => item.role)).toEqual(['definition', 'use']);
   });
 
+  it('locates an incompatible output at its own call when a later macro also maps the binding', () => {
+    const source = [
+      header,
+      '<number bind="shared" label="Shared value">',
+      '<macro name="switch" outputs="value">', '<toggle bind="value" label="Switch">', '</macro>',
+      '<macro name="counter" outputs="value">', '<number bind="value" label="Count">', '</macro>',
+      '<use macro="switch" bind-value="shared">',
+      '<use macro="counter" bind-value="shared">',
+    ].join('\n');
+    const result = compileLocal(source);
+    expect(result.ok).toBe(false);
+    const diagnostic = result.diagnostics.find(item => item.code === 'local.macro.output')!;
+    expect(diagnostic.range.start).toBe(source.indexOf('bind-value="shared"'));
+    expect(diagnostic.relatedRanges?.some(item => item.role === 'use'
+      && source.slice(item.range.start, item.range.end).startsWith('<use macro="switch"'))).toBe(true);
+  });
+
   it('evaluates arguments on demand and memoizes values and errors within an environment', () => {
     const document = compile(
       '<number bind="amount" label="Amount" initial="2">',

@@ -102,12 +102,16 @@ function usesRowScope(node: LocalNode, name: string): boolean {
 export interface LocalMacroExpansion {
   nodes: LocalNode[];
   origins: MacroOrigin[];
-  mappings: ReadonlyMap<string, MacroOrigin>;
+  mappings: ReadonlyMap<string, MacroOutputOrigin[]>;
 }
 
 interface MacroOrigin {
   range: SourceRange;
   related: readonly LocalDiagnosticRelatedRange[];
+}
+
+interface MacroOutputOrigin extends MacroOrigin {
+  path: string;
 }
 
 export function expandLocalMacros(
@@ -121,7 +125,7 @@ export function expandLocalMacros(
   const definitions = new Map<string, Definition>();
   const hoisted: LocalNode[] = [];
   const origins: LocalMacroExpansion['origins'] = [];
-  const mappings = new Map<string, MacroOrigin>();
+  const mappings = new Map<string, MacroOutputOrigin[]>();
   const instantiated = new Set<string>();
   let nodeCount = parsedNodes;
   let instanceCount = 0;
@@ -293,7 +297,9 @@ export function expandLocalMacros(
         const range = attributeRange(source, node, attr);
         if (!validLocalName(target)) fail('local.macro.output', range, 'Invalid macro output binding "' + target + '".');
         const key = parent?.symbols.get(target)?.key ?? target;
-        if (!mappings.has(key) || !parent) mappings.set(key, { range, related: chain });
+        const origins = mappings.get(key) ?? [];
+        origins.push({ path, range, related: chain });
+        mappings.set(key, origins);
         symbols.set(output, { key });
       }
       for (const name of targetDefinition.params) {

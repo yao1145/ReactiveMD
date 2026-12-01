@@ -78,7 +78,7 @@ export function resolveSlotBindings(state: CompileState, bindings: Record<string
       }
       let key = publicKey ?? `@${entry.node.id}:${slot.slot}`;
       if (publicKey && used.has(publicKey)) {
-        state.report('local.binding.exclusive', { key: 'local.binding.exclusive.slot', params: { key: publicKey, slot: slot.slot, name: entry.name } }, bindInfo?.offset ?? entry.node.range.start, undefined);
+        state.report('local.binding.exclusive', { key: 'local.binding.exclusive.slot', params: { key: publicKey, slot: slot.slot, name: entry.name } }, bindInfo?.offset ?? entry.node.range.start, undefined, undefined, undefined, entry.node.id);
         key = `@${entry.node.id}:${slot.slot}`;
       }
       used.add(key);

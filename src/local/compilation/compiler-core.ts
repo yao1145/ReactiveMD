@@ -68,6 +68,7 @@ import { localDocumentRequiresRuntime } from './runtime-requirement';
 import { collectChoiceConstraints } from './compiler-choices';
 import { collectUsedComponents } from './component-usage';
 import { expandLocalMacros, type LocalMacroExpansion } from './compiler-macros';
+import { MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
 import { sha256Utf16 } from '../../contracts/sha256-utf16';
 
 /**
@@ -241,6 +242,7 @@ export function compileLocalCore(
     end = start + 1,
     details?: LocalDiagnosticDetails,
     relatedRanges?: Diagnostic['relatedRanges'],
+    bindingNodeId?: string,
   ) => {
     // Key-first calls derive the English text from the registered template,
     // so the same diagnostic id cannot drift between message and translation.
@@ -249,7 +251,10 @@ export function compileLocalCore(
     const bindingKey = resolved?.params?.key;
     if (macroExpansion && typeof bindingKey === 'string'
       && (code.startsWith('local.binding.') || code === 'local.initial.duplicate')) {
-      const mapping = macroExpansion.mappings.get(bindingKey);
+      const mappings = macroExpansion.mappings.get(bindingKey) ?? [];
+      const path = bindingNodeId?.startsWith(MACRO_NODE_PREFIX) ? bindingNodeId.split(':')[1] : undefined;
+      const mapping = mappings.find(item => item.path === path)
+        ?? (mappings.length === 1 ? mappings[0] : undefined);
       if (mapping) {
         code = 'local.macro.output';
         start = mapping.range.start;
