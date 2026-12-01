@@ -23,6 +23,7 @@ import {
   buildDataTableModel,
   buildDataTablePage,
   cycleDataTableSort,
+  dataTableEmptyMessage,
   dataTableFailureMessage,
   dataTableSelectionText,
   dataTableSummaries,
@@ -194,6 +195,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
   });
 
   const parsed = useMemo(() => parseDataTable(context), [context]);
+  const emptyText = textAttr(context, 'empty', '').trim();
   const result = useMemo((): DataTableBuildResult | null => {
     if (!parsed.ok) return null;
     const runtime = {
@@ -213,6 +215,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
         columns: parsed.table.columns,
         keyExpression: parsed.table.key,
         maxRows: parsed.table.maxRows,
+        ...(emptyText !== '' ? { emptyText } : {}),
         ...(parsed.table.rowAlign !== undefined ? { rowAlign: parsed.table.rowAlign } : {}),
         runtime,
         stage,
@@ -221,7 +224,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
       const failure = cause instanceof DataTableFailureError ? cause.failure : 'rows';
       return { ok: false, failure };
     }
-  }, [context, parsed]);
+  }, [context, parsed, emptyText]);
 
   const interactive = view.mode !== 'static';
   const searchable = interactive && boolAttr(context, 'searchable', false);
@@ -358,9 +361,7 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
           {model.empty || pageView.total === 0 ? (
             <tr>
               <td className="local-data-table-empty" data-align="center" colSpan={columnCount}>
-                {model.empty
-                  ? view.t('No rows', '没有数据')
-                  : view.t('No matching results', '没有匹配结果')}
+                {dataTableEmptyMessage(model, emptyText, view.t)}
               </td>
             </tr>
           ) : (
