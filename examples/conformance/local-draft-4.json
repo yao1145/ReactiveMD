@@ -335,6 +335,41 @@
       "codes": [
         "local.else"
       ]
+    },
+    {
+      "name": "transform-filter-pipeline-feeds-options",
+      "source": "<const name=\"routes\" value=\"{{ ['ridge', 'town', 'forest'] }}\">\n<computed name=\"open\" value=\"{{ filter(routes, item != 'forest') }}\">\n<select bind=\"route\" label=\"Route\" options=\"{{ open }}\"></select>\n\nOpen: {{ join(open, ', ') }}",
+      "ok": true,
+      "codes": [],
+      "bindingNames": [
+        "route"
+      ],
+      "text": "Open: {{ join(open, ', ') }}",
+      "expectedText": "Open: ridge, town"
+    },
+    {
+      "name": "transform-sortby-descending-keeps-tied-keys-in-source-order",
+      "source": "<const name=\"labels\" value=\"{{ ['bb', 'a', 'cc', 'd'] }}\">\n\nDescending: {{ join(sortBy(labels, len(item), 'desc'), '') }} · Ascending: {{ join(sortBy(labels, len(item)), '') }}",
+      "ok": true,
+      "codes": [],
+      "text": "Descending: {{ join(sortBy(labels, len(item), 'desc'), '') }} · Ascending: {{ join(sortBy(labels, len(item)), '') }}",
+      "expectedText": "Descending: bbccad · Ascending: adbbcc"
+    },
+    {
+      "name": "transform-map-numeric-pipeline",
+      "source": "<const name=\"nums\" value=\"{{ [1, 2, 3] }}\">\n<computed name=\"doubled\" value=\"{{ map(nums, item * 2) }}\">\n\nSum: {{ sum(doubled) }}. Rows: {{ join(map(nums, item * 10), ',') }}",
+      "ok": true,
+      "codes": [],
+      "text": "Sum: {{ sum(doubled) }}. Rows: {{ join(map(nums, item * 10), ',') }}",
+      "expectedText": "Sum: 12. Rows: 10,20,30"
+    },
+    {
+      "name": "transform-sortby-direction-must-be-a-literal",
+      "source": "<const name=\"names\" value=\"{{ ['b', 'a'] }}\">\n\n{{ join(sortBy(names, item, 'up'), ',') }}",
+      "ok": false,
+      "codes": [
+        "local.transform.order"
+      ]
     }
   ]
 }

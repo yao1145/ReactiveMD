@@ -4,6 +4,7 @@ import {
   type ReactNode,
 } from 'react';
 import { optionValues, usesDynamicOptions } from '../local/evaluation/choice-values';
+import { shareTransformStageKey } from '../local/evaluation/expression/transform-budget';
 import type {
   Diagnostic,
   LocalNode,
@@ -449,6 +450,8 @@ function runtimeIdentity(runtime: LocalRuntime): object {
   if (!identity) {
     identity = Object.freeze({});
     runtimeIdentities.set(runtime, identity);
+    // Tables, charts and runtime.evaluate share one render-wide transform stage.
+    shareTransformStageKey(runtime, identity);
   }
   return identity;
 }
@@ -645,8 +648,7 @@ function contentRuntime(
   report: (diagnostics: Diagnostic[]) => void,
 ): LocalComponentRuntime {
   const readOnly = mode === 'static';
-  let identity = runtimeIdentities.get(runtime);
-  if (!identity) { identity = Object.freeze({}); runtimeIdentities.set(runtime, identity); }
+  const identity = runtimeIdentity(runtime);
   const nodeOf = readContentNode;
   const writeResult = (diagnostics: Diagnostic[]): Diagnostic[] => {
     if (diagnostics.length > 0) report(diagnostics);

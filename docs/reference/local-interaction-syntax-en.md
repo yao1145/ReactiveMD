@@ -8,7 +8,7 @@ Syntax identifier: `local-draft-4`, 2026-11-30. If this is your first time with 
 
 Named values, formatting and date functions, cross-field validation, conditional tones, arrays, bounded table-row generation, generated chart rows, column display formats and dynamic selector options are part of this revision: [5.4 Named values](#54-named-values), [5.5 Formatting, strings and dates](#55-formatting-strings-and-dates), [5.6 Arrays and aggregates](#56-arrays-and-aggregates), [4.4 Cross-field validation](#44-cross-field-validation), [6 Inputs and parameter panels](#6-inputs-and-parameter-panels) for dynamic options, [7.2 Conditional tones](#72-conditional-tones), [9.3 Charts](#93-charts) and [9.5 Generated tables](#95-generated-tables).
 
-`local-draft-4` adds the sibling `<else>` branch and the conversion, collection, rounding and date helpers. Sources that explicitly declared `local-draft-3` must migrate before this engine accepts them; the seven new helper names may still be used as binding and declaration names.
+`local-draft-4` adds the sibling `<else>` branch, the conversion, collection, rounding and date helpers, and the bounded array transforms `filter`, `map` and `sortBy`. Sources that explicitly declared `local-draft-3` must migrate before this engine accepts them; the new helper and transform names may still be used as binding and declaration names.
 
 See [Diagnostics and counting rules](diagnostics-counting-en.md) for source positions, text lengths and resource units. String `len()` and text-control length constraints count Unicode code points.
 
@@ -120,7 +120,7 @@ The parser identifies code, math regions and tag boundaries first, then interpre
 
 ### 4.1 Naming and types
 
-`bind` uses `[A-Za-z_][A-Za-z0-9_]*` and is case-sensitive. Variable types are determined by the component, not guessed from text content. `x`, `y`, `pi`, `e`, `true`, `false`, `null` and the pre-draft-4 expression function names are reserved. The draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` may also be bindings or declarations; a following `(` selects the call form.
+`bind` uses `[A-Za-z_][A-Za-z0-9_]*` and is case-sensitive. Variable types are determined by the component, not guessed from text content. `x`, `y`, `pi`, `e`, `true`, `false`, `null` and the pre-draft-4 expression function names are reserved. The draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` and the transforms `filter`, `map` and `sortBy` may also be bindings or declarations; a following `(` selects the call form.
 
 | Component | Public value | Default initial value |
 | --- | --- | --- |
@@ -209,7 +209,7 @@ Interpolation can appear in paragraphs, headings, emphasis, lists, plain table c
 | Common functions | len, contains, clamp |
 | Formatting | formatNumber, formatPercent, formatScientific, formatCurrency |
 | Strings | trim, lower, upper, startsWith, endsWith, replace, slice |
-| Arrays | join, split, range, sum, average, minOf, maxOf |
+| Arrays | join, split, range, filter, map, sortBy, sum, average, minOf, maxOf |
 | Dates | dateCompare, dateDiff, dateAdd, formatDate |
 | Constants | pi, e |
 
@@ -219,7 +219,7 @@ Precedence runs from function calls/parentheses, unary operators, multiplication
 
 min/max accept one or more numbers; pow takes a base and an exponent; clamp takes a value, lower bound and upper bound. Other math functions take one number, trigonometric functions use radians, and log is the natural logarithm. round rounds half values toward positive infinity; its optional second argument selects 0–20 decimal places with the same tie rule. len computes the number of Unicode code points in a string or the length of an array; contains checks a substring or array membership.
 
-`number(text)` parses trimmed decimal or scientific text; empty text, grouping separators, hexadecimal, Infinity and NaN are domain errors. `string(value)` converts a string, number, boolean or null to text; null becomes an empty string, and arrays are rejected. `join(array, separator?)` joins a string or numeric array and defaults to a comma; `split(text, separator)` splits by a literal separator, and an empty separator splits into Unicode code points. `range(start, end, step?)` returns a start-inclusive, end-exclusive numeric array; step defaults to 1 and may be negative. Ranges are limited to 10,000 items, and all results keep the existing string and array budgets. `dateAdd` and `formatDate` are described with the other date helpers in [5.5](#55-formatting-strings-and-dates).
+`number(text)` parses trimmed decimal or scientific text; empty text, grouping separators, hexadecimal, Infinity and NaN are domain errors. `string(value)` converts a string, number, boolean or null to text; null becomes an empty string, and arrays are rejected. `join(array, separator?)` joins a string or numeric array and defaults to a comma; `split(text, separator)` splits by a literal separator, and an empty separator splits into Unicode code points. `range(start, end, step?)` returns a start-inclusive, end-exclusive numeric array; step defaults to 1 and may be negative. Ranges are limited to 10,000 items, and all results keep the existing string and array budgets. `filter(values, condition)`, `map(values, projection)` and `sortBy(values, key, direction?)` derive new arrays; see [5.6](#56-arrays-and-aggregates). `dateAdd` and `formatDate` are described with the other date helpers in [5.5](#55-formatting-strings-and-dates).
 
 Multiplication in prose expressions must be written `*`; use `pow` for exponents. LaTeX math regions follow their own mathematical writing rules. Expressions have no assignment, method calls, property access, custom functions or imports, and do not provide legacy runtime contexts such as `event` or `resources`.
 
@@ -281,7 +281,7 @@ A failed calculation propagates its expression error when a consumer reads it. T
 
 Declaration diagnostics use `local.computation.*`: `placement`, `name`, `reserved`, `duplicate`, `value`, `unknown`, `cycle`, `const`, `expression` and `budget`. Expression type errors keep the existing `local.expression.*` codes, and diagnostics include source ranges, lines and columns. The graph uses an iterative dependency order, so long chains do not require recursive evaluation. Existing source, syntax-node, expression and value budgets still apply, and cycle reports are capped by the diagnostic budget.
 
-The older expression function names are reserved identifiers. A binding or declaration cannot use `sum`, `formatNumber`, `dateDiff` or any other pre-draft-4 function listed in [5.1](#51-expression-set); the compiler reports the conflict with a reserved-name diagnostic. The seven draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` are not reserved: a name followed by `(` is a function call, and a bare name is a variable reference.
+The older expression function names are reserved identifiers. A binding or declaration cannot use `sum`, `formatNumber`, `dateDiff` or any other pre-draft-4 function listed in [5.1](#51-expression-set); the compiler reports the conflict with a reserved-name diagnostic. The draft-4 helpers `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` and the transforms `filter`, `map` and `sortBy` are not reserved: a name followed by `(` is a function call, and a bare name is a variable reference.
 
 ### 5.5 Formatting, strings and dates
 
@@ -356,6 +356,46 @@ Indexing is zero based: `values[0]` reads the first element. The index must be a
 | `maxOf(values)` | Largest numeric member; empty input gives null |
 
 Aggregates accept numeric arrays, with no conversion of numeric-looking strings. Results use finite JavaScript numbers; an overflow in the sum or result is an expression error. `average` divides the sum by the count, so an overflowing intermediate sum is also an error. Null from an empty aggregate follows the existing nullable-expression rules, so guard it before numeric operations when needed. Scalar `min` and `max` keep their existing signatures and behavior.
+
+Three transforms derive a new array from an existing one:
+
+| Function | Result |
+| --- | --- |
+| `filter(values, condition)` | Items whose boolean condition is true, in source order |
+| `map(values, projection)` | One string or finite number per source item, in source order |
+| `sortBy(values, key)` | Stable ascending order by key |
+| `sortBy(values, key, 'desc')` | Stable descending order by key |
+
+The source expression is evaluated once in the scope of the call. The second argument is evaluated in an iteration scope where `item` is the current source element and `index` is its zero-based source position; other names resolve in the enclosing scope. Nested transforms bind their own `item` and `index` inside their condition, projection or key, while their source expression still reads the outer iteration scope. Dependency collection records only free references, so `item` and `index` never become document dependencies.
+
+The source must be a homogeneous string array or finite-number array. A filter condition must be boolean; a projection or sort key must be a string or a finite number, `map` results must stay one kind, and all sort keys must be one kind. The direction is the string literal `'asc'` or `'desc'` and defaults to `'asc'`. `filter` and `sortBy` keep the element type of the source even when the result is empty; `map` infers its result from the projection. A bare `[]` stays a numeric array. The compiler checks the condition, projection and key against empty sources too. When static information is insufficient, the result is checked during evaluation.
+
+Each transform returns a new frozen array. An empty source returns an empty result without evaluating the condition, projection or key. `sortBy` evaluates every key once in source order and then sorts: strings compare by Unicode code point, numbers numerically, and items with equal keys keep their source order in both directions. A failing condition, projection or key fails the whole call. A failing `rows` source clears the table rows and shows an error; a failing cell shows the cell error. Server and client rendering use the same evaluation rules.
+
+Transform results are arrays and feed every existing array position: `len`, indexing, `join`, `contains`, numeric aggregates, further transforms, `rows` and string-array `options`. Text interpolation still requires a scalar or an explicit conversion such as `join`.
+
+| Limit | Value | Scope |
+| --- | --- | --- |
+| Elements per array | 10,000 | Each source and result array |
+| String-array content | 100,000 UTF-16 code units | Each array; temporary `sortBy` keys share this limit |
+| Transform iterations | 50,000 | All transforms in one expression |
+| Transform nesting | 3 levels | Transform calls that enclose one position |
+| Transform work | 1,000,000 units | All transforms in one expression |
+| Stage work | 5,000,000 units | Each compilation evaluation, runtime transaction or document render; renders of one document revision share the stage, and a standalone table build uses the same limit |
+
+Work units count AST visits, array elements read or created, and string code units read or created. `MAX_EVAL_STEPS` continues to limit AST visits per outer expression and per condition, projection or key evaluation.
+
+| Diagnostic | Trigger |
+| --- | --- |
+| `local.transform.source` | The source argument is not a string or numeric array |
+| `local.transform.predicate` | A filter condition does not produce a boolean |
+| `local.transform.projection` | A projection result is invalid or mixes strings and numbers |
+| `local.transform.key` | A sort key is invalid or mixes strings and numbers |
+| `local.transform.order` | The direction is not the literal `'asc'` or `'desc'` |
+| `local.transform.depth` | Transforms nest deeper than three levels |
+| `local.budget.transform` | Iterations, work or temporary sort keys exceed a limit |
+
+Compile-time errors point at the original argument. Runtime errors keep the call and argument source and are shown by the failing computed value, interpolation, row source or cell. See [Diagnostics and counting rules](diagnostics-counting-en.md) for the units and the remaining budgets.
 
 ## 6. Inputs and parameter panels
 
@@ -612,7 +652,7 @@ Use `summary="sum"` on a numeric column to show its sum with the column's format
 
 Generated tables and charts preserve whitespace in string keys and convert finite numeric keys to strings. A shared selection requires identical ordered keys. When the data changes, the runtime clears a selection whose key is no longer available.
 
-Each row has two local names: `item` is the current string or number, and `index` is its current zero-based position. These names shadow same-named document values inside column expressions. Other references use the normal document environment. The source `rows` expression uses ordinary document scope.
+Each row has two local names: `item` is the current string or number, and `index` is its current zero-based position. These names shadow same-named document values inside column expressions. Other references use the normal document environment. The source `rows` expression uses ordinary document scope. A transform inside a `rows` or column expression binds its own `item` and `index` for its condition, projection or key, and those names shadow the row names there.
 
 Keys depend only on `item`, including at least one reference to it. They cannot depend on `index` or other document values. The table checks that every evaluated key is a nonempty string or finite number and is unique. Numeric and string keys have distinct identities; signed numeric zeros have the same identity. React rows retain their identities when their items reorder. For records with repeated display values, use a collection of distinct local IDs as `rows` and derive the display cells from those IDs. Duplicate or invalid keys produce a whole-table error.
 

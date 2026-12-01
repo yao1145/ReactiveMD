@@ -28,6 +28,10 @@ import {
   interpolate,
   LocalExpressionError,
   localValueBudgetIssue,
+  createTransformStage,
+  transformStageFor,
+  transformStageKeyOf,
+  type TransformStage,
   type LocalExpression,
 } from '../evaluation/expression/compile';
 import { walkLocalNodes } from '../source/source-context';
@@ -220,13 +224,22 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     for (const layer of mappedExternals.keys()) Object.assign(values, selectExternals(loaded, layer));
     return values;
   };
-  const readDynamic = (node: LocalNode, attribute: 'min' | 'max' | 'required', env: Record<string, LocalValue>, loaded = current()): DynamicRead => {
+  /** The transform stage for the current render/transaction revision. */
+  const currentStage = (): TransformStage => transformStageFor(transformStageKeyOf(runtime), revision);
+
+  const readDynamic = (
+    node: LocalNode,
+    attribute: 'min' | 'max' | 'required',
+    env: Record<string, LocalValue>,
+    loaded = current(),
+    stage: TransformStage = currentStage(),
+  ): DynamicRead => {
     const meta = loaded.document.dynamicConstraints?.[node.id]?.[attribute];
     if (!meta) return { present: false };
     const compiled = compileMetadataExpression(meta.source, metadataExpressions);
     if (!compiled.expression) return { present: true, ok: false };
     try {
-      const value = compiled.expression.evaluate(env);
+      const value = compiled.expression.evaluate(env, stage);
       const numeric = meta.numeric;
       if (numeric && (typeof value !== 'number' || !Number.isFinite(value)
         || (numeric.integer === true && !Number.isInteger(value))
@@ -268,6 +281,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
   const computeLayer = (
     loaded: RuntimeCore,
     controlsState: Record<string, LocalValue>,
+    stage: TransformStage,
   ): {
     environment: Record<string, LocalValue>;
     snapshotState: Record<string, LocalValue>;
@@ -287,6 +301,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         { ...controlsState, ...externalValues },
         loaded.constValues,
         missing,
+        stage,
       );
       values = evaluated.values;
       errors = evaluated.errors;
@@ -320,7 +335,12 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     return { environment, snapshotState: merged };
   };
 
-  const prepareChoices = (loaded: RuntimeCore, input: Record<string, LocalValue>, explicit: readonly string[] = []) => {
+  const prepareChoices = (
+    loaded: RuntimeCore,
+    input: Record<string, LocalValue>,
+    explicit: readonly string[] = [],
+    stage: TransformStage = createTransformStage(),
+  ) => {
     let values = input;
     let layer: ReturnType<typeof computeLayer> | undefined;
     const diagnostics: Diagnostic[] = [];
@@ -329,9 +349,9 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       const name = constraint.binding;
       if (!Object.hasOwn(loaded.document.bindings, name)) continue;
       const binding = loaded.document.bindings[name];
-      layer ??= computeLayer(loaded, values);
+      layer ??= computeLayer(loaded, values, stage);
       const domain = readChoiceDomain(constraint, layer.environment,
-        source => compileMetadataExpression(source, metadataExpressions).expression);
+        source => compileMetadataExpression(source, metadataExpressions).expression, stage);
       const result = reconcileChoice(binding, constraint, values[name], domain, written.has(name));
       if (!result.ok) {
         diagnostics.push(valueDiagnosticFor(loaded, binding,
@@ -347,7 +367,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         }
       }
     }
-    return { values, layer: layer ?? computeLayer(loaded, values), diagnostics };
+    return { values, layer: layer ?? computeLayer(loaded, values, stage), diagnostics, stage };
   };
 
   const adoptChoices = ({ values, layer }: ReturnType<typeof prepareChoices>): void => {
@@ -362,11 +382,11 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
    * short-circuited expressions can still succeed.
    */
   const prospectiveReader = (overrides: Readonly<Record<string, LocalValue>>, loaded = current(), controlsState = state) => {
-    let env: Record<string, LocalValue> | undefined;
+    let trial: ReturnType<typeof prepareChoices> | undefined;
     return (node: LocalNode, attribute: 'min' | 'max' | 'required'): DynamicRead => {
       if (!loaded.document.dynamicConstraints?.[node.id]?.[attribute]) return { present: false };
-      env ??= prepareChoices(loaded, { ...controlsState, ...overrides }, Object.keys(overrides)).layer.environment;
-      return readDynamic(node, attribute, env, loaded);
+      trial ??= prepareChoices(loaded, { ...controlsState, ...overrides }, Object.keys(overrides));
+      return readDynamic(node, attribute, trial.layer.environment, loaded, trial.stage);
     };
   };
 
@@ -529,7 +549,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       if (!item.expression) continue;
       let value: LocalValue;
       try {
-        value = item.expression.evaluate(evaluationEnv);
+        value = item.expression.evaluate(evaluationEnv, currentStage());
       } catch (error) {
         diagnostics.push(validationDiagnostic(
           source,
@@ -567,7 +587,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
   const safeValidationMessage = (template: string): string => {
     let value: string;
     try {
-      value = interpolate(template, evaluationEnv);
+      value = interpolate(template, evaluationEnv, currentStage());
     } catch {
       // A message may read the same failing value as its rule. Show a safe
       // default instead of leaking a raw template or an error string.
@@ -763,7 +783,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       const loaded = current();
       const values = new Map<string, LocalValue>();
       const readConstraint = (node: LocalNode, attribute: 'min' | 'max' | 'required'): DynamicRead =>
-        readDynamic(node, attribute, evaluationEnv, loaded);
+        readDynamic(node, attribute, evaluationEnv, loaded, currentStage());
       if (fields.length === 0) return { ok: false, field: '', reason: 'unavailable' };
       for (const field of fields) {
         const value = parameterValue(loaded, field);
@@ -839,7 +859,11 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
 
     evaluate(expression: string): LocalValue {
       ensure();
-      const value = compile(expression).evaluate(evaluationEnv);
+      // Every evaluation in one revision (one document render) shares a stage
+      // so transform work accrues across the whole render; a new revision
+      // starts a fresh stage.
+      const stage = transformStageFor(transformStageKeyOf(runtime), revision);
+      const value = compile(expression).evaluate(evaluationEnv, stage);
       // Never hand out the array stored inside runtime state.
       return Array.isArray(value) ? value.slice() : value;
     },
@@ -856,7 +880,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
 
     text(template: string): string {
       ensure();
-      return interpolate(template, evaluationEnv);
+      return interpolate(template, evaluationEnv, currentStage());
     },
 
     reset(node: LocalNode): void {

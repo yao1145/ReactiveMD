@@ -7,6 +7,7 @@ import {
   MAX_AST_NODES,
   MAX_PARSE_DEPTH,
   MAX_STRING_LENGTH,
+  MAX_TRANSFORM_DEPTH,
   RESERVED_NAMES,
   type BuiltinName,
 } from './values';
@@ -157,7 +158,15 @@ const ARITY: Readonly<Record<BuiltinName, readonly [number, number]>> = {
   trim: [1, 1], lower: [1, 1], upper: [1, 1], startsWith: [2, 2],
   endsWith: [2, 2], replace: [3, 3], slice: [2, 3],
   dateCompare: [2, 2], dateDiff: [2, 3], dateAdd: [2, 3], formatDate: [1, 2],
+  filter: [2, 2], map: [2, 2], sortBy: [2, 3],
 };
+
+type TransformName = 'filter' | 'map' | 'sortBy';
+
+const TRANSFORM_NAMES: ReadonlySet<string> = new Set<TransformName>(['filter', 'map', 'sortBy']);
+
+/** Iteration-scope names bound by a transform's callback argument. */
+const ITERATION_NAMES: ReadonlySet<string> = new Set(['item', 'index']);
 
 function astDepth(ast: Ast): number {
   let maximum = 0;
@@ -200,6 +209,8 @@ export class Parser {
   private readonly tokens: Token[];
   private position = 0;
   private nodeCount = 0;
+  private transformNesting = 0;
+  private transformScopeDepth = 0;
   private readonly dependencyNames: string[] = [];
   private readonly dependencySet = new Set<string>();
   private readonly dependencyStarts = new Map<string, number>();
@@ -369,6 +380,66 @@ export class Parser {
     return base;
   }
 
+  private parseArguments(depth: number): Ast[] {
+    const args: Ast[] = [];
+    if (!this.isPunct(')')) {
+      args.push(this.parseConditional(depth + 1));
+      while (this.isPunct(',')) {
+        this.next();
+        args.push(this.parseConditional(depth + 1));
+      }
+    }
+    return args;
+  }
+
+  /**
+   * Arguments of `filter`, `map` and `sortBy`. The source argument runs at the
+   * current iteration scope; the condition, projection or key runs in a scope
+   * that binds `item` and `index`, so those names are free references there.
+   * Every argument still counts toward the static transform-nesting depth.
+   */
+  private parseTransformArguments(name: TransformName, start: number, depth: number): Ast[] {
+    this.transformNesting += 1;
+    try {
+      if (this.transformNesting > MAX_TRANSFORM_DEPTH) {
+        throw new LocalExpressionError(
+          'local.transform.depth',
+          `Array transforms nest at most ${MAX_TRANSFORM_DEPTH} deep.`,
+          start,
+        );
+      }
+      const args: Ast[] = [];
+      if (this.isPunct(')')) return args;
+      args.push(this.parseConditional(depth + 1));
+      if (this.isPunct(',')) {
+        this.next();
+        this.transformScopeDepth += 1;
+        try {
+          args.push(this.parseConditional(depth + 1));
+        } finally {
+          this.transformScopeDepth -= 1;
+        }
+        while (this.isPunct(',')) {
+          this.next();
+          args.push(this.parseConditional(depth + 1));
+        }
+      }
+      if (name === 'sortBy' && args.length > 2) {
+        const order = args[2];
+        if (order.kind !== 'literal' || (order.value !== 'asc' && order.value !== 'desc')) {
+          throw new LocalExpressionError(
+            'local.transform.order',
+            "Function sortBy requires the literal order 'asc' or 'desc'.",
+            order.start,
+          );
+        }
+      }
+      return args;
+    } finally {
+      this.transformNesting -= 1;
+    }
+  }
+
   private parseAtom(depth: number): Ast {
     const token = this.peek();
     if (token.kind === 'number') {
@@ -387,14 +458,9 @@ export class Parser {
           throw new LocalExpressionError('expression-unknown-function', `Unknown function "${name}".`, token.start);
         }
         this.next();
-        const args: Ast[] = [];
-        if (!this.isPunct(')')) {
-          args.push(this.parseConditional(depth + 1));
-          while (this.isPunct(',')) {
-            this.next();
-            args.push(this.parseConditional(depth + 1));
-          }
-        }
+        const args = TRANSFORM_NAMES.has(name)
+          ? this.parseTransformArguments(name as TransformName, token.start, depth)
+          : this.parseArguments(depth);
         this.expect(')');
         const [minimum, maximum] = ARITY[name as BuiltinName];
         if (args.length < minimum || args.length > maximum) {
@@ -425,7 +491,10 @@ export class Parser {
       if (BUILTIN_SET.has(name) && RESERVED_NAMES.has(name)) {
         throw new LocalExpressionError('expression-syntax', `Function ${name} must be called with parentheses.`, token.start);
       }
-      if (!this.dependencySet.has(name)) {
+      // A transform callback binds `item` and `index`; reads there are never
+      // document dependencies. A bare `item` outside any callback still is.
+      const iterationName = this.transformScopeDepth > 0 && ITERATION_NAMES.has(name);
+      if (!iterationName && !this.dependencySet.has(name)) {
         this.dependencySet.add(name);
         this.dependencyNames.push(name);
         this.dependencyStarts.set(name, token.start);

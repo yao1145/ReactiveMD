@@ -4,11 +4,16 @@ import { LocalExpressionError, MAX_EXPRESSION_LENGTH, MAX_STRING_LENGTH } from '
 import { Parser } from './syntax';
 import { evalAst } from './evaluation';
 import { inferAst } from './inference';
+import type { TransformStage } from './transform-budget';
 
 export interface LocalExpression {
   readonly source: string;
   readonly dependencies: string[];
-  evaluate(env: Record<string, LocalValue>): LocalValue;
+  /**
+   * Evaluate against `env`. When a transform stage is passed, filter/map/sortBy
+   * work accrues to that shared stage budget.
+   */
+  evaluate(env: Record<string, LocalValue>, stage?: TransformStage): LocalValue;
   inferType(env: Record<string, LocalValueKind>): LocalValueKind;
 }
 
@@ -47,8 +52,8 @@ export function compileExpression(source: string): LocalExpression {
   const expression: LocalExpression = Object.freeze({
     source,
     dependencies,
-    evaluate(env: Record<string, LocalValue>): LocalValue {
-      return evalAst(ast, env);
+    evaluate(env: Record<string, LocalValue>, stage?: TransformStage): LocalValue {
+      return evalAst(ast, env, stage);
     },
     inferType(env: Record<string, LocalValueKind>): LocalValueKind {
       return inferAst(ast, env);
@@ -141,9 +146,10 @@ function evaluatePart(
   expression: LocalExpression,
   env: Record<string, LocalValue>,
   offset: number,
+  stage?: TransformStage,
 ): LocalValue {
   try {
-    return expression.evaluate(env);
+    return expression.evaluate(env, stage);
   } catch (error) {
     if (error instanceof LocalExpressionError) {
       throw new LocalExpressionError(error.code, error.message, offset + error.offset);
@@ -168,7 +174,11 @@ function renderScalar(value: LocalValue, offset: number): string {
   throw new LocalExpressionError('expression-type', 'Cannot display this value as text.', offset);
 }
 
-function renderParts(parts: TemplatePart[], env: Record<string, LocalValue>): string {
+function renderParts(
+  parts: TemplatePart[],
+  env: Record<string, LocalValue>,
+  stage?: TransformStage,
+): string {
   const chunks: string[] = [];
   let length = 0;
   for (const part of parts) {
@@ -177,7 +187,7 @@ function renderParts(parts: TemplatePart[], env: Record<string, LocalValue>): st
       chunk = part.value;
     } else {
       const expression = compilePart(part);
-      const value = evaluatePart(expression, env, part.start);
+      const value = evaluatePart(expression, env, part.start, stage);
       chunk = renderScalar(value, part.start);
     }
     length += chunk.length;
@@ -190,7 +200,11 @@ function renderParts(parts: TemplatePart[], env: Record<string, LocalValue>): st
 }
 
 /** Render a template to scalar text. Arrays are rejected rather than serialized. */
-export function interpolate(template: string, env: Record<string, LocalValue>): string {
+export function interpolate(
+  template: string,
+  env: Record<string, LocalValue>,
+  stage?: TransformStage,
+): string {
   if (typeof template !== 'string') {
     throw new LocalExpressionError('expression-interpolation', 'Interpolation template must be a string.', 0);
   }
@@ -198,14 +212,18 @@ export function interpolate(template: string, env: Record<string, LocalValue>): 
     throw new LocalExpressionError('expression-budget', `Interpolation template exceeds the ${MAX_TEMPLATE_LENGTH}-character limit.`, 0);
   }
   if (!template.includes('{{')) return template;
-  return renderParts(splitTemplate(template), env);
+  return renderParts(splitTemplate(template), env, stage);
 }
 
 /**
  * Evaluate a template that is exactly one interpolation, preserving its type.
  * Mixed templates and plain text fall back to text rendering.
  */
-export function expressionValue(template: string, env: Record<string, LocalValue>): LocalValue {
+export function expressionValue(
+  template: string,
+  env: Record<string, LocalValue>,
+  stage?: TransformStage,
+): LocalValue {
   if (typeof template !== 'string') {
     throw new LocalExpressionError('expression-interpolation', 'Interpolation template must be a string.', 0);
   }
@@ -223,9 +241,9 @@ export function expressionValue(template: string, env: Record<string, LocalValue
   if (expressions.length === 1 && onlyWhitespaceAround) {
     const part = expressions[0] as Extract<TemplatePart, { kind: 'expression' }>;
     const expression = compilePart(part);
-    return evaluatePart(expression, env, part.start);
+    return evaluatePart(expression, env, part.start, stage);
   }
-  return renderParts(parts, env);
+  return renderParts(parts, env, stage);
 }
 
 /**
@@ -245,5 +263,7 @@ export function templateDependencies(template: string): string[] {
   return [...dependencies];
 }
 
-export { LocalExpressionError, BUILTIN_SET, CONSTANTS, FORBIDDEN_NAMES, VALID_KINDS, RESERVED_NAMES, MAX_AST_NODES, MAX_PARSE_DEPTH, MAX_AST_DEPTH, MAX_EVAL_STEPS, MAX_EVAL_DEPTH, MAX_STRING_LENGTH, arrayValueProblem, localValueBudgetIssue, localValueBudgetError } from "./values";
+export { LocalExpressionError, BUILTIN_SET, CONSTANTS, FORBIDDEN_NAMES, VALID_KINDS, RESERVED_NAMES, MAX_AST_NODES, MAX_PARSE_DEPTH, MAX_AST_DEPTH, MAX_EVAL_STEPS, MAX_EVAL_DEPTH, MAX_STRING_LENGTH, MAX_TRANSFORM_DEPTH, MAX_TRANSFORM_ITERATIONS, MAX_TRANSFORM_WORK, MAX_TRANSFORM_STAGE_WORK, arrayValueProblem, localValueBudgetIssue, localValueBudgetError } from "./values";
 export type { BuiltinName } from "./values";
+export { createTransformStage, shareTransformStageKey, transformStageFor, transformStageKeyOf } from './transform-budget';
+export type { TransformStage } from './transform-budget';

@@ -5,7 +5,12 @@ import {
   MAX_EVAL_DEPTH,
   MAX_EVAL_STEPS,
   MAX_STRING_LENGTH,
+  MAX_TRANSFORM_ITERATIONS,
+  MAX_TRANSFORM_STAGE_WORK,
+  MAX_TRANSFORM_WORK,
 } from './values';
+import { MAX_LOCAL_VALUE_CHARACTERS } from '../../../contracts/limits';
+import type { TransformStage } from './transform-budget';
 import type { LocalValue } from '../../types';
 import {
   formatCurrency,
@@ -35,12 +40,60 @@ import {
   upperText,
 } from './data-functions';
 
+/**
+ * Per-evaluation counters. `steps` restarts for each condition, projection or
+ * key evaluation; the transform counters are shared by every transform in the
+ * expression. Work and stage charges only accrue while `active` is set, which
+ * happens exclusively inside transform calls, so ordinary expressions keep
+ * their existing budget behavior.
+ */
 interface Budget {
   steps: number;
+  transformWork: number;
+  iterations: number;
+  active: boolean;
+  stage: TransformStage | null;
 }
+
+/** Names bound by a transform's iteration scope. */
+const ITERATION_NAMES = ['item', 'index'] as const;
 
 function fail(message: string, offset: number, code = 'expression-eval'): never {
   throw new LocalExpressionError(code, message, offset);
+}
+
+/**
+ * Bill one array scan: one work unit per element plus the UTF-16 code units of
+ * its string members. Called before validation and after result construction.
+ */
+function chargeValueScan(budget: Budget, value: readonly LocalValue[], offset: number): void {
+  let characters = 0;
+  for (const item of value) {
+    if (typeof item === 'string') characters += item.length;
+  }
+  chargeTransformWork(budget, value.length + characters, offset);
+}
+
+function chargeTransformWork(budget: Budget, units: number, offset: number): void {
+  if (!budget.active || units <= 0) return;
+  budget.transformWork += units;
+  if (budget.transformWork > MAX_TRANSFORM_WORK) {
+    throw new LocalExpressionError(
+      'local.budget.transform',
+      'Array transform work exceeded the expression limit.',
+      offset,
+    );
+  }
+  if (budget.stage) {
+    budget.stage.work += units;
+    if (budget.stage.work > MAX_TRANSFORM_STAGE_WORK) {
+      throw new LocalExpressionError(
+        'local.budget.transform',
+        'Array transform work exceeded the stage limit.',
+        offset,
+      );
+    }
+  }
 }
 
 function checkEnv(env: Record<string, LocalValue>): void {
@@ -75,12 +128,37 @@ function checkValue(value: unknown, name: string, offset: number): LocalValue {
   throw new LocalExpressionError('expression-value', `Variable "${name}" has an invalid value type.`, offset);
 }
 
-function readVariable(env: Record<string, LocalValue>, name: string, offset: number): LocalValue {
+/**
+ * Own-property lookup along the prototype chain, stopping at `Object.prototype`
+ * so inherited object members never count as bindings. Transform iteration
+ * scopes are `Object.create(env)` objects whose `item` and `index` are own
+ * properties; outer bindings stay reachable without copying the environment,
+ * so outer getters remain lazy.
+ */
+function hasBinding(env: Record<string, LocalValue>, name: string): boolean {
+  let current: object | null = env;
+  while (current !== null && current !== Object.prototype) {
+    if (Object.prototype.hasOwnProperty.call(current, name)) return true;
+    current = Object.getPrototypeOf(current) as object | null;
+  }
+  return false;
+}
+
+function readVariable(
+  env: Record<string, LocalValue>,
+  name: string,
+  offset: number,
+  budget: Budget,
+): LocalValue {
   checkEnv(env);
-  if (!Object.prototype.hasOwnProperty.call(env, name)) {
+  if (!hasBinding(env, name)) {
     fail(`Variable "${name}" is not declared.`, offset, 'expression-unknown-name');
   }
-  return checkValue(env[name], name, offset);
+  const value = env[name];
+  // Reading a value costs its size before `checkValue` scans it.
+  if (typeof value === 'string') chargeTransformWork(budget, value.length, offset);
+  else if (Array.isArray(value)) chargeTransformWork(budget, value.length, offset);
+  return checkValue(value, name, offset);
 }
 
 function requireNumber(value: LocalValue, offset: number, message = 'Expected a number'): number {
@@ -101,8 +179,9 @@ function requireString(value: LocalValue, offset: number, message = 'Expected a 
 }
 
 /** Numeric aggregates accept only homogeneous, finite numeric arrays. */
-function requireNumberArray(value: LocalValue, offset: number, message: string): number[] {
+function requireNumberArray(value: LocalValue, offset: number, message: string, budget: Budget): number[] {
   if (!Array.isArray(value)) fail(`${message}.`, offset, 'expression-type');
+  chargeTransformWork(budget, value.length, offset);
   for (const item of value) {
     if (typeof item !== 'number' || !Number.isFinite(item)) {
       fail(`${message}.`, offset, 'expression-type');
@@ -153,16 +232,28 @@ function roundToDigits(value: number, digits: number, offset: number): number {
   return Math.round(scaled) / factor;
 }
 
-function compareStrings(left: string, right: string): number {
-  const a = Array.from(left);
-  const b = Array.from(right);
-  const length = Math.min(a.length, b.length);
-  for (let i = 0; i < length; i += 1) {
-    const ac = a[i].codePointAt(0) as number;
-    const bc = b[i].codePointAt(0) as number;
-    if (ac !== bc) return ac < bc ? -1 : 1;
+/**
+ * Compare by Unicode code point, matching `String.prototype.codePointAt`
+ * order. Every examined code point is charged as its UTF-16 width so string
+ * comparisons inside transforms are billed by the characters actually read.
+ */
+function compareStrings(left: string, right: string, budget: Budget, offset: number): number {
+  let leftIndex = 0;
+  let rightIndex = 0;
+  while (leftIndex < left.length && rightIndex < right.length) {
+    const leftCode = left.codePointAt(leftIndex) as number;
+    const rightCode = right.codePointAt(rightIndex) as number;
+    const leftWidth = leftCode > 0xffff ? 2 : 1;
+    const rightWidth = rightCode > 0xffff ? 2 : 1;
+    chargeTransformWork(budget, leftWidth + rightWidth, offset);
+    if (leftCode !== rightCode) return leftCode < rightCode ? -1 : 1;
+    leftIndex += leftWidth;
+    rightIndex += rightWidth;
   }
-  return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+  const leftRemaining = left.length - leftIndex;
+  const rightRemaining = right.length - rightIndex;
+  if (leftRemaining === rightRemaining) return 0;
+  return leftRemaining < rightRemaining ? -1 : 1;
 }
 
 function deepEqual(left: LocalValue, right: LocalValue): boolean {
@@ -177,8 +268,291 @@ function deepEqual(left: LocalValue, right: LocalValue): boolean {
   return false;
 }
 
-export function evalAst(ast: Ast, env: Record<string, LocalValue>): LocalValue {
-  return evalNode(ast, env, { steps: 0 }, 1);
+type TransformCall = Extract<Ast, { kind: 'call' }>;
+
+/**
+ * Validate a transform source: a homogeneous string or finite numeric array.
+ * Shape problems become `local.transform.source` at the argument; budget
+ * overflow keeps its expression-budget code.
+ */
+function transformSource(value: LocalValue, call: TransformCall, budget: Budget): string[] | number[] {
+  if (!Array.isArray(value)) {
+    throw new LocalExpressionError(
+      'local.transform.source',
+      `Function ${call.name} requires a string or numeric array.`,
+      call.args[0].start,
+    );
+  }
+  chargeValueScan(budget, value, call.args[0].start);
+  const problem = arrayValueProblem(value);
+  if (problem) {
+    throw new LocalExpressionError(
+      problem.code === 'expression-budget' ? 'expression-budget' : 'local.transform.source',
+      problem.message,
+      call.args[0].start,
+    );
+  }
+  return value as string[] | number[];
+}
+
+/**
+ * Iteration scope: an object whose prototype is the call-site environment and
+ * whose own `item`/`index` change per element. The environment is never copied,
+ * so getters on outer bindings stay lazy and nested transforms can read an
+ * outer `item` through the prototype chain.
+ */
+function iterationScope(env: Record<string, LocalValue>): Record<string, LocalValue> {
+  const scope = Object.create(env) as Record<string, LocalValue>;
+  for (const name of ITERATION_NAMES) {
+    Object.defineProperty(scope, name, {
+      value: undefined,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return scope;
+}
+
+function countIteration(budget: Budget, offset: number): void {
+  budget.iterations += 1;
+  if (budget.iterations > MAX_TRANSFORM_ITERATIONS) {
+    throw new LocalExpressionError(
+      'local.budget.transform',
+      'Array transforms exceeded the iteration limit.',
+      offset,
+    );
+  }
+}
+
+/**
+ * Evaluate one condition, projection or key with a fresh step counter while
+ * work, iterations and stage stay shared and the depth keeps counting.
+ */
+function evalCallback(
+  callback: Ast,
+  scope: Record<string, LocalValue>,
+  budget: Budget,
+  depth: number,
+): LocalValue {
+  const outerSteps = budget.steps;
+  budget.steps = 0;
+  try {
+    return evalNode(callback, scope, budget, depth);
+  } finally {
+    budget.steps = outerSteps;
+  }
+}
+
+/** Freeze a validated transform result; results are always fresh arrays. */
+function transformResult(values: (string | number)[], offset: number, budget: Budget): LocalValue {
+  chargeValueScan(budget, values, offset);
+  const problem = arrayValueProblem(values);
+  if (problem) fail(problem.message, offset, problem.code);
+  return Object.freeze(values) as unknown as LocalValue;
+}
+
+function transformProjectionProblem(offset: number): never {
+  throw new LocalExpressionError(
+    'local.transform.projection',
+    'Function map requires string or finite number projections of one type.',
+    offset,
+  );
+}
+
+function transformKeyProblem(offset: number): never {
+  throw new LocalExpressionError(
+    'local.transform.key',
+    'Function sortBy requires string or finite number keys of one type.',
+    offset,
+  );
+}
+
+/**
+ * Bottom-up stable merge sort over source indexes. Widths double from 1 and
+ * adjacent [left, mid) and [mid, right) runs merge left to right; equal keys
+ * take the left run, and `desc` negates only non-zero comparisons so ties keep
+ * source order in both directions.
+ */
+function sortIndexes(
+  count: number,
+  keys: readonly (string | number)[],
+  direction: 'asc' | 'desc',
+  budget: Budget,
+  offset: number,
+): number[] {
+  const order: number[] = new Array(count);
+  const buffer: number[] = new Array(count);
+  for (let index = 0; index < count; index += 1) order[index] = index;
+  for (let width = 1; width < count; width *= 2) {
+    for (let left = 0; left < count; left += width * 2) {
+      const middle = Math.min(left + width, count);
+      const right = Math.min(left + width * 2, count);
+      if (middle >= right) continue;
+      let leftIndex = left;
+      let rightIndex = middle;
+      let out = left;
+      while (leftIndex < middle && rightIndex < right) {
+        chargeTransformWork(budget, 1, offset);
+        const leftKey = keys[order[leftIndex]];
+        const rightKey = keys[order[rightIndex]];
+        const comparison = typeof leftKey === 'string'
+          ? compareStrings(leftKey, rightKey as string, budget, offset)
+          : leftKey === rightKey
+            ? 0
+            : leftKey < (rightKey as number) ? -1 : 1;
+        const ordered = direction === 'desc' && comparison !== 0 ? -comparison : comparison;
+        buffer[out] = ordered <= 0 ? order[leftIndex++] : order[rightIndex++];
+        out += 1;
+      }
+      while (leftIndex < middle) {
+        buffer[out] = order[leftIndex++];
+        out += 1;
+      }
+      while (rightIndex < right) {
+        buffer[out] = order[rightIndex++];
+        out += 1;
+      }
+      for (let index = left; index < right; index += 1) order[index] = buffer[index];
+    }
+  }
+  return order;
+}
+
+function evalSortBy(
+  call: TransformCall,
+  source: string[] | number[],
+  scope: Record<string, LocalValue>,
+  budget: Budget,
+  depth: number,
+): LocalValue {
+  const orderAst = call.args[2];
+  let direction: 'asc' | 'desc' = 'asc';
+  if (orderAst !== undefined) {
+    if (orderAst.kind !== 'literal' || (orderAst.value !== 'asc' && orderAst.value !== 'desc')) {
+      throw new LocalExpressionError(
+        'local.transform.order',
+        "Function sortBy requires the literal order 'asc' or 'desc'.",
+        orderAst.start,
+      );
+    }
+    direction = orderAst.value;
+  }
+
+  const callback = call.args[1];
+  const keys: (string | number)[] = [];
+  let keyKind: 'string' | 'number' | null = null;
+  let keyCharacters = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    countIteration(budget, call.start);
+    scope.item = source[index];
+    scope.index = index;
+    const key = evalCallback(callback, scope, budget, depth + 1);
+    if (typeof key === 'string') {
+      if (keyKind === 'number') transformKeyProblem(callback.start);
+      keyKind = 'string';
+      // Temporary sort keys share the string-array character budget.
+      keyCharacters += key.length;
+      if (keyCharacters > MAX_LOCAL_VALUE_CHARACTERS) {
+        throw new LocalExpressionError(
+          'local.budget.transform',
+          'Sort keys exceed the temporary key character limit.',
+          call.start,
+        );
+      }
+      chargeTransformWork(budget, key.length, call.start);
+    } else if (typeof key === 'number' && Number.isFinite(key)) {
+      if (keyKind === 'string') transformKeyProblem(callback.start);
+      keyKind = 'number';
+    } else {
+      transformKeyProblem(callback.start);
+    }
+    keys.push(key);
+  }
+
+  const order = sortIndexes(source.length, keys, direction, budget, call.start);
+  const sorted: (string | number)[] = new Array(source.length);
+  for (let index = 0; index < source.length; index += 1) {
+    sorted[index] = source[order[index]];
+  }
+  return transformResult(sorted, call.start, budget);
+}
+
+/**
+ * Shared shape of the three array transforms: evaluate the source once at the
+ * call site, then evaluate the callback per element in the iteration scope.
+ * Nested transforms keep the same counters and the active flag.
+ */
+function evalTransform(
+  call: TransformCall,
+  env: Record<string, LocalValue>,
+  budget: Budget,
+  depth: number,
+): LocalValue {
+  const previousActive = budget.active;
+  budget.active = true;
+  try {
+    checkEnv(env);
+    const source = transformSource(evalNode(call.args[0], env, budget, depth + 1), call, budget);
+    if (source.length === 0) return Object.freeze([]) as unknown as LocalValue;
+    const scope = iterationScope(env);
+    const callback = call.args[1];
+    if (call.name === 'filter') {
+      const kept: (string | number)[] = [];
+      for (let index = 0; index < source.length; index += 1) {
+        countIteration(budget, call.start);
+        scope.item = source[index];
+        scope.index = index;
+        const keep = evalCallback(callback, scope, budget, depth + 1);
+        if (typeof keep !== 'boolean') {
+          throw new LocalExpressionError(
+            'local.transform.predicate',
+            'Function filter requires a boolean condition.',
+            callback.start,
+          );
+        }
+        if (keep) kept.push(source[index]);
+      }
+      return transformResult(kept, call.start, budget);
+    }
+    if (call.name === 'map') {
+      let kind: 'string' | 'number' | null = null;
+      const mapped: (string | number)[] = [];
+      for (let index = 0; index < source.length; index += 1) {
+        countIteration(budget, call.start);
+        scope.item = source[index];
+        scope.index = index;
+        const projected = evalCallback(callback, scope, budget, depth + 1);
+        if (typeof projected === 'string') {
+          if (kind === 'number') transformProjectionProblem(callback.start);
+          kind = 'string';
+        } else if (typeof projected === 'number' && Number.isFinite(projected)) {
+          if (kind === 'string') transformProjectionProblem(callback.start);
+          kind = 'number';
+        } else {
+          transformProjectionProblem(callback.start);
+        }
+        mapped.push(projected);
+      }
+      return transformResult(mapped, call.start, budget);
+    }
+    return evalSortBy(call, source, scope, budget, depth);
+  } finally {
+    budget.active = previousActive;
+  }
+}
+
+export function evalAst(
+  ast: Ast,
+  env: Record<string, LocalValue>,
+  stage?: TransformStage,
+): LocalValue {
+  return evalNode(
+    ast,
+    env,
+    { steps: 0, transformWork: 0, iterations: 0, active: false, stage: stage ?? null },
+    1,
+  );
 }
 
 function evalNode(
@@ -194,12 +568,13 @@ function evalNode(
   if (depth > MAX_EVAL_DEPTH) {
     fail('Expression evaluation is nested too deeply.', ast.start, 'expression-budget');
   }
+  chargeTransformWork(budget, 1, ast.start);
 
   switch (ast.kind) {
     case 'literal':
       return ast.value;
     case 'reference':
-      return readVariable(env, ast.name, ast.start);
+      return readVariable(env, ast.name, ast.start, budget);
     case 'unary': {
       const value = evalNode(ast.operand, env, budget, depth + 1);
       if (ast.operator === '!') {
@@ -232,11 +607,12 @@ function evalNode(
             return finiteResult(left + right, ast.start);
           }
           if (typeof left === 'string' && typeof right === 'string') {
-            const value = left + right;
-            if (value.length > MAX_STRING_LENGTH) {
+            const resultLength = left.length + right.length;
+            chargeTransformWork(budget, resultLength, ast.start);
+            if (resultLength > MAX_STRING_LENGTH) {
               fail('String result exceeds the length limit.', ast.start, 'expression-budget');
             }
-            return value;
+            return left + right;
           }
           fail('Operator "+" requires two numbers or two strings.', ast.start, 'expression-type');
         case '-':
@@ -273,7 +649,7 @@ function evalNode(
           if (typeof left === 'number' && typeof right === 'number') {
             comparison = left === right ? 0 : left < right ? -1 : 1;
           } else if (typeof left === 'string' && typeof right === 'string') {
-            comparison = compareStrings(left, right);
+            comparison = compareStrings(left, right, budget, ast.start);
           } else {
             fail(`Comparison operator "${ast.operator}" requires two numbers or two strings.`, ast.start, 'expression-type');
           }
@@ -295,12 +671,15 @@ function evalNode(
     }
     case 'array': {
       const elements: LocalValue[] = [];
+      // Charge the allocation before building it.
+      chargeTransformWork(budget, ast.elements.length, ast.start);
       for (const element of ast.elements) {
         elements.push(evalNode(element, env, budget, depth + 1));
       }
       return arrayLiteralValue(elements, ast.start);
     }
     case 'index': {
+      chargeTransformWork(budget, 1, ast.start);
       const target = evalNode(ast.target, env, budget, depth + 1);
       const index = requireNumber(
         evalNode(ast.index, env, budget, depth + 1),
@@ -317,6 +696,11 @@ function evalNode(
       return target[index];
     }
     case 'call': {
+      // Transforms evaluate their arguments themselves: the callback runs in
+      // an iteration scope and only the source uses call-site evaluation.
+      if (ast.name === 'filter' || ast.name === 'map' || ast.name === 'sortBy') {
+        return evalTransform(ast, env, budget, depth);
+      }
       const args = ast.args.map((arg) => evalNode(arg, env, budget, depth + 1));
       switch (ast.name) {
         case 'abs':
@@ -391,11 +775,13 @@ function evalNode(
           const haystack = args[0];
           const needle = args[1];
           if (typeof haystack === 'string') {
+            chargeTransformWork(budget, haystack.length, ast.start);
             return haystack.includes(
               requireString(needle, ast.start, 'Function contains requires a string member'),
             );
           }
           if (Array.isArray(haystack)) {
+            chargeTransformWork(budget, haystack.length, ast.start);
             if (typeof needle === 'string') {
               for (const item of haystack) {
                 if (typeof item !== 'string') {
@@ -435,11 +821,18 @@ function evalNode(
           const separator = args[1] === undefined
             ? ','
             : requireString(args[1], ast.start, 'Function join requires a string separator');
+          let totalCharacters = separator.length * Math.max(0, values.length - 1);
+          for (const item of values) {
+            if (typeof item === 'string') totalCharacters += item.length;
+            else if (typeof item === 'number' && Number.isFinite(item)) totalCharacters += String(item).length;
+          }
+          chargeTransformWork(budget, totalCharacters, ast.start);
           return runLocalFunction(ast.start, () => joinValues(values, separator));
         }
         case 'split': {
           const text = requireString(args[0], ast.start, 'Function split requires a string');
           const separator = requireString(args[1], ast.start, 'Function split requires a string separator');
+          chargeTransformWork(budget, text.length, ast.start);
           return arrayLiteralValue(runLocalFunction(ast.start, () => splitText(text, separator)), ast.start);
         }
         case 'range': {
@@ -448,22 +841,24 @@ function evalNode(
           const step = args[2] === undefined
             ? 1
             : requireNumber(args[2], ast.start, 'Function range requires numbers');
-          return arrayLiteralValue(runLocalFunction(ast.start, () => rangeNumbers(start, end, step)), ast.start);
+          const values = runLocalFunction(ast.start, () => rangeNumbers(start, end, step));
+          chargeTransformWork(budget, values.length, ast.start);
+          return arrayLiteralValue(values, ast.start);
         }
         case 'sum': {
-          const values = requireNumberArray(args[0], ast.start, 'Function sum requires a numeric array');
+          const values = requireNumberArray(args[0], ast.start, 'Function sum requires a numeric array', budget);
           return runLocalFunction(ast.start, () => sumNumberArray(values));
         }
         case 'average': {
-          const values = requireNumberArray(args[0], ast.start, 'Function average requires a numeric array');
+          const values = requireNumberArray(args[0], ast.start, 'Function average requires a numeric array', budget);
           return runLocalFunction(ast.start, () => averageNumberArray(values));
         }
         case 'minOf': {
-          const values = requireNumberArray(args[0], ast.start, 'Function minOf requires a numeric array');
+          const values = requireNumberArray(args[0], ast.start, 'Function minOf requires a numeric array', budget);
           return runLocalFunction(ast.start, () => minNumberArray(values));
         }
         case 'maxOf': {
-          const values = requireNumberArray(args[0], ast.start, 'Function maxOf requires a numeric array');
+          const values = requireNumberArray(args[0], ast.start, 'Function maxOf requires a numeric array', budget);
           return runLocalFunction(ast.start, () => maxNumberArray(values));
         }
         case 'formatNumber': {

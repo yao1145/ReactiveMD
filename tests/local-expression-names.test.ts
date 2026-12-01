@@ -8,7 +8,9 @@ import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import type { LocalDocument, LocalNode, LocalValue, LocalValueKind } from '../src/local/types';
 
-const NEW_FUNCTION_NAMES = ['number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate'] as const;
+const NEW_FUNCTION_NAMES = [
+  'number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate', 'filter', 'map', 'sortBy',
+] as const;
 
 function evaluate(source: string, env: Record<string, LocalValue> = {}): LocalValue {
   return compileExpression(source).evaluate(env);
@@ -119,6 +121,30 @@ const COEXISTENCE: CoexistenceCase[] = [
     result: 'on Feb 2, 2026',
     resultKind: 'string',
   },
+  {
+    name: 'filter',
+    source: 'filter + filter(values, item == 2)[0]',
+    values: { filter: 10, values: [1, 2, 3] },
+    kinds: { filter: 'number', values: 'number-array' },
+    result: 12,
+    resultKind: 'number',
+  },
+  {
+    name: 'map',
+    source: 'map + map(values, item * 2)[0]',
+    values: { map: 1, values: [1, 2] },
+    kinds: { map: 'number', values: 'number-array' },
+    result: 3,
+    resultKind: 'number',
+  },
+  {
+    name: 'sortBy',
+    source: "sortBy + sortBy(values, item, 'desc')[1]",
+    values: { sortBy: 5, values: [1, 3, 2] },
+    kinds: { sortBy: 'number', values: 'number-array' },
+    result: 7,
+    resultKind: 'number',
+  },
 ];
 
 describe('expression names shared by variables and functions', () => {
@@ -138,6 +164,9 @@ describe('expression names shared by variables and functions', () => {
     expect(compileExpression("number('2')").dependencies).toEqual([]);
     expect(compileExpression("len(split('a,b', ','))").dependencies).toEqual([]);
     expect(evaluate("len(split('a,b', ','))")).toBe(2);
+    expect(compileExpression('filter(values, item > 0)').dependencies).toEqual(['values']);
+    expect(compileExpression('map(values, item + offset)').dependencies).toEqual(['values', 'offset']);
+    expect(compileExpression("sortBy(values, len(item), 'desc')").dependencies).toEqual(['values']);
   });
 
   it('reports a missing variable rather than a syntax error for a bare new name', () => {

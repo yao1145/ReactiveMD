@@ -30,6 +30,10 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
 
   const expressionError = (error: unknown, base: number): void => {
     if (error instanceof LocalExpressionError) {
+      if (isTransformExpressionError(error)) {
+        reportTransformExpressionError(report, state.source, error, base);
+        return;
+      }
       report(
         `local.expression.${error.code || 'invalid'}`,
         `Expression error: ${error.message}`,
@@ -247,8 +251,37 @@ interface ScopedExpression {
   kind: LocalValueKind | null;
 }
 
+/** Transform failures carry their own registered codes instead of local.expression.*. */
+function isTransformExpressionError(error: LocalExpressionError): boolean {
+  return error.code.startsWith('local.transform.') || error.code === 'local.budget.transform';
+}
+
+/** Keep the current offset math and source excerpt for transform failures. */
+function reportTransformExpressionError(
+  report: CompileState['report'],
+  source: string,
+  error: LocalExpressionError,
+  base: number,
+): void {
+  const offset = Number.isFinite(error.offset) ? error.offset : 0;
+  report(
+    error.code,
+    `Expression error: ${error.message}`,
+    base + offset,
+    undefined,
+    { key: 'local.expression.error', params: {
+      detail: error.message, code: error.code,
+      near: source.slice(Math.max(base, base + error.offset - 16), base + error.offset + 24),
+    } },
+  );
+}
+
 function reportExpressionError(state: CompileState, error: unknown, base: number): void {
   if (error instanceof LocalExpressionError) {
+    if (isTransformExpressionError(error)) {
+      reportTransformExpressionError(state.report, state.source, error, base);
+      return;
+    }
     state.report(
       `local.expression.${error.code || 'invalid'}`,
       `Expression error: ${error.message}`,

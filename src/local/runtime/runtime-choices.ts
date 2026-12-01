@@ -1,23 +1,25 @@
 import { generatedRowKey, generatedRowLocals, normalizeDynamicSelection, optionValues } from '../evaluation/choice-values';
 import type { LocalBinding, LocalChoiceConstraint, LocalValue } from '../types';
 import type { LocalExpression } from '../evaluation/expression/compile';
+import type { TransformStage } from '../evaluation/expression/transform-budget';
 
 /** Null means the source is unavailable. An empty list is a resolved domain. */
 export function readChoiceDomain(
   constraint: LocalChoiceConstraint,
   environment: Record<string, LocalValue>,
   compile: (source: string) => LocalExpression | null,
+  stage?: TransformStage,
 ): string[] | null {
   try {
     if (constraint.kind === 'options') {
       const expression = compile(constraint.source);
-      return expression ? optionValues(expression.evaluate(environment)) : null;
+      return expression ? optionValues(expression.evaluate(environment, stage)) : null;
     }
     let common: readonly string[] | undefined = constraint.staticKeys[0];
     let valid = constraint.staticKeys.every(keys =>
       common && keys.length === common.length && keys.every((key, index) => key === common?.[index]));
     for (const source of constraint.sources) {
-      const rows = compile(source.rows)?.evaluate(environment);
+      const rows = compile(source.rows)?.evaluate(environment, stage);
       const key = compile(source.key);
       if (!rows || !key) return null;
       if (!Array.isArray(rows) || rows.length > source.maxRows) return [];
@@ -25,6 +27,7 @@ export function readChoiceDomain(
       for (const [index, item] of rows.entries()) {
         const value = generatedRowKey(key.evaluate(
           generatedRowLocals(item, index, key.dependencies, name => environment[name]),
+          stage,
         ));
         if (value === null || keys.has(value)) return [];
         keys.add(value);

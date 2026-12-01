@@ -1,5 +1,6 @@
 import {
   compileExpression,
+  createTransformStage,
   expressionDependencyOffset,
   localValueBudgetError,
   LocalExpressionError,
@@ -10,6 +11,8 @@ import type {
   LocalValue,
   LocalValueKind,
 } from '../types';
+import type { LocalDiagnosticDetails } from '../configuration/diagnostics';
+import type { TransformStage } from './expression/transform-budget';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 
 /**
@@ -31,7 +34,13 @@ export interface ComputationInput {
   range: { start: number; end: number };
 }
 
-export type ComputationReport = (code: string, message: string, start: number, end?: number) => void;
+export type ComputationReport = (
+  code: string,
+  message: string | LocalDiagnosticDetails,
+  start: number,
+  end?: number,
+  details?: LocalDiagnosticDetails,
+) => void;
 
 export interface ResolvedComputations {
   computations: Record<string, LocalComputation>;
@@ -48,6 +57,11 @@ function dependencyStart(input: ComputationInput, compiled: LocalExpression | un
   return input.expressionOffset + (offset ?? Math.max(0, input.source.indexOf(dependency)));
 }
 
+/** Transform failures keep their registered codes instead of `local.expression.*`. */
+function isTransformExpressionError(error: LocalExpressionError): boolean {
+  return error.code.startsWith('local.transform.') || error.code === 'local.budget.transform';
+}
+
 function expressionError(
   report: ComputationReport,
   error: unknown,
@@ -55,10 +69,21 @@ function expressionError(
   code = 'local.expression',
 ): void {
   if (error instanceof LocalExpressionError) {
+    const offset = base + (Number.isFinite(error.offset) ? error.offset : 0);
+    if (isTransformExpressionError(error)) {
+      report(
+        error.code,
+        `Expression error: ${error.message}`,
+        offset,
+        undefined,
+        { key: 'local.expression.error', params: { detail: error.message, code: error.code } },
+      );
+      return;
+    }
     report(
       `${code}.${error.code || 'invalid'}`,
       `Expression error: ${error.message}`,
-      base + (Number.isFinite(error.offset) ? error.offset : 0),
+      offset,
     );
     return;
   }
@@ -278,6 +303,9 @@ export function resolveComputationGraph(
 
   // Constants are fully static; evaluate them once in dependency order so a
   // division by zero or an out-of-domain function is a compile diagnostic.
+  // One stage covers the pass: every constant shares the transform work
+  // budget of this compile evaluation.
+  const constStage = createTransformStage();
   const constValues: Record<string, LocalValue> = {};
   const constEnv: Record<string, LocalValue> = {};
   // A constant that fails is already reported. Later constants read it
@@ -299,7 +327,7 @@ export function resolveComputationGraph(
     const input = byName.get(name)!;
     const compiled = expressions.get(name)!;
     try {
-      const value = compiled.evaluate(constEnv);
+      const value = compiled.evaluate(constEnv, constStage);
       const budget = localValueBudgetError(value);
       if (budget) {
         report('local.computation.budget', `Constant "${name}": ${budget}`, input.expressionOffset);
@@ -364,9 +392,13 @@ export function evaluateComputations(
   controls: Record<string, LocalValue>,
   constValues: Record<string, LocalValue>,
   unavailable: ReadonlyMap<string, LocalExpressionError> = new Map(),
+  transactionStage?: TransformStage,
 ): ComputationEvaluation {
   const values: Record<string, LocalValue> = {};
   const errors = new Map<string, LocalExpressionError>();
+  // One transaction shares one stage, so transform work accumulates across
+  // every computed value and every trial evaluation for one control snapshot.
+  const stage = transactionStage ?? createTransformStage();
   const env: Record<string, LocalValue> = {};
   for (const [key, value] of Object.entries(controls)) env[key] = value;
   for (const [key, error] of unavailable) {
@@ -388,7 +420,7 @@ export function evaluateComputations(
     const compiled = expressions.get(name);
     if (!compiled) continue;
     try {
-      const value = compiled.evaluate(env);
+      const value = compiled.evaluate(env, stage);
       const budget = localValueBudgetError(value);
       if (budget) throw new LocalExpressionError('expression-budget', budget, 0);
       values[name] = value;

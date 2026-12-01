@@ -37,6 +37,8 @@ const NEW_NAMES = new Set([
   'sum', 'average', 'minOf', 'maxOf', 'formatNumber', 'formatPercent', 'formatScientific',
   'formatCurrency', 'trim', 'lower', 'upper', 'startsWith', 'endsWith', 'replace', 'slice', 'dateCompare', 'dateDiff',
 ]);
+/** Names whose call form activates in draft-4 but which stay usable as bindings. */
+const NEW_CALL_NAMES = new Set([...NEW_NAMES, 'filter', 'map', 'sortBy']);
 const NEW_TAGS = new Set([
   'jump', 'anchor', 'text', 'section', 'multi-select', 'range-slider', 'coordinate', 'quiz', 'steps', 'step',
   'computed', 'const', 'validation', 'data-table', 'column', 'external', 'else',
@@ -151,7 +153,7 @@ function check(source: string, options: LocalUpgradeOptions = {}): { report: Loc
             // Strings are literal data, so a string such as "sum([x])" must not
             // be classified as a newly active operation.
             const surface = expression.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '');
-            if (surface.includes('[') || [...NEW_NAMES].some(name => new RegExp(`\\b${name}\\s*\\(`).test(surface))) {
+            if (surface.includes('[') || [...NEW_CALL_NAMES].some(name => new RegExp(`\\b${name}\\s*\\(`).test(surface))) {
               add('local.upgrade.expression', node.range);
             }
           }

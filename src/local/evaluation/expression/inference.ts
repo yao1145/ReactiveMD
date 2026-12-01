@@ -38,6 +38,58 @@ function unifyKinds(left: LocalValueKind, right: LocalValueKind): LocalValueKind
   return null;
 }
 
+/**
+ * Static types for `filter`, `map` and `sortBy`. The callback argument is
+ * inferred in an environment that binds `item` to the source element kind and
+ * `index` to a number. `filter` and `sortBy` preserve the source kind even when
+ * the result is empty; `map` follows the projection kind. The callback is
+ * always inferred, so type errors surface on empty sources too.
+ */
+function inferTransform(ast: Extract<Ast, { kind: 'call' }>, env: Record<string, LocalValueKind>): LocalValueKind {
+  const source = inferAst(ast.args[0], env);
+  if (source !== 'array' && source !== 'number-array') {
+    throw new LocalExpressionError(
+      'local.transform.source',
+      `Function ${ast.name} requires a string or numeric array, got ${kindName(source)}.`,
+      ast.args[0].start,
+    );
+  }
+  const callbackEnv: Record<string, LocalValueKind> = {
+    ...env,
+    item: source === 'array' ? 'string' : 'number',
+    index: 'number',
+  };
+  const callback = inferAst(ast.args[1], callbackEnv);
+  if (ast.name === 'filter') {
+    if (callback !== 'boolean') {
+      throw new LocalExpressionError(
+        'local.transform.predicate',
+        `Function filter requires a boolean condition, got ${kindName(callback)}.`,
+        ast.args[1].start,
+      );
+    }
+    return source;
+  }
+  if (ast.name === 'map') {
+    if (callback !== 'string' && callback !== 'number') {
+      throw new LocalExpressionError(
+        'local.transform.projection',
+        `Function map requires a string or number projection, got ${kindName(callback)}.`,
+        ast.args[1].start,
+      );
+    }
+    return callback === 'string' ? 'array' : 'number-array';
+  }
+  if (callback !== 'string' && callback !== 'number') {
+    throw new LocalExpressionError(
+      'local.transform.key',
+      `Function sortBy requires a string or number key, got ${kindName(callback)}.`,
+      ast.args[1].start,
+    );
+  }
+  return source;
+}
+
 export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalValueKind {
   switch (ast.kind) {
     case 'literal':
@@ -152,6 +204,9 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
       return unified;
     }
     case 'call': {
+      if (ast.name === 'filter' || ast.name === 'map' || ast.name === 'sortBy') {
+        return inferTransform(ast, env);
+      }
       const args = ast.args.map((arg) => inferAst(arg, env));
       switch (ast.name) {
         case 'abs':

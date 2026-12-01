@@ -60,7 +60,7 @@ Tags have two forms:
 
 Every input needs a `label`. Add `bind` when other content needs the value. When nothing reads the control, omit `bind`; for example, `<timer label="Focus" duration="60">` still works on its own.
 
-Parameter names use letters, digits and underscores, start with a letter or underscore, and are case-sensitive. `x`, `y`, `pi`, `e` and the older built-in function names are reserved. The seven draft-4 helpers (`number`, `string`, `range`, `join`, `split`, `dateAdd`, `formatDate`) may also be parameter names; `name(` calls the function and a bare name reads the parameter. Put display text in `label`.
+Parameter names use letters, digits and underscores, start with a letter or underscore, and are case-sensitive. `x`, `y`, `pi`, `e` and the older built-in function names are reserved. The draft-4 helpers (`number`, `string`, `range`, `join`, `split`, `dateAdd`, `formatDate`) and the transforms (`filter`, `map`, `sortBy`) may also be parameter names; `name(` calls the function and a bare name reads the parameter. Put display text in `label`.
 
 Controls that share a parameter must have the same type. Numeric controls must also match `min`, `max` and `step`, and the parameter gets only one explicit `initial`.
 
@@ -107,6 +107,28 @@ Selected topics: {{ len(topics) }}
 Array indexes start at 0, so `fees[0]` is the first item. Negative indexes and integers outside the array return `null`. `len` returns the length of an array or string. `sum`, `average`, `minOf` and `maxOf` work on numeric arrays. `contains` checks whether an array contains a value.
 
 Arrays cannot be interpolated directly in `{{ }}`. Convert them with `len`, an index or an aggregate function. An array can hold only one type: all numbers or all strings.
+
+### Filtering, mapping and sorting arrays
+
+`filter`, `map` and `sortBy` derive a new array from an existing one.
+
+```markdown
+<const name="routes" value="{{ ['ridge', 'town', 'forest'] }}">
+<const name="distances" value="{{ [35.5, 48, 26] }}">
+
+<computed name="open" value="{{ filter(routes, item != 'forest') }}">
+<computed name="ranked" value="{{ sortBy(map(distances, round(item * 1.2, 1)), item, 'desc') }}">
+
+<select bind="route" label="Route" options="{{ open }}"></select>
+
+Open routes: {{ len(open) }}. Longest distance: {{ ranked[0] }}.
+```
+
+`filter` keeps the items whose boolean condition is true. `map` replaces each item with the projection. `sortBy` orders items by a key, ascending by default or `'desc'` for a descending order. The second argument runs with `item` (the current element) and `index` (its zero-based position); other names such as `round` resolve as usual. A transform nested inside another transform gives its condition, projection or key its own `item` and `index`.
+
+The source must be a string array or a number array. A condition must be a boolean; a projection or key must be a string or a number, and all projections or sort keys must be one kind. `filter` and `sortBy` keep the source element type, `map` takes the projection type. Results work anywhere an array works: `options`, `rows`, `len`, indexing, `join`, aggregates and other transforms. Text interpolation needs a scalar, so wrap an array in `len`, `join` or an index.
+
+Document limits keep transforms bounded: up to 10,000 elements per array, 50,000 condition, projection or key evaluations per expression, three nested transform levels, and a 100,000 UTF-16-unit budget for string-array content, including temporary sort keys.
 
 ## 4. Expressions
 
@@ -464,6 +486,7 @@ At <tooltip text="8 or more people will trigger a venue capacity reminder.">8 pe
 | An `if` condition does not work | Use a complete boolean interpolation such as `when="{{ people >= 5 }}"`. |
 | A chart rejects a numeric cell | Write a plain number or a complete interpolation in the cell and move the unit to `y-label` or the header. |
 | An array is blank or raises an error | Do not write `{{ topics }}` directly. Use `len`, an index or an aggregate function such as `sum`. |
+| A transform reports an error | Check that the source is a string or number array, the condition is boolean, and projections or keys are strings or numbers of one kind. |
 | Container content escapes | Check closing tags and nesting; containers must close explicitly. |
 | A tag or expression displays literally | Check whether it is inside code or escaped. Unknown tags produce fallback warnings. |
 | A table breaks at logical OR | Escape the pipe as `\|\|` inside a Markdown table cell. |

@@ -38,6 +38,7 @@ const BUILTIN_FUNCTIONS = [
   'formatNumber', 'formatPercent', 'formatScientific', 'formatCurrency',
   'trim', 'lower', 'upper', 'startsWith', 'endsWith', 'replace', 'slice',
   'dateCompare', 'dateDiff', 'dateAdd', 'formatDate',
+  'filter', 'map', 'sortBy',
 ] as const;
 
 export type BuiltinName = (typeof BUILTIN_FUNCTIONS)[number];
@@ -60,6 +61,7 @@ export const VALID_KINDS: ReadonlySet<string> = new Set(['string', 'number', 'bo
  */
 const VARIABLE_FUNCTION_NAMES: ReadonlySet<string> = new Set([
   'number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate',
+  'filter', 'map', 'sortBy',
 ]);
 
 /** Names that cannot be used as a document binding. */
@@ -83,6 +85,18 @@ export const MAX_AST_DEPTH = 200;
 export const MAX_EVAL_STEPS = 10000;
 
 export const MAX_EVAL_DEPTH = 250;
+
+/** Array-transforms nested at one position, per expression. */
+export const MAX_TRANSFORM_DEPTH = 3;
+
+/** Condition, projection and key evaluations shared by all transforms, per expression. */
+export const MAX_TRANSFORM_ITERATIONS = 50_000;
+
+/** Transform work units shared by all transforms, per expression. */
+export const MAX_TRANSFORM_WORK = 1_000_000;
+
+/** Transform work units per compilation evaluation, runtime transaction or render. */
+export const MAX_TRANSFORM_STAGE_WORK = 5_000_000;
 
 /** Shared value budgets. `MAX_STRING_LENGTH` also caps concatenation results (UTF-16). */
 export const MAX_STRING_LENGTH = MAX_LOCAL_STRING_LENGTH;

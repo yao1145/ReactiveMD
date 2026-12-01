@@ -5,7 +5,12 @@ import {
   MAX_LOCAL_DATA_TABLE_ROWS,
   MAX_LOCAL_VALUE_CHARACTERS,
 } from '../../contracts/limits';
-import { compileExpression, type LocalExpression } from '../../local/evaluation/expression/compile';
+import {
+  compileExpression,
+  createTransformStage,
+  type LocalExpression,
+  type TransformStage,
+} from '../../local/evaluation/expression/compile';
 import { generatedRowKey } from '../../local/evaluation/choice-values';
 import {
   formatCurrency,
@@ -115,6 +120,11 @@ export interface DataTableBuildOptions {
   readonly runtime: { evaluate(expression: string): LocalValue };
   readonly maxRows?: number;
   readonly budget?: number;
+  /**
+   * Shared transform stage for every expression this build evaluates. Omitted
+   * creates one for the call so a standalone build keeps the stage limit.
+   */
+  readonly stage?: TransformStage;
 }
 
 /* -------------------------------------------------------------- formatting */
@@ -249,6 +259,7 @@ function rowArrayProblem(rows: readonly LocalValue[]): DataTableFailure | null {
 export function evaluateDataTableRows(
   runtime: { evaluate(expression: string): LocalValue },
   expression: string,
+  stage?: TransformStage,
 ): LocalValue[] {
   let compiled: LocalExpression;
   try {
@@ -256,9 +267,14 @@ export function evaluateDataTableRows(
   } catch {
     throw new DataTableFailureError('rows');
   }
+  // A caller-provided stage keeps the rows expression inside the table's (or
+  // the document render's) shared transform budget.
   let value: LocalValue;
   try {
-    value = compiled.evaluate(scopedEnvironment(runtime, compiled.dependencies, {}));
+    value = compiled.evaluate(
+      scopedEnvironment(runtime, compiled.dependencies, {}),
+      stage ?? createTransformStage(),
+    );
   } catch {
     throw new DataTableFailureError('rows');
   }
@@ -274,6 +290,9 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
   const { rows, columns, keyExpression, runtime } = options;
   const maxRows = options.maxRows ?? DEFAULT_LOCAL_DATA_TABLE_ROWS;
   const budget = options.budget ?? MAX_LOCAL_VALUE_CHARACTERS;
+  // One stage spans key, row-align and every cell evaluation so transform work
+  // accumulates across cells; a caller-provided stage joins the outer budget.
+  const stage = options.stage ?? createTransformStage();
 
   if (
     !Number.isSafeInteger(maxRows)
@@ -323,6 +342,7 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
     try {
       const value = rowAlignment.evaluate(
         scopedEnvironment(runtime, rowAlignment.dependencies, locals),
+        stage,
       );
       return typeof value === 'string' && (DATA_TABLE_ALIGNMENTS as readonly string[]).includes(value)
         ? value as DataTableAlign
@@ -357,7 +377,7 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
         ? { key: `i:${index}`, keyValue: index }
         : (() => {
           try {
-            return encodeKey(keyed.evaluate(locals));
+            return encodeKey(keyed.evaluate(locals, stage));
           } catch {
             return null;
           }
@@ -380,6 +400,7 @@ export function buildDataTableModel(options: DataTableBuildOptions): DataTableBu
         try {
           value = column.expression.evaluate(
             scopedEnvironment(runtime, column.expression.dependencies, locals),
+            stage,
           );
         } catch {
           charge(errorTextLength);

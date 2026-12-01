@@ -43,6 +43,20 @@ if (unhandled.length) throw new Error('Document needs review');
 
 Messages and template keys describe the cause and may differ across fallback cases. Use `code` and `severity` for classification. See [HTML source fallback](html-compatibility-en.md#source-fallback) for rendering behavior.
 
+### Array transform diagnostics
+
+| Code | Trigger |
+| --- | --- |
+| `local.transform.source` | The source argument is not a string or numeric array |
+| `local.transform.predicate` | A filter condition does not produce a boolean |
+| `local.transform.projection` | A projection result is invalid or mixes strings and numbers |
+| `local.transform.key` | A sort key is invalid or mixes strings and numbers |
+| `local.transform.order` | The direction is not the literal `'asc'` or `'desc'` |
+| `local.transform.depth` | Transforms nest deeper than three levels |
+| `local.budget.transform` | Iterations, work or temporary sort keys exceed a limit |
+
+Compile-time errors point at the original argument. Runtime errors keep the call and argument source and appear through the failing computed value, interpolation, row source or cell. When a shared stage budget is exhausted, later transforms in that stage report `local.budget.transform` and completed results follow their component's error rules.
+
 ## Text length
 
 | Purpose | Unit |
@@ -71,6 +85,11 @@ Length limits include the boundary value; larger inputs are rejected. Independen
 | String values, attributes and templates | 100,000 UTF-16 code units | Each value or template, including concatenated output |
 | Array | 10,000 items | Each array |
 | Sum of array member strings | 100,000 UTF-16 code units | All string members of one array |
+| Temporary sort keys | 100,000 UTF-16 code units | The keys of one `sortBy`, sharing the string-array content limit |
+| Array transform iterations | 50,000 iterations | All `filter`, `map` and `sortBy` calls in one expression |
+| Array transform nesting | 3 levels | Transform calls that enclose one position; source and callback arguments both count |
+| Array transform work | 1,000,000 work units | All transforms in one expression; AST visits, array elements and string code units are charged |
+| Transform stage work | 5,000,000 work units | Each compilation evaluation, runtime transaction or document render; renders of one document revision share it, and a standalone table build uses the same limit |
 | Email | 254 UTF-16 code units | Each nonempty email value |
 | Compile diagnostics | 100 entries | One compilation, shared by parser and compiler |
 | Diagnostic message | 2,000 UTF-16 code units | Each displayed message; excess text is truncated |
@@ -95,7 +114,7 @@ Length limits include the boundary value; larger inputs are rejected. Independen
 | Per-curve computation | `max(1,000,000, samples × 1024)` node visits | One `samplePlot`, including extra discontinuity checks |
 | Document plot computation | 2,000,000 node visits | All plot sampling in one runtime revision; a new revision resets it |
 
-Evaluation steps count AST node visits, not milliseconds. Standalone `samplePlot` callers pass a shared budget to accumulate across curves. The reference renderer maintains a document budget and sampling cache.
+Evaluation steps count AST node visits, not milliseconds. A transform callback evaluation restarts the 10,000 node-visit counter for each condition, projection or key while the outer expression keeps its own counter. Standalone `samplePlot` callers pass a shared budget to accumulate across curves. The reference renderer maintains a document budget and sampling cache.
 
 Expression compilation caches hold at most 500 entries; formula compilation caches hold 512; each runtime's expression cache holds 200. These entry limits manage memory without changing input validity. A full formula cache is cleared before the next insertion. Caching never bypasses evaluation budgets.
 

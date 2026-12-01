@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { DefaultChart } from '../chart/default-chart';
 import { generatedRowKey } from '../../local/evaluation/choice-values';
+import { transformStageFor } from '../../local/evaluation/expression/compile';
 import { DiagramInspector, useDiagramInspector } from '../diagram/diagram-inspector';
 import { MafsPlotSurface, type PlotSurfaceSegment } from '../plot/mafs-visuals';
 import { useHydrated } from './use-hydrated';
@@ -471,9 +472,15 @@ function buildGeneratedChartSource(context: LocalComponentContext): GeneratedCha
     evaluate: (expression: string): LocalValue =>
       context.runtime.evaluate(expression) as LocalValue,
   };
+  // Charts and tables rendered for one document revision share the stage, so
+  // their transform work draws on one render-wide budget.
+  const stage = transformStageFor(
+    context.runtime.identity,
+    context.runtime.snapshot().revision,
+  );
   let rows: LocalValue[];
   try {
-    rows = evaluateDataTableRows(runtime, rowsExpression);
+    rows = evaluateDataTableRows(runtime, rowsExpression, stage);
   } catch (cause) {
     return {
       ok: false,
@@ -485,6 +492,7 @@ function buildGeneratedChartSource(context: LocalComponentContext): GeneratedCha
     columns: columns.specs,
     maxRows,
     runtime,
+    stage,
   });
   if (!built.ok) return built;
   return {

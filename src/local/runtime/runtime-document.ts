@@ -10,6 +10,7 @@ import {
 } from '../types';
 import {
   compileExpression,
+  createTransformStage,
   LocalExpressionError,
   localValueBudgetError,
   localValueBudgetIssue,
@@ -205,6 +206,9 @@ export function loadRuntimeCore(document: LocalDocument, expressions: Map<string
     if (compiled.expression) computationExpressions.set(name, compiled.expression);
   }
   const { order: computationOrder, cyclic: cyclicComputations } = orderComputations(computationMetadata);
+  // One stage covers this evaluation pass: every constant in the document
+  // shares the transform work budget of this load.
+  const constStage = createTransformStage();
   const constValues: Record<string, LocalValue> = {};
   const constErrors = new Map<string, LocalExpressionError>();
   for (const name of computationOrder) {
@@ -226,7 +230,7 @@ export function loadRuntimeCore(document: LocalDocument, expressions: Map<string
       continue;
     }
     try {
-      const value = compiled.evaluate({ ...constValues });
+      const value = compiled.evaluate({ ...constValues }, constStage);
       const budget = localValueBudgetError(value);
       if (budget) {
         constErrors.set(name, new LocalExpressionError('expression-budget', `Constant "${name}": ${budget}`, 0));
