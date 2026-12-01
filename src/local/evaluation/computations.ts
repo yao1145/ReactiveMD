@@ -10,6 +10,7 @@ import type {
   LocalComputation,
   LocalValue,
   LocalValueKind,
+  SourceRange,
 } from '../types';
 import type { LocalDiagnosticDetails } from '../configuration/diagnostics';
 import { currentMacroArgumentStage } from './expression/evaluation';
@@ -34,6 +35,8 @@ export interface ComputationInput {
   expressionOffset: number;
   nodeId: string;
   range: { start: number; end: number };
+  /** Map dataset dependencies to the original attribute text for diagnostics. */
+  datasetRange?: (expression: LocalExpression, dependency: string) => SourceRange | undefined;
   /** A dataset's precomputed cell index. */
   value?: string[];
 }
@@ -205,13 +208,16 @@ export function resolveComputationGraph(
     for (const dependency of dependencies.get(name) ?? []) {
       if (present.has(dependency) || Object.hasOwn(controls, dependency)) continue;
       const dataset = datasetName(dependency);
-      const start = dependencyStart(byName.get(name)!, expressions.get(name), dependency);
+      const input = byName.get(name)!;
+      const compiled = expressions.get(name);
+      const range = dataset !== undefined && compiled ? input.datasetRange?.(compiled, dependency) : undefined;
+      const start = range?.start ?? dependencyStart(input, compiled, dependency);
       report(
         dataset === undefined ? 'local.computation.unknown' : 'local.dataset.unknown',
         dataset === undefined ? `Reference to undeclared parameter ${dependency} in computation "${name}".`
           : { key: 'dataset.unknown', params: { name: dataset } },
         start,
-        dataset === undefined ? undefined : start + dataset.length,
+        dataset === undefined ? undefined : range?.end ?? start + dataset.length,
       );
       failed.add(name);
       break;

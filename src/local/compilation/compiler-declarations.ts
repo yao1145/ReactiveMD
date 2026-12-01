@@ -22,6 +22,7 @@ import {
 import { localValueBudgetError, RESERVED_NAMES } from '../evaluation/expression/compile';
 import type { AttrMap, AttrState, Entry } from './compiler-structure';
 import { openingTag } from './compiler-attributes';
+import { authoredDatasetRange } from './compiler-expressions';
 import { datasetSymbol, isMacroSymbol, MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
 import { resolveComputationGraph, type ComputationInput } from '../evaluation/computations';
 import { datasetCellKey } from '../evaluation/dataset';
@@ -268,6 +269,7 @@ export function resolveComputations(state: CompileState, reportForNode?: ReportF
       kind,
       source: full.expression,
       expressionOffset: declarationExpressionOffset(state, entry, full.start),
+      datasetRange: (expression, dependency) => authoredDatasetRange(state.source, { node, name: 'value' }, expression, dependency),
       nodeId: node.id,
       range: { ...node.range },
     });

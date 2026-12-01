@@ -55,6 +55,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
     expression: string,
     base: number,
     expected: 'text' | 'number' | 'boolean' | 'string',
+    attribute?: { node: LocalNode; name: string; segment?: number },
   ): LocalValueKind | null => {
     if (!expression.trim()) {
       report('local.expression.empty', { key: 'local.expression.empty' }, base, undefined);
@@ -74,7 +75,8 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
         const dataset = datasetName(dependency);
         if (dataset !== undefined) {
           const start = base + (expressionDependencyOffset(compiled, dependency) ?? 0);
-          report('local.dataset.unknown', { key: 'dataset.unknown', params: { name: dataset } }, start, start + dataset.length);
+          const range = attribute && authoredDatasetRange(state.source, attribute, compiled, dependency);
+          report('local.dataset.unknown', { key: 'dataset.unknown', params: { name: dataset } }, range?.start ?? start, range?.end ?? start + dataset.length);
           missing = true;
           continue;
         }
@@ -136,6 +138,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
     for (const [name, info] of Object.entries(attrs)) {
       const prop = entry.kernel.props[name];
       if (!prop || prop.static) continue;
+      const attribute = { node: entry.node, name };
       // Row-scoped and rule attributes have their own environment and are
       // validated by validateDataTables / validateValidations.
       if (scoped.has(name)) continue;
@@ -144,25 +147,25 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
         if (prop.dynamic) {
           // A full interpolation is a typed string expression; a literal is a
           // static fallback and has no expression to validate.
-          if (info.dynamic) validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string');
+          if (info.dynamic) validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string', attribute);
           continue;
         }
         const scanned = scanInterpolations(info.raw);
         for (const offset of scanned.unterminated) {
           report('local.interpolation', { key: 'local.interpolation.unclosed' }, info.offset + offset, undefined);
         }
-        for (const segment of scanned.segments) {
-          validate(segment.expression, info.offset + segment.start, 'text');
+        for (const [index, segment] of scanned.segments.entries()) {
+          validate(segment.expression, info.offset + segment.start, 'text', { ...attribute, segment: index });
         }
         continue;
       }
       if (!info.dynamic) continue;
       if (prop.kind === 'number') {
-        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'number');
+        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'number', attribute);
       } else if (prop.kind === 'boolean') {
-        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'boolean');
+        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'boolean', attribute);
       } else if (prop.kind === 'enum') {
-        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string');
+        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string', attribute);
       }
     }
     for (const name of fullRequired) {
@@ -305,23 +308,31 @@ function reportExpressionError(state: CompileState, error: unknown, base: number
   );
 }
 
-function authoredDatasetOffset(
+export function authoredDatasetRange(
   source: string,
-  attribute: { node: LocalNode; name: string },
+  attribute: { node: LocalNode; name: string; segment?: number },
   expression: LocalExpression,
   dependency: string,
-): number | undefined {
+): { start: number; end: number } | undefined {
+  const name = datasetName(dependency);
+  if (name === undefined) return undefined;
   const tag = readTagAt(source, attribute.node.range.start);
   const range = tag?.attrs.find(item => item.name === attribute.name)?.valueRange;
   if (!range) return undefined;
   const decoded = decodedAttribute(source, range);
-  const authored = fullInterpolation(decoded.text);
+  const authored = attribute.segment === undefined
+    ? fullInterpolation(decoded.text)
+    : scanInterpolations(decoded.text).segments[attribute.segment];
   if (!authored) return undefined;
   try {
     // Macro expansion may change the length of identifiers in the expression.
     const original = authored.expression === expression.source ? expression : compileExpression(authored.expression);
     const offset = expressionDependencyOffset(original, dependency);
-    return offset === undefined ? undefined : decoded.offsets[authored.start + offset];
+    if (offset === undefined) return undefined;
+    return {
+      start: decoded.offsets[authored.start + offset],
+      end: decoded.offsets[authored.start + offset + name.length],
+    };
   } catch {
     return undefined;
   }
@@ -358,9 +369,9 @@ export function validateScopedExpression(
       missing = true;
       const dataset = datasetName(dependency);
       if (dataset !== undefined) {
-        const start = authoredDatasetOffset(state.source, attribute, compiled, dependency)
-          ?? base + (expressionDependencyOffset(compiled, dependency) ?? 0);
-        state.report('local.dataset.unknown', { key: 'dataset.unknown', params: { name: dataset } }, start, start + dataset.length);
+        const range = authoredDatasetRange(state.source, attribute, compiled, dependency);
+        const start = base + (expressionDependencyOffset(compiled, dependency) ?? 0);
+        state.report('local.dataset.unknown', { key: 'dataset.unknown', params: { name: dataset } }, range?.start ?? start, range?.end ?? start + dataset.length);
         continue;
       }
       const suggestion = suggestName(dependency, names);

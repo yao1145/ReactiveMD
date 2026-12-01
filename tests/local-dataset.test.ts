@@ -79,4 +79,26 @@ describe('Markdown datasets', () => {
       range: { start, end: start + 'missing'.length },
     })]);
   });
+
+  it.each(['const', 'computed'])('locates a dataset dependency inside the authored <%s> value', tag => {
+    const source = `<${tag} name="lead" value="{{ &quot;other&quot; + lookup(missing, 'bikes', 'Lead') }}">`;
+    const start = source.indexOf('lookup(missing') + 'lookup('.length;
+    const result = compileLocal(source);
+    expect(result.diagnostics).toEqual([expect.objectContaining({
+      code: 'local.dataset.unknown',
+      range: { start, end: start + 'missing'.length },
+    })]);
+  });
+
+  it('locates each unknown dataset reference in a template attribute with multiple interpolations', () => {
+    const source = '<number label="&quot; {{ 1 }} {{ &quot;other&quot; + lookup(missing, \'bikes\', \'Lead\') }} ' +
+      '{{ &quot;other&quot; + lookup(missing, \'bikes\', \'Lead\') }}">';
+    const starts = [...source.matchAll(/lookup\(missing/g)].map(match => match.index + 'lookup('.length);
+    const result = compileLocal(source);
+    expect(result.diagnostics).toEqual(starts.map(start => expect.objectContaining({
+      code: 'local.dataset.unknown',
+      range: { start, end: start + 'missing'.length },
+    })));
+  });
+
 });
