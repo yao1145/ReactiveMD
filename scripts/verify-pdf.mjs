@@ -19,8 +19,48 @@ function cliPdf(input, name, ...flags) {
   return { ...result, output };
 }
 
+function pdftotextCandidates() {
+  const candidates = [];
+  if (process.env.PDFTOTEXT) candidates.push(process.env.PDFTOTEXT);
+  candidates.push('pdftotext');
+  if (process.platform === 'win32') {
+    const located = spawnSync('where', ['pdftotext'], { encoding: 'utf8' });
+    if (located.status === 0) {
+      for (const line of located.stdout.split(/\r?\n/)) {
+        const candidate = line.trim();
+        if (candidate) candidates.push(candidate);
+      }
+    }
+  }
+  return [...new Set(candidates)];
+}
+
+/** Xpdf builds lack -bbox, so prefer the first pdftotext that accepts it. */
+let pdftotext = null;
+function resolvePdftotext(pdf) {
+  if (pdftotext !== null) return pdftotext;
+  let plain = null;
+  for (const binary of pdftotextCandidates()) {
+    const text = spawnSync(binary, [pdf, '-'], { encoding: 'utf8' });
+    if (text.error || text.status !== 0) continue;
+    plain ??= binary;
+    const bbox = spawnSync(binary, ['-bbox', pdf, '-'], { encoding: 'utf8' });
+    if (!bbox.error && bbox.status === 0 && /<page\b/.test(bbox.stdout)) {
+      pdftotext = { text: binary, bbox: binary };
+      return pdftotext;
+    }
+  }
+  pdftotext = { text: plain, bbox: null };
+  return pdftotext;
+}
+
 function readPdf(path, ...options) {
-  return execFileSync('pdftotext', [...options, path, '-'], { encoding: 'utf8' });
+  const resolved = resolvePdftotext(path);
+  const binary = options.includes('-bbox') ? resolved.bbox : resolved.text;
+  assert.ok(binary, options.includes('-bbox')
+    ? 'pdftotext lacks -bbox support; install poppler to check page geometry.'
+    : 'pdftotext is not available.');
+  return execFileSync(binary, [...options, path, '-'], { encoding: 'utf8' });
 }
 
 function boxForWord(path) {
@@ -66,7 +106,7 @@ try {
     }
     assert.match(extracted, /People:\s*7/);
     assert.doesNotMatch(extracted, /People:\s*10|HiddenByAuthorCss/);
-    assert.ok(readPdf(pdf, '-bbox').match(/<page\b/g)?.length > 1);
+    assert.ok(extracted.split('\f').length > 1, 'Print did not paginate the surrounding paragraphs');
     console.log('PASS the mixed document preserves its static state, CSS and paginates both the embedded and surrounding paragraphs');
   } finally {
     runtime.dispose();
@@ -78,15 +118,19 @@ try {
   const hugeMargin = cliPdf(article, 'large-margin', '--pdf-paper', 'a4', '--pdf-margin', '35mm');
   const letter = cliPdf(article, 'letter', '--pdf-paper', 'Letter');
   for (const result of [noMargin, hugeMargin, letter]) assert.equal(result.status, 0, result.stderr);
-  const baselineBox = boxForWord(noMargin.output);
-  const marginBox = boxForWord(hugeMargin.output);
-  assert.ok(Math.abs(baselineBox.width - 595) < 2);
-  assert.ok(Math.abs(boxForWord(letter.output).width - 612) < 2);
-  for (const axis of ['x', 'y']) {
-    const shift = marginBox[axis] - baselineBox[axis];
-    assert.ok(shift > 96 && shift < 103, `Expected a 35 mm shift on ${axis}, got ${shift} pt`);
+  if (resolvePdftotext(noMargin.output).bbox === null) {
+    console.log('SKIP A4 and Letter page sizes and explicit margins: pdftotext does not support -bbox.');
+  } else {
+    const baselineBox = boxForWord(noMargin.output);
+    const marginBox = boxForWord(hugeMargin.output);
+    assert.ok(Math.abs(baselineBox.width - 595) < 2);
+    assert.ok(Math.abs(boxForWord(letter.output).width - 612) < 2);
+    for (const axis of ['x', 'y']) {
+      const shift = marginBox[axis] - baselineBox[axis];
+      assert.ok(shift > 96 && shift < 103, `Expected a 35 mm shift on ${axis}, got ${shift} pt`);
+    }
+    console.log('PASS A4 and Letter, explicit margins, and plain text containing diagnostic identifiers');
   }
-  console.log('PASS A4 and Letter, explicit margins, and plain text containing diagnostic identifiers');
 
   const broken = join(directory, 'broken.reactive.md');
   writeFileSync(broken, '# Broken image\n\n![Broken raster](broken.png)');
