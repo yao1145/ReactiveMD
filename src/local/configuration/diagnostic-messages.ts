@@ -536,12 +536,44 @@ export const LOCAL_DIAGNOSTIC_MESSAGES = {
     zh: '“{binding}”的选项依赖存在循环的选择绑定。',
   },
   'else.withoutIf': {
-    en: '<else> must directly follow an <if> in the same container.',
+    en: '<else> must directly follow an <if> or a conditional <else> in the same container.',
     zh: '<else> 必须紧跟在同一容器内的 <if> 之后。',
   },
   'else.duplicate': {
-    en: 'An <if> accepts only one <else>; nest another <if> for additional branches.',
-    zh: '一个 <if> 只能有一个 <else>；更多分支请嵌套 <if>。',
+    en: 'An unconditional <else> must end its branch chain.',
+    zh: '无条件的 <else> 必须位于分支链末尾。',
+  },
+  'dataset.placement': {
+    en: '<dataset> must be a standalone declaration at the document top level.',
+    zh: '<dataset> 必须独立声明在文档顶层。',
+  },
+  'dataset.name': {
+    en: 'Dataset name "{name}" must be an identifier of at most 128 characters.',
+    zh: '数据表名称“{name}”必须是最多 128 个字符的标识符。',
+  },
+  'dataset.duplicate': {
+    en: 'Dataset "{name}" is already declared.',
+    zh: '数据表“{name}”已经声明。',
+  },
+  'dataset.key': {
+    en: 'The dataset has no key column named "{column}".',
+    zh: '数据表中没有名为“{column}”的键列。',
+  },
+  'dataset.rowKey': {
+    en: 'Dataset row keys must be nonempty and unique.',
+    zh: '数据表的行键必须非空且唯一。',
+  },
+  'dataset.cell': {
+    en: 'Dataset cells must contain static text.',
+    zh: '数据表的单元格必须使用静态文本。',
+  },
+  'dataset.budget': {
+    en: 'The dataset exceeds the expression array or text budget.',
+    zh: '数据表超过表达式数组或文本的大小上限。',
+  },
+  'dataset.unknown': {
+    en: 'Dataset "{name}" is not declared.',
+    zh: '数据表“{name}”尚未声明。',
   },
   'structure.noBody': {
     en: '<{name}> does not accept body content.',

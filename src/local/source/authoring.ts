@@ -698,7 +698,7 @@ function attributeCompletions(source: string, offset: number, prefix: TagPrefix,
       .map((attribute) => attribute.name),
   );
   const authorable = { ...props };
-  if (!['computed', 'const', 'external', 'validation', 'option', 'column', 'edge', 'step'].includes(prefix.name)
+  if (!['computed', 'const', 'external', 'dataset', 'validation', 'option', 'column', 'edge', 'step'].includes(prefix.name)
     && !Object.hasOwn(props, 'css')) {
     authorable.css = { kind: 'string', static: true };
   }

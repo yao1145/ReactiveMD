@@ -21,7 +21,7 @@ export interface TableShape {
   rows: LocalNode[][];
 }
 
-function tableShape(table: LocalNode, state: TableCompileState, component: Entry): TableShape | null {
+function tableShape(table: LocalNode, state: Pick<TableCompileState, 'report'>, component: Entry): TableShape | null {
   const rows = (table.children ?? []).filter((node) => node.type === 'tableRow');
   if (!rows.length) {
     state.report('local.table.header', { key: 'local.table.header.missing', params: { name: component.name } }, table.range.start, table.range.end);
@@ -59,6 +59,10 @@ function tableShape(table: LocalNode, state: TableCompileState, component: Entry
     dataRows.push(cells);
   }
   return { header: names, rows: dataRows };
+}
+
+export function readDatasetTable(table: LocalNode, entry: Entry, report: ReportDiagnostic): TableShape | null {
+  return tableShape(table, { report }, entry);
 }
 
 function cellNumeric(cell: LocalNode, state: TableCompileState): boolean {
@@ -113,6 +117,7 @@ function columnIndex(header: string[], name: string): number {
 
 export function validateTables(document: TableCompileState, reportForNode?: ReportForNode): void {
   for (const entry of document.entries) {
+    if (entry.name === 'dataset') continue;
     if (!kernelRule(entry.kernel, 'single-table')) continue;
     if (usesGeneratedChart(entry.definition, document.attrs.get(entry.node.id)?.rows)) continue;
     const state = reportForNode ? { ...document, report: reportForNode(entry.node) } : document;

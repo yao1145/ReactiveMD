@@ -573,8 +573,9 @@ const ifDef = definition('if', 'container', {
 });
 
 const elseDef = definition('else', 'container', {
-  props: {},
+  props: { when: props.boolean({ dynamic: true }) },
   structure: structure({ rule: 'any', label: 'none' }),
+  rules: rules({ kind: 'require-full-interpolation', attributes: ['when'] }),
 });
 
 const alertDef = definition('alert', 'container', {

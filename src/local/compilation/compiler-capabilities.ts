@@ -7,7 +7,7 @@ import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 import type { LocalOptionCheck } from '../configuration/options-core';
 import { embeddingFallback } from './compiler-embedding';
 
-const HIDDEN_COMPONENTS = new Set(['computed', 'const', 'external', 'validation', 'option', 'column', 'edge', 'step']);
+const HIDDEN_COMPONENTS = new Set(['computed', 'const', 'external', 'dataset', 'validation', 'option', 'column', 'edge', 'step']);
 const DOCUMENT_HTML_TAGS = new Set(['html', 'head', 'body', 'base', 'title', 'link', 'meta', 'style', 'script']);
 
 export function compileDocumentCapabilities(

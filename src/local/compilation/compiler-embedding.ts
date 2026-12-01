@@ -56,8 +56,8 @@ export function applyEmbedding(state: CompileState, profile: Embedding): void {
   if (!restrictive && profile.onUnsupported === 'error' && !profile.allowExternalSlots) return;
   const parserFallbacks = new Map<string, Diagnostic>();
   const errors = new Set<Diagnostic>();
-  // A literal profile keeps only `<else>` paired with a literal `<if>`; the
-  // branch condition is then fully known without a runtime.
+  // A literal profile keeps the prefix of a branch chain whose conditions
+  // can be evaluated without a runtime.
   const staticElse = new Set<string>();
   if (literal) {
     const visit = (nodes: readonly LocalNode[]): void => {
@@ -66,8 +66,10 @@ export function applyEmbedding(state: CompileState, profile: Embedding): void {
         if (node.type === 'component' && node.name === 'else') {
           const previousIndex = previousConditionalSiblingIndex(nodes, index);
           const previous = previousIndex >= 0 ? nodes[previousIndex] : undefined;
-          if (previous?.type === 'component' && previous.name === 'if'
-            && (previous.attrs?.when === 'true' || previous.attrs?.when === 'false')) {
+          const followsLiteral = previous?.type === 'component'
+            && (previous.name === 'if' || (previous.name === 'else' && staticElse.has(previous.id)))
+            && (previous.attrs?.when === 'true' || previous.attrs?.when === 'false');
+          if (followsLiteral && (node.attrs?.when === undefined || node.attrs.when === 'true' || node.attrs.when === 'false')) {
             staticElse.add(node.id);
           }
         }
@@ -116,7 +118,7 @@ export function applyEmbedding(state: CompileState, profile: Embedding): void {
           return embeddingFallback(state, node, profile, 'local.embedding.interactive');
         }
       }
-      if (literal && (name === 'const' || name === 'computed' || name === 'validation' || name === 'external')) {
+      if (literal && (name === 'const' || name === 'computed' || name === 'validation' || name === 'external' || name === 'dataset')) {
         return embeddingFallback(state, node, profile, 'local.embedding.declaration');
       }
       if (literal) {

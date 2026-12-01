@@ -110,11 +110,11 @@ function container(): LocalComponentDefinition {
 }
 
 describe('default preset manifests', () => {
-  it('exposes 49 rendered/structural manifests and 3 kernel declarations', () => {
+  it('exposes 49 rendered/structural manifests and 4 kernel declarations', () => {
     expect(DEFAULT_COMPONENT_DEFINITIONS).toHaveLength(49);
     expect(DEFAULT_COMPONENT_NAMES).toHaveLength(49);
-    expect(LOCAL_KERNEL_DECLARATIONS.map((schema) => schema.name)).toEqual(['computed', 'const', 'external']);
-    expect(LOCAL_COMPONENT_NAMES).toHaveLength(52);
+    expect(LOCAL_KERNEL_DECLARATIONS.map((schema) => schema.name)).toEqual(['computed', 'const', 'external', 'dataset']);
+    expect(LOCAL_COMPONENT_NAMES).toHaveLength(53);
   });
 
   it('builds every default manifest through defineLocalComponent with shared ids', () => {

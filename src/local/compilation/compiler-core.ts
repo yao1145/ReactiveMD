@@ -472,7 +472,8 @@ function compileParsedLocal(
   mark?.('bindingsMs');
 
   resolveExternals(state);
-  resolveComputations(state);
+  resolveComputations(state, reportForNode);
+  if (rejected?.size) return;
   mark?.('computationsMs');
   collectDynamicConstraints(state);
 

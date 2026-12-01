@@ -38,7 +38,7 @@ const BUILTIN_FUNCTIONS = [
   'formatNumber', 'formatPercent', 'formatScientific', 'formatCurrency',
   'trim', 'lower', 'upper', 'startsWith', 'endsWith', 'replace', 'slice',
   'dateCompare', 'dateDiff', 'dateAdd', 'formatDate',
-  'filter', 'map', 'sortBy',
+  'filter', 'map', 'sortBy', 'lookup',
 ] as const;
 
 export type BuiltinName = (typeof BUILTIN_FUNCTIONS)[number];
@@ -61,7 +61,7 @@ export const VALID_KINDS: ReadonlySet<string> = new Set(['string', 'number', 'bo
  */
 const VARIABLE_FUNCTION_NAMES: ReadonlySet<string> = new Set([
   'number', 'string', 'range', 'join', 'split', 'dateAdd', 'formatDate',
-  'filter', 'map', 'sortBy',
+  'filter', 'map', 'sortBy', 'lookup',
 ]);
 
 /** Names that cannot be used as a document binding. */

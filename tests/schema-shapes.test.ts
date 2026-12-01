@@ -18,7 +18,7 @@ import { componentSchemaFromDefinition } from '../src/sdk/registry-core';
  * lists in the same change and treat it as a syntax change, not a refactor.
  */
 const LEGACY_VOID = 'input textarea number slider range-slider coordinate toggle checkbox date counter timer progress edge anchor computed const external validation column'.split(' ');
-const LEGACY_PAIRED = 'panel card grid tabs tab steps step accordion disclosure if else alert badge tooltip select choices radio-group multi-select quiz checklist table chart plot timeline diagram node option jump text section data-table gallery gallery-item'.split(' ');
+const LEGACY_PAIRED = 'panel card grid tabs tab steps step accordion disclosure if else alert badge tooltip select choices radio-group multi-select quiz checklist table chart plot timeline diagram node option jump text section data-table gallery gallery-item dataset'.split(' ');
 const LEGACY_INLINE = ['badge', 'tooltip', 'jump', 'text'];
 
 const sorted = (values: readonly string[]): string[] => [...values].sort();
@@ -85,7 +85,7 @@ describe('schema component forms', () => {
 });
 
 describe('schema and renderer registry coverage', () => {
-  const kernelDeclarations = ['computed', 'const', 'external'] as const;
+  const kernelDeclarations = ['computed', 'const', 'external', 'dataset'] as const;
 
   it('registers every schema component in exactly one view registry', () => {
     expect(Object.keys(DEFAULT_COMPONENT_VIEWS).sort()).toEqual([...LOCAL_COMPONENT_NAMES].sort());

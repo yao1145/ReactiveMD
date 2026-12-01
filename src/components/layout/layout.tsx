@@ -519,18 +519,16 @@ export function IfView(context: LocalComponentContext) {
 }
 
 /**
- * Alternative branch of the directly preceding `<if>`. The renderer pairs the
- * two siblings and provides the selection keyed by this node's id; without a
- * matching pair the branch stays inert here. A missing or mismatched selection
- * fails closed, so an `<else>` whose `<if>` was replaced cannot inherit an
- * ancestor pair's condition.
+ * Alternative branch. The renderer provides the decision for this node only,
+ * so a detached branch cannot use an ancestor chain's selection.
  */
 export function ElseView(context: LocalComponentContext) {
   const authorRoot = useAuthorComponentRoot(context)();
   const view = useComponentView(context);
   const { content, t, visible } = view;
   const branch = useContext(LocalBranchContext);
-  const shown = branch != null && branch.elseId === content.id && branch.ifShown === false;
+  const selection = branch?.elseId === content.id ? branch : null;
+  const shown = selection?.shown === true;
   const container = useRef<HTMLDivElement>(null);
   const wasShown = useRef(shown);
   const hadFocus = useRef(false);
@@ -550,29 +548,32 @@ export function ElseView(context: LocalComponentContext) {
   }, [shown]);
 
   return (
-    <div
-      style={authorRoot.style}
-      ref={element => {
-        container.current = element;
-        authorRoot.ref?.(element);
-      }}
-      className="local-if md-if local-else"
-      role="group"
-      aria-label={t('Alternative content', '否则内容')}
-      tabIndex={-1}
-      hidden={!shown}
-      aria-hidden={!shown}
-      onFocus={() => {
-        hadFocus.current = true;
-      }}
-      onBlur={(event) => {
-        if (!container.current?.contains(event.relatedTarget as Node | null)) {
-          hadFocus.current = false;
-        }
-      }}
-    >
-      {view.render(undefined, visible && shown)}
-    </div>
+    <>
+      {selection?.error ? <LocalError message={t('Cannot compute', '无法计算')} /> : null}
+      <div
+        style={authorRoot.style}
+        ref={element => {
+          container.current = element;
+          authorRoot.ref?.(element);
+        }}
+        className="local-if md-if local-else"
+        role="group"
+        aria-label={t('Alternative content', '否则内容')}
+        tabIndex={-1}
+        hidden={!shown}
+        aria-hidden={!shown}
+        onFocus={() => {
+          hadFocus.current = true;
+        }}
+        onBlur={(event) => {
+          if (!container.current?.contains(event.relatedTarget as Node | null)) {
+            hadFocus.current = false;
+          }
+        }}
+      >
+        {view.render(undefined, visible && shown)}
+      </div>
+    </>
   );
 }
 

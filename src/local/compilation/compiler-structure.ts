@@ -671,7 +671,7 @@ export function validateChildren(entry: Entry, state: StructureState): void {
 
 /**
  * `<else>` is a sibling branch, not a child of `<if>`: it must directly follow
- * an `<if>` in the same container. Pairing is validated once on the parsed
+ * an `<if>` or a conditional `<else>` in the same container. Pairing is validated on the parsed
  * tree, before embedding transforms can replace either side.
  */
 export function validateConditionalBranches(state: CompileState): void {
@@ -684,7 +684,9 @@ export function validateConditionalBranches(state: CompileState): void {
         const previousIndex = previousConditionalSiblingIndex(nodes, index);
         const previous = previousIndex >= 0 ? nodes[previousIndex] : undefined;
         if (previous?.type === 'component' && previous.name === 'else') {
-          state.report('local.else', { key: 'local.else.duplicate' }, node.range.start, node.range.end);
+          if (previous.attrs?.when === undefined) {
+            state.report('local.else', { key: 'local.else.duplicate' }, node.range.start, node.range.end);
+          }
         } else if (!(previous?.type === 'component' && previous.name === 'if')) {
           state.report('local.else', { key: 'local.else.without-if' }, node.range.start, node.range.end);
         }

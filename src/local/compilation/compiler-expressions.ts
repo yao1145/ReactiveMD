@@ -7,7 +7,8 @@ import {
   suggestName,
   typeName,
 } from './compiler-values';
-import { compileExpression, LocalExpressionError, type LocalExpression } from '../evaluation/expression/compile';
+import { compileExpression, expressionDependencyOffset, LocalExpressionError, type LocalExpression } from '../evaluation/expression/compile';
+import { datasetName } from '../evaluation/expression/internal-names';
 import type { LocalBinding, LocalDocument, LocalNode, LocalValue, LocalValueKind } from '../types';
 import { walkLocalNodes } from '../source/source-context';
 import { kernelRule, kernelRules, type KernelRule } from '../../contracts/component-kernel';
@@ -69,6 +70,13 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
     let missing = false;
     for (const dependency of compiled.dependencies) {
       if (!Object.hasOwn(env, dependency)) {
+        const dataset = datasetName(dependency);
+        if (dataset !== undefined) {
+          const start = base + (expressionDependencyOffset(compiled, dependency) ?? 0);
+          report('local.dataset.unknown', { key: 'dataset.unknown', params: { name: dataset } }, start, start + dataset.length);
+          missing = true;
+          continue;
+        }
         const suggestion = suggestName(dependency, names);
         report('local.binding.unknown', suggestion
             ? { key: 'local.binding.unknown.suggestion', params: { name: dependency, suggestion } }
@@ -158,7 +166,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
     }
     for (const name of fullRequired) {
       const info = attrs[name];
-      if (entry.node.literalAttributes && entry.definition?.id === 'reactive-md/if'
+      if (entry.node.literalAttributes && (entry.definition?.id === 'reactive-md/if' || entry.definition?.id === 'reactive-md/else')
         && name === 'when' && typeof info?.value === 'boolean') continue;
       if (info && !singleFullInterpolation(info.raw)) {
         report('local.attribute.interpolation', { key: 'local.attribute.interpolation', params: { name, component: entry.name } }, info.offset, undefined);

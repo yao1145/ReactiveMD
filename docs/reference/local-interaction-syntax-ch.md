@@ -10,7 +10,7 @@
 
 命名计算、格式化、跨字段校验、条件色调、数组、生成表格行、生成图表行、列显示格式与动态选项属于本规范：`computed`/`const` 声明见 [5.4 命名值](#54-命名值)，数字、字符串与日期函数见 [5.5 格式化、字符串与日期](#55-格式化字符串与日期)，跨字段校验见 [4.4 跨字段校验](#44-跨字段校验)，数组与聚合见 [5.6 数组与聚合](#56-数组与聚合)，动态选项见 [6 输入与参数面板](#6-输入与参数面板)，条件色调见 [7.2 条件色调](#72-条件色调)，生成图表行见 [9.3 图表](#93-图表)，生成表格见 [9.5 生成表格](#95-生成表格)。
 
-`local-draft-4` 增加同级 `<else>` 分支，类型转换、集合、舍入和日期辅助函数，以及有界数组变换 `filter`、`map` 和 `sortBy`。显式声明 `local-draft-3` 的源码必须先迁移；新辅助函数名和变换名仍可作为绑定名和声明名使用。
+`local-draft-4` 增加同级 `<else>` 分支、可按键查询的 Markdown 数据表、类型转换、集合、舍入和日期辅助函数，以及有界数组变换 `filter`、`map` 和 `sortBy`。显式声明 `local-draft-3` 的源码必须先迁移；新辅助函数名和变换名仍可作为绑定名和声明名使用。
 
 字符长度、源码定位与资源预算的单位见[诊断与计数规则](diagnostics-counting-ch.md)。字符串 `len()` 和文本控件长度约束按 Unicode 码点计数。
 
@@ -424,6 +424,25 @@ null 格式化为空字符串，其余参数严格检查类型，不把字符串
 
 较早的聚合、格式化、字符串和日期函数名是保留标识符，冲突的旧绑定需要改名；draft-4 的七个辅助函数名不是保留名，可继续作为绑定或声明名。对 `LocalValueKind` 做穷举检查的宿主应加入 `number-array`；可写多选与清单控件仍只接受字符串数组。
 
+### 5.7 命名数据表
+
+用 `<dataset>` 在文档顶层声明一张只读 Markdown 表，指定名称 `name` 和键列 `key`。正文、计算值和生成列可以按行键与列名查询同一份资料。声明本身不显示。
+
+```markdown
+<dataset name="stations" key="id">
+| id | 工位 | 负责人 |
+| --- | --- | --- |
+| bikes | 自行车 | Sam |
+| electronics | 小家电 | Iris |
+</dataset>
+
+负责人：{{ lookup(stations, 'bikes', '负责人') }}。
+```
+
+表头与行键必须非空且各自唯一。单元格使用静态文本，读出时取去掉首尾空白的纯文本。
+
+`lookup(表名, 行键, 列名)` 的第一个参数是数据表名称，后两个参数是字符串表达式。行或列不存在时返回 `null`，已存在的空单元格返回空字符串。表名可前向引用，并在独立的命名空间中解析。数据表共用表达式的数组和字符预算。
+
 ## 6. 输入与参数面板
 
 所有输入组件支持 `label`、可选 `bind`、可选初值和动态 `disabled`。允许的附加属性如下；未列出的属性不属于本规范。
@@ -487,7 +506,7 @@ option.value 为非空、静态、唯一字符串；正文是选项的行内文�
 | accordion | 可选 label | 一个或多个 disclosure |
 | disclosure | label 必填；open=false | 点击展开，多个条目可同时打开 |
 | if | when 必填，完整布尔插值 | 为真时显示 Markdown 与组件 |
-| else | 无 | 前面紧邻的 if 为假时显示 Markdown 与组件 |
+| else | 可选 `when`，完整布尔插值 | 达到此分支且条件为真时显示正文 |
 | alert | 可选 title；tone=info/success/warning/error，默认 info | 普通 Markdown |
 | badge | tone=neutral/success/warning，默认 neutral | 行内文字 |
 | tooltip | text 必填 | 可聚焦的行内说明文字 |
@@ -496,7 +515,7 @@ tab 未写 value 时，按源码顺序生成 `tab-1`、`tab-2` 等；同组 valu
 
 if 的 when 为假时不显示内容，内部参数仍按第 4 节初始化。未知变量或类型错误在隐藏分支中仍是编译错误。
 
-`else` 是同级分支：必须紧跟在同一容器内的 `<if>` 之后。两者之间允许注释和空行，不允许其他内容。一个 `<if>` 最多一个 `<else>`；更多分支请在分支内嵌套 `<if>`。隐藏的 else 内容与普通隐藏分支一样保留状态并初始化绑定；条件无法计算时两个分支都隐藏。
+`<else>` 是同级分支，紧跟同一容器内的 `<if>` 或带 `when` 的 `<else>`。分支间可以有空行和注释。每条分支链按源码顺序求值，显示首个条件为真的分支。无条件的 `<else>` 可省略，出现时必须在链末尾。遇到无法求值的条件时停止求值并显示错误。隐藏的分支照常初始化绑定并保留状态。
 
 ```markdown
 <toggle bind="annual" label="年度付款">
@@ -506,6 +525,18 @@ if 的 when 为假时不显示内容，内部参数仍按第 4 节初始化。�
 </if>
 <else>
 按月付款。
+</else>
+```
+
+```markdown
+<if when="{{ people < 5 }}">
+小组活动。
+</if>
+<else when="{{ people < 15 }}">
+使用普通教室。
+</else>
+<else>
+使用大教室。
 </else>
 ```
 
@@ -825,10 +856,10 @@ node.id 为当前图解内唯一的 `[A-Za-z_][A-Za-z0-9_-]*`。edge 必填 from
 | 跳转与正文 | jump、anchor、text、section |
 | 练习与分步 | quiz、steps、step |
 | 提示 | alert、badge、tooltip |
-| 声明与生成数据 | external、computed、const、validation、data-table、column |
+| 声明与生成数据 | external、computed、const、dataset、validation、data-table、column |
 | 可视化 | table、chart、plot、timeline、diagram、node、edge |
 
-共 52 个标签名。`option`、`tab`、`gallery-item`、`disclosure`、`node`、`edge`、`step`、`column` 为父组件的结构子项。`external`、`computed`、`const`、`validation` 是文档声明，按标签解析但不渲染为控件。开头的 `<theme>` 声明是元数据，不计入这里。大部分文章只需 Markdown 和两三个输入/展示组件。普通金额可以直接写 `{{ total }} 元`；货币格式、统计卡片不作为入门必需品。
+共 53 个标签名。`option`、`tab`、`gallery-item`、`disclosure`、`node`、`edge`、`step`、`column` 为父组件的结构子项。`external`、`computed`、`const`、`dataset`、`validation` 是文档声明，按标签解析但不渲染为控件。开头的 `<theme>` 声明是元数据，不计入这里。大部分文章只需 Markdown 和两三个输入/展示组件。普通金额可以直接写 `{{ total }} 元`；货币格式、统计卡片不作为入门必需品。
 
 本规范不接受旧版 form、submit、button、each、list、spinner、stat、value 等标签，也不接受 set/reset 动作属性或 on-* 事件属性。面板的 reset 是固定布尔选项，不是可编程动作。
 

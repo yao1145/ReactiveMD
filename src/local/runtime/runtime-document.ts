@@ -200,6 +200,7 @@ export function loadRuntimeCore(document: LocalDocument, expressions: Map<string
   const computationNames = Object.keys(computationMetadata);
   const computationExpressions = new Map<string, LocalExpression>();
   for (const [name, meta] of Object.entries(computationMetadata)) {
+    if (meta.kind === 'const' && Object.hasOwn(meta, 'value')) continue;
     const compiled = compileMetadataExpression(meta.source, expressions);
     // A hand-built document can carry an invalid expression. The runtime
     // reports it through the same lazy-error channel as a domain failure.

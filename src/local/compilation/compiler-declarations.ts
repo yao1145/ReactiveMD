@@ -15,13 +15,19 @@ import {
   fullInterpolation,
   IDENTIFIER,
   MAX_LOCAL_NAME_LENGTH,
+  hasInterpolation,
+  plainText,
   type NumericConstraints,
 } from './compiler-values';
-import { RESERVED_NAMES } from '../evaluation/expression/compile';
+import { localValueBudgetError, RESERVED_NAMES } from '../evaluation/expression/compile';
 import type { AttrMap, AttrState, Entry } from './compiler-structure';
 import { openingTag } from './compiler-attributes';
-import { isMacroSymbol, MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
+import { datasetSymbol, isMacroSymbol, MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
 import { resolveComputationGraph, type ComputationInput } from '../evaluation/computations';
+import { datasetCellKey } from '../evaluation/dataset';
+import { readDatasetTable } from './compiler-tables';
+import type { ReportForNode } from './compiler-embedding';
+import { MAX_LOCAL_ARRAY_LENGTH } from '../../contracts/limits';
 
 /**
  * Resolve the independent, exclusive slot bindings of `<range-slider>` and
@@ -161,11 +167,18 @@ function declarationExpressionOffset(state: CompileState, entry: Entry, expressi
  * bindings are already resolved; the graph walk and type inference live in
  * `computations.ts`.
  */
-export function resolveComputations(state: CompileState): void {
+export function resolveComputations(state: CompileState, reportForNode?: ReportForNode): void {
   const inputs: ComputationInput[] = [];
   const declared = new Map<string, 'computed' | 'const'>();
   const roots = new Set(state.nodes);
+  const datasets = new Set<string>();
   for (const entry of state.entries) {
+    if (entry.name === 'dataset') {
+      const report = reportForNode?.(entry.node) ?? state.report;
+      const input = readDataset(state, entry, roots, datasets, report);
+      if (input) inputs.push(input);
+      continue;
+    }
     if (entry.name !== 'computed' && entry.name !== 'const') continue;
     const kind: 'computed' | 'const' = entry.name;
     const node = entry.node;
@@ -271,6 +284,71 @@ export function resolveComputations(state: CompileState): void {
   state.computationKinds = resolved.kinds;
 }
 
+function readDataset(
+  state: CompileState,
+  entry: Entry,
+  roots: ReadonlySet<LocalNode>,
+  datasets: Set<string>,
+  report: CompileState['report'],
+): ComputationInput | undefined {
+  const node = entry.node;
+  const { start, end } = node.range;
+  const attrs = state.attrs.get(node.id);
+  const name = attrs?.name?.value;
+  const key = attrs?.key?.value;
+  if (!roots.has(node) || node.id.startsWith(MACRO_NODE_PREFIX) || !standaloneDeclaration(state, node)) {
+    report('local.dataset.placement', { key: 'dataset.placement' }, start, end);
+    return;
+  }
+  if (typeof name !== 'string' || typeof key !== 'string') return;
+  if (name.length > MAX_LOCAL_NAME_LENGTH || !IDENTIFIER.test(name)) {
+    report('local.dataset.name', { key: 'dataset.name', params: { name } }, attrs!.name.offset);
+    return;
+  }
+  if (datasets.has(name)) {
+    report('local.dataset.duplicate', { key: 'dataset.duplicate', params: { name } }, attrs!.name.offset);
+    return;
+  }
+  datasets.add(name);
+  const table = state.tables.get(node.id);
+  const shape = table && readDatasetTable(table, entry, report);
+  if (!shape) return;
+  const keyIndex = shape.header.indexOf(key);
+  if (keyIndex < 0) {
+    report('local.dataset.key', { key: 'dataset.key', params: { column: key } }, attrs!.key.offset);
+    return;
+  }
+  if (shape.rows.length * shape.header.length > MAX_LOCAL_ARRAY_LENGTH / 2) {
+    report('local.budget.dataset', { key: 'dataset.budget' }, start, end);
+    return;
+  }
+  const rows = new Set<string>();
+  const cells: [string, string][] = [];
+  for (const row of shape.rows) {
+    const invalid = row.find(hasInterpolation);
+    if (invalid) {
+      report('local.dataset.cell', { key: 'dataset.cell' }, invalid.range.start, invalid.range.end);
+      return;
+    }
+    const keyCell = row[keyIndex];
+    const rowKey = plainText(keyCell).trim();
+    if (!rowKey || rows.has(rowKey)) {
+      report('local.dataset.row-key', { key: 'dataset.rowKey' }, keyCell.range.start, keyCell.range.end);
+      return;
+    }
+    rows.add(rowKey);
+    row.forEach((cell, index) => cells.push([datasetCellKey(rowKey, shape.header[index]), plainText(cell).trim()]));
+  }
+  cells.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+  const value = cells.flat();
+  const budget = localValueBudgetError(value);
+  if (budget) {
+    report('local.budget.dataset', { key: 'dataset.budget' }, start, end);
+    return;
+  }
+  return { name: datasetSymbol(name), kind: 'const', source: '', expressionOffset: start, nodeId: node.id, range: { start, end }, value };
+}
+
 /** Declaration tags never reach the published tree; they are metadata only. */
 export function stripDeclarationNodes(nodes: LocalNode[]): LocalNode[] {
   const kept: LocalNode[] = [];
@@ -279,7 +357,7 @@ export function stripDeclarationNodes(nodes: LocalNode[]): LocalNode[] {
     const frame=pending[pending.length-1];
     if(frame.index===frame.nodes.length){pending.pop();continue;}
     const node=frame.nodes[frame.index++];
-    if (node.type === 'component' && (node.name === 'computed' || node.name === 'const' || node.name === 'external')) continue;
+    if (node.type === 'component' && (node.name === 'computed' || node.name === 'const' || node.name === 'external' || node.name === 'dataset')) continue;
     frame.kept.push(node);
     if(node.children){
       const children=node.children;node.children=[];

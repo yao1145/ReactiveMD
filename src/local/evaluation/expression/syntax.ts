@@ -12,7 +12,7 @@ import {
   type BuiltinName,
 } from './values';
 import type { LocalValue } from '../../types';
-import { MACRO_SYMBOL_PATTERN } from './internal-names';
+import { datasetSymbol, MACRO_SYMBOL_PATTERN } from './internal-names';
 
 type TokenKind = 'number' | 'string' | 'ident' | 'punct' | 'eof';
 
@@ -192,7 +192,7 @@ const ARITY: Readonly<Record<BuiltinName, readonly [number, number]>> = {
   trim: [1, 1], lower: [1, 1], upper: [1, 1], startsWith: [2, 2],
   endsWith: [2, 2], replace: [3, 3], slice: [2, 3],
   dateCompare: [2, 2], dateDiff: [2, 3], dateAdd: [2, 3], formatDate: [1, 2],
-  filter: [2, 2], map: [2, 2], sortBy: [2, 3],
+  filter: [2, 2], map: [2, 2], sortBy: [2, 3], lookup: [3, 3],
 };
 
 type TransformName = 'filter' | 'map' | 'sortBy';
@@ -426,6 +426,26 @@ export class Parser {
     return args;
   }
 
+  private parseLookupArguments(depth: number): Ast[] {
+    const token = this.next();
+    if (token.kind !== 'ident' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(token.value)) {
+      throw new LocalExpressionError('expression-syntax', 'The first argument to lookup must be a dataset name.', token.start);
+    }
+    const name = datasetSymbol(token.value);
+    this.trackReference(name, token.start);
+    this.expect(',');
+    return [this.node({ kind: 'reference', name, start: token.start }, depth + 1, token.start), ...this.parseArguments(depth)];
+  }
+
+  private trackReference(name: string, start: number): void {
+    this.onFreeReference?.(name, start);
+    if (!this.dependencySet.has(name)) {
+      this.dependencySet.add(name);
+      this.dependencyNames.push(name);
+      this.dependencyStarts.set(name, start);
+    }
+  }
+
   /**
    * Arguments of `filter`, `map` and `sortBy`. The source argument runs at the
    * current iteration scope; the condition, projection or key runs in a scope
@@ -492,9 +512,9 @@ export class Parser {
           throw new LocalExpressionError('expression-unknown-function', `Unknown function "${name}".`, token.start);
         }
         this.next();
-        const args = TRANSFORM_NAMES.has(name)
-          ? this.parseTransformArguments(name as TransformName, token.start, depth)
-          : this.parseArguments(depth);
+        const args = name === 'lookup' ? this.parseLookupArguments(depth)
+          : TRANSFORM_NAMES.has(name) ? this.parseTransformArguments(name as TransformName, token.start, depth)
+            : this.parseArguments(depth);
         this.expect(')');
         const [minimum, maximum] = ARITY[name as BuiltinName];
         if (args.length < minimum || args.length > maximum) {
@@ -528,14 +548,7 @@ export class Parser {
       // A transform callback binds `item` and `index`; reads there are never
       // document dependencies. A bare `item` outside any callback still is.
       const iterationName = this.transformScopeDepth > 0 && ITERATION_NAMES.has(name);
-      if (!iterationName) {
-        this.onFreeReference?.(name, token.start);
-        if (!this.dependencySet.has(name)) {
-          this.dependencySet.add(name);
-          this.dependencyNames.push(name);
-          this.dependencyStarts.set(name, token.start);
-        }
-      }
+      if (!iterationName) this.trackReference(name, token.start);
       return this.node({ kind: 'reference', name, start: token.start }, depth, token.start);
     }
     if (token.kind === 'punct' && token.value === '(') {

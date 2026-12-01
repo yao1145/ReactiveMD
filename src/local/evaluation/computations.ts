@@ -15,7 +15,7 @@ import type { LocalDiagnosticDetails } from '../configuration/diagnostics';
 import { currentMacroArgumentStage } from './expression/evaluation';
 import type { TransformStage } from './expression/transform-budget';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
-import { isMacroArgument } from './expression/internal-names';
+import { datasetName, isMacroArgument } from './expression/internal-names';
 
 /**
  * Declarations are resolved in one bounded pass: every expression is compiled
@@ -34,6 +34,8 @@ export interface ComputationInput {
   expressionOffset: number;
   nodeId: string;
   range: { start: number; end: number };
+  /** A dataset's precomputed cell index. */
+  value?: string[];
 }
 
 export type ComputationReport = (
@@ -180,6 +182,10 @@ export function resolveComputationGraph(
 
   for (const name of names) {
     const input = byName.get(name)!;
+    if (input.value !== undefined) {
+      dependencies.set(name, []);
+      continue;
+    }
     let compiled: LocalExpression;
     try {
       compiled = cache?.expression(input.source) ?? compileExpression(input.source);
@@ -198,10 +204,14 @@ export function resolveComputationGraph(
     if (failed.has(name)) continue;
     for (const dependency of dependencies.get(name) ?? []) {
       if (present.has(dependency) || Object.hasOwn(controls, dependency)) continue;
+      const dataset = datasetName(dependency);
+      const start = dependencyStart(byName.get(name)!, expressions.get(name), dependency);
       report(
-        'local.computation.unknown',
-        `Reference to undeclared parameter ${dependency} in computation "${name}".`,
-        dependencyStart(byName.get(name)!, expressions.get(name), dependency),
+        dataset === undefined ? 'local.computation.unknown' : 'local.dataset.unknown',
+        dataset === undefined ? `Reference to undeclared parameter ${dependency} in computation "${name}".`
+          : { key: 'dataset.unknown', params: { name: dataset } },
+        start,
+        dataset === undefined ? undefined : start + dataset.length,
       );
       failed.add(name);
       break;
@@ -294,7 +304,8 @@ export function resolveComputationGraph(
     }
     const compiled = expressions.get(name)!;
     try {
-      const kind = cache ? cache.infer(compiled,typeEnv) : compiled.inferType(typeEnv);
+      const kind = input.value !== undefined ? 'array'
+        : cache ? cache.infer(compiled,typeEnv) : compiled.inferType(typeEnv);
       kinds[name] = kind;
       typeEnv[name] = kind;
     } catch (error) {
@@ -329,7 +340,7 @@ export function resolveComputationGraph(
     const input = byName.get(name)!;
     const compiled = expressions.get(name)!;
     try {
-      const value = compiled.evaluate(constEnv, constStage);
+      const value = input.value ?? compiled.evaluate(constEnv, constStage);
       const budget = localValueBudgetError(value);
       if (budget) {
         report('local.computation.budget', `Constant "${name}": ${budget}`, input.expressionOffset);
@@ -412,7 +423,7 @@ export function evaluateComputations(
     });
   }
   for (const [key, value] of Object.entries(constValues)) {
-    values[key] = value;
+    if (datasetName(key) === undefined) values[key] = value;
     env[key] = value;
   }
   for (const name of order) {

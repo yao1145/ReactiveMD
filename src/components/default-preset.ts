@@ -117,6 +117,7 @@ export const DEFAULT_COMPONENT_VIEWS: Readonly<Record<string, LocalComponentRend
   computed: NullView,
   const: NullView,
   external: NullView,
+  dataset: NullView,
 });
 
 let cached: LocalReactPreset | null = null;

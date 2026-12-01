@@ -29,15 +29,14 @@ import { formatComponentNumber } from './component-api';
 export * from './component-primitives';
 
 /**
- * Branch selection shared by one `<if>`/`<else>` pair. The pair is identified
+ * Branch selection for one alternative. The decision is identified
  * by the `<else>` node id, so a detached `<else>` cannot consume an ancestor
- * pair's selection. `ifShown: true` shows the `<if>` content, `false` shows the
- * `<else>` content, and `null` means the condition could not be evaluated, so
- * neither branch is shown.
+ * chain's selection. A reached branch with a failed condition carries an error.
  */
 export interface LocalBranchSelection {
   readonly elseId: string;
-  readonly ifShown: boolean | null;
+  readonly shown: boolean;
+  readonly error: boolean;
 }
 
 export const LocalBranchContext =

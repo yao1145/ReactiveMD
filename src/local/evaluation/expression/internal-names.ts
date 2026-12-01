@@ -10,3 +10,13 @@ export function isMacroSymbol(name: string): boolean {
 export function isMacroArgument(name: string): boolean {
   return name.startsWith(MACRO_SYMBOL_PREFIX) && name.includes(':arg:');
 }
+
+const DATASET_PREFIX = '@dataset:';
+
+export function datasetSymbol(name: string): string {
+  return DATASET_PREFIX + name;
+}
+
+export function datasetName(symbol: string): string | undefined {
+  return symbol.startsWith(DATASET_PREFIX) ? symbol.slice(DATASET_PREFIX.length) : undefined;
+}

@@ -10,7 +10,7 @@ import {
   MAX_TRANSFORM_WORK,
 } from './values';
 import { MAX_LOCAL_VALUE_CHARACTERS } from '../../../contracts/limits';
-import { isMacroArgument } from './internal-names';
+import { datasetName, isMacroArgument } from './internal-names';
 import type { TransformStage } from './transform-budget';
 import type { LocalValue } from '../../types';
 import {
@@ -21,6 +21,7 @@ import {
   LocalFunctionError,
 } from './formatting';
 import type { Ast } from './syntax';
+import { datasetCellKey, findDatasetCell } from '../dataset';
 import { literalKind } from './inference';
 import { countLocalCodePoints } from '../../source/source-context';
 import { averageNumberArray, maxNumberArray, minNumberArray, rangeNumbers, sumNumberArray } from './collection-functions';
@@ -714,6 +715,19 @@ function evalNode(
       return target[index];
     }
     case 'call': {
+      if (ast.name === 'lookup') {
+        const reference = ast.args[0];
+        if (reference.kind !== 'reference' || !hasBinding(env, reference.name)) {
+          const name = reference.kind === 'reference' ? datasetName(reference.name) : '';
+          fail(`Dataset "${name ?? ''}" is not declared.`, reference.start, 'expression-unknown-name');
+        }
+        const values = env[reference.name];
+        if (!Array.isArray(values)) fail('Function lookup requires a dataset.', reference.start, 'expression-type');
+        const row = requireString(evalNode(ast.args[1], env, budget, depth + 1), ast.args[1].start, 'Function lookup requires a string row key');
+        const column = requireString(evalNode(ast.args[2], env, budget, depth + 1), ast.args[2].start, 'Function lookup requires a string column name');
+        chargeTransformWork(budget, row.length + column.length, ast.start);
+        return checkValue(findDatasetCell(values, datasetCellKey(row, column)), 'lookup', ast.start);
+      }
       // Transforms evaluate their arguments themselves: the callback runs in
       // an iteration scope and only the source uses call-site evaluation.
       if (ast.name === 'filter' || ast.name === 'map' || ast.name === 'sortBy') {

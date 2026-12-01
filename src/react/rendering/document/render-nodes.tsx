@@ -161,19 +161,11 @@ const LocalBlock = memo(function LocalBlock({ node, index, visible, env }: Local
   return renderNode(env, node, index, visible, true);
 }, blockPropsEqual);
 
-/** Index of the `<else>` sibling paired with the `<if>` at `index`, if any. */
-function conditionalElseIndex(nodes: readonly LocalNode[], index: number): number {
-  const node = nodes[index];
-  if (node?.type !== 'component' || node.name !== 'if') return -1;
-  const next = nextConditionalSiblingIndex(nodes, index);
-  const candidate = next >= 0 ? nodes[next] : undefined;
-  return candidate?.type === 'component' && candidate.name === 'else' ? next : -1;
+function isBranch(node: LocalNode | undefined, name: 'if' | 'else'): node is LocalNode {
+  return node?.type === 'component' && node.name === name;
 }
 
-/**
- * Evaluated `<if>` condition for a pair. `null` means the condition is missing
- * or cannot be evaluated, so neither branch is shown.
- */
+/** A failed condition ends the chain without showing a branch. */
 function branchSelection(env: ProjectionEnv, node: LocalNode): boolean | null {
   const raw = node.attrs?.when;
   if (raw === undefined) return null;
@@ -187,24 +179,42 @@ function branchSelection(env: ProjectionEnv, node: LocalNode): boolean | null {
   return null;
 }
 
-/**
- * One pair's branch selection. The value is keyed by the paired `<else>` node,
- * so an `<else>` whose `<if>` was replaced (for example by an embedding
- * fallback) cannot consume this pair's selection through the context. The
- * record is memoized so unchanged pairs do not invalidate context consumers.
- */
-const LocalBranchProvider = function LocalBranchProvider({
-  elseId,
-  ifShown,
-  children,
-}: {
+function LocalBranchProvider({ elseId, selection, children }: {
   elseId: string;
-  ifShown: boolean | null;
+  selection: boolean | null;
   children: ReactNode;
 }) {
-  const value = useMemo(() => ({ elseId, ifShown }), [elseId, ifShown]);
+  const value = useMemo(() => ({ elseId, shown: selection === true, error: selection === null }), [elseId, selection]);
   return <LocalBranchContext.Provider value={value}>{children}</LocalBranchContext.Provider>;
-};
+}
+
+function renderConditionalSiblings(
+  env: ProjectionEnv,
+  nodes: readonly LocalNode[],
+  renderOne: (node: LocalNode, index: number) => ReactNode,
+  renderElse: (node: LocalNode, index: number, selection: boolean | null) => ReactNode,
+): ReactNode[] {
+  const output: ReactNode[] = [];
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    output.push(renderOne(node, index));
+    if (!isBranch(node, 'if')) continue;
+    let next = nextConditionalSiblingIndex(nodes, index);
+    if (!isBranch(nodes[next], 'else')) continue;
+    let remaining = branchSelection(env, node) === false;
+    while (isBranch(nodes[next], 'else')) {
+      const branch = nodes[next];
+      const fallback = branch.attrs?.when === undefined;
+      const selection = remaining ? (fallback ? true : branchSelection(env, branch)) : false;
+      output.push(renderElse(branch, next, selection));
+      index = next;
+      if (fallback) break;
+      remaining = remaining && selection === false;
+      next = nextConditionalSiblingIndex(nodes, next);
+    }
+  }
+  return output;
+}
 
 /**
  * Runtime-free static fallback for the alternative branch. It mirrors the
@@ -217,7 +227,7 @@ function renderStaticElse(
   visible: boolean,
   selection: boolean | null,
 ): ReactNode {
-  const shown = selection === false;
+  const shown = selection === true;
   return (
     <div
       key={key}
@@ -240,24 +250,12 @@ export function renderNodes(
 ): ReactNode {
   if (!nodes || nodes.length === 0) return null;
   if (!('runtime' in env)) {
-    const output: ReactNode[] = [];
-    for (let index = 0; index < nodes.length; index += 1) {
-      const node = nodes[index];
-      const elseIndex = conditionalElseIndex(nodes, index);
-      if (elseIndex < 0) {
-        output.push(renderNode(env, node, index, visible, block));
-        continue;
-      }
-      const elseNode = nodes[elseIndex];
-      output.push(
-        <Fragment key={nodeKey(env, node, index)}>
-          {renderNode(env, node, index, visible, block)}
-          {renderStaticElse(env, elseNode, nodeKey(env, elseNode, elseIndex), visible, branchSelection(env, node))}
-        </Fragment>,
-      );
-      index = elseIndex;
-    }
-    return output;
+    return renderConditionalSiblings(
+      env,
+      nodes,
+      (node, index) => renderNode(env, node, index, visible, block),
+      (node, index, selection) => renderStaticElse(env, node, nodeKey(env, node, index), visible, selection),
+    );
   }
   // Inline content gets no boundary: it is recreated inside its owning block.
   if (!block) return nodes.map((node, index) => renderNode(env, node, index, visible, false));
@@ -289,28 +287,11 @@ export function renderNodes(
       />
     );
   };
-  const output: ReactNode[] = [];
-  for (let index = 0; index < nodes.length; index += 1) {
-    const node = nodes[index];
-    const elseIndex = conditionalElseIndex(nodes, index);
-    if (elseIndex < 0) {
-      output.push(renderOne(node, index));
-      continue;
-    }
-    const elseNode = nodes[elseIndex];
-    output.push(
-      <LocalBranchProvider
-        key={nodeKey(env, node, index)}
-        elseId={elseNode.id}
-        ifShown={branchSelection(env, node)}
-      >
-        {renderOne(node, index)}
-        {renderOne(elseNode, elseIndex)}
-      </LocalBranchProvider>,
-    );
-    index = elseIndex;
-  }
-  return output;
+  return renderConditionalSiblings(env, nodes, renderOne, (node, index, selection) => (
+    <LocalBranchProvider key={nodeKey(env, node, index)} elseId={node.id} selection={selection}>
+      {renderOne(node, index)}
+    </LocalBranchProvider>
+  ));
 }
 
 /**

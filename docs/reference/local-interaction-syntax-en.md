@@ -8,7 +8,7 @@ Syntax identifier: `local-draft-4`, 2026-11-30. If this is your first time with 
 
 Named values, formatting and date functions, cross-field validation, conditional tones, arrays, bounded table-row generation, generated chart rows, column display formats and dynamic selector options are part of this revision: [5.4 Named values](#54-named-values), [5.5 Formatting, strings and dates](#55-formatting-strings-and-dates), [5.6 Arrays and aggregates](#56-arrays-and-aggregates), [4.4 Cross-field validation](#44-cross-field-validation), [6 Inputs and parameter panels](#6-inputs-and-parameter-panels) for dynamic options, [7.2 Conditional tones](#72-conditional-tones), [9.3 Charts](#93-charts) and [9.5 Generated tables](#95-generated-tables).
 
-`local-draft-4` adds the sibling `<else>` branch, the conversion, collection, rounding and date helpers, and the bounded array transforms `filter`, `map` and `sortBy`. Sources that explicitly declared `local-draft-3` must migrate before this engine accepts them; the new helper and transform names may still be used as binding and declaration names.
+`local-draft-4` adds sibling `<else>` branches, keyed Markdown datasets, conversion, collection, rounding and date helpers, and the bounded array transforms `filter`, `map` and `sortBy`. Sources that explicitly declared `local-draft-3` must migrate before this engine accepts them; the new helper and transform names may still be used as binding and declaration names.
 
 See [Diagnostics and counting rules](diagnostics-counting-en.md) for source positions, text lengths and resource units. String `len()` and text-control length constraints count Unicode code points.
 
@@ -422,6 +422,25 @@ Work units count AST visits, array elements read or created, and string code uni
 
 Compile-time errors point at the original argument. Runtime errors keep the call and argument source and are shown by the failing computed value, interpolation, row source or cell. See [Diagnostics and counting rules](diagnostics-counting-en.md) for the units and the remaining budgets.
 
+### 5.7 Named datasets
+
+Declare a read-only Markdown table at the document top level with `<dataset>`. Set its `name` and `key` column so prose, named values, and generated columns can share the same data. The declaration is hidden.
+
+```markdown
+<dataset name="stations" key="id">
+| id | Station | Lead |
+| --- | --- | --- |
+| bikes | Bikes | Sam |
+| electronics | Electronics | Iris |
+</dataset>
+
+Lead: {{ lookup(stations, 'bikes', 'Lead') }}.
+```
+
+Header names and row keys must be nonempty and unique within their respective groups. Cells contain static text and are read as trimmed plain text.
+
+In `lookup(dataset, rowKey, columnName)`, the first argument is a dataset name and the other two are string expressions. A missing row or column returns `null`. An existing empty cell returns an empty string. Dataset names support forward references and have their own namespace. Datasets use the expression array and character budgets.
+
 ## 6. Inputs and parameter panels
 
 All input components support `label`, optional `bind`, optional scalar `initial` and dynamic `disabled`. Additional attributes are listed below; unlisted attributes are not part of this revision.
@@ -485,7 +504,7 @@ The runtime reconciles choices before publishing a snapshot, including for headl
 | accordion | optional label | One or more disclosure |
 | disclosure | label required; open=false | Click to expand; multiple entries can be open at once |
 | if | when required, complete boolean interpolation | Shows Markdown and components when true |
-| else | none | Shows Markdown and components when the directly preceding if is false |
+| else | Optional `when`, a full Boolean interpolation | Shows its body when the chain reaches it and its condition is true |
 | alert | optional title; tone=info/success/warning/error, default info | Regular Markdown |
 | badge | tone=neutral/success/warning, default neutral | Inline text |
 | tooltip | text required | Focusable inline explanatory text |
@@ -494,7 +513,7 @@ When tab has no value, `tab-1`, `tab-2` and so on are generated in source order;
 
 When if's when is false, content is not displayed, but internal parameters are still initialized according to section 4. Unknown variables or type errors in hidden branches are still compile errors.
 
-`else` is a sibling branch: it must directly follow an `<if>` in the same container. Comments and blank lines may separate them; any other content may not. An `<if>` accepts at most one `<else>`; nest another `<if>` inside a branch for more choices. Hidden else content keeps its state and initialized bindings like any other hidden branch, and an unevaluable condition hides both branches.
+An `<else>` must follow an `<if>` or a conditional `<else>` in the same container. Blank lines and comments may separate the branches. Conditions are evaluated in source order and the first match is shown. An optional unconditional `<else>` ends the chain. A condition that fails to evaluate stops the chain and displays an error. Hidden branches still initialize and preserve their bindings.
 
 ```markdown
 <toggle bind="annual" label="Annual billing">
@@ -504,6 +523,18 @@ The 20% annual discount applies.
 </if>
 <else>
 Monthly billing.
+</else>
+```
+
+```markdown
+<if when="{{ people < 5 }}">
+Small group activity.
+</if>
+<else when="{{ people < 15 }}">
+Use a standard classroom.
+</else>
+<else>
+Use a large classroom.
 </else>
 ```
 
@@ -823,10 +854,10 @@ Nodes are clickable and keyboard-selectable by default, and the selected notes a
 | Navigation and prose | jump, anchor, text, section |
 | Assessment and reading | quiz, steps, step |
 | Hints | alert, badge, tooltip |
-| Declarations and generated data | external, computed, const, validation, data-table, column |
+| Declarations and generated data | external, computed, const, dataset, validation, data-table, column |
 | Visualization | table, chart, plot, timeline, diagram, node, edge |
 
-52 tag names in total. `option`, `tab`, `gallery-item`, `disclosure`, `node`, `edge`, `step` and `column` are structural children of parent components. `external`, `computed`, `const` and `validation` are document declarations; they are parsed as tags but are not rendered controls. The leading `<theme>` declaration is metadata and is not counted here. Most articles only need Markdown and two or three input/display components. Plain amounts can be written directly as `{{ total }} USD`; currency formatting and statistic cards are not entry-level requirements.
+53 tag names in total. `option`, `tab`, `gallery-item`, `disclosure`, `node`, `edge`, `step` and `column` are structural children of parent components. `external`, `computed`, `const`, `dataset` and `validation` are document declarations; they are parsed as tags but are not rendered controls. The leading `<theme>` declaration is metadata and is not counted here. Most articles only need Markdown and two or three input/display components. Plain amounts can be written directly as `{{ total }} USD`; currency formatting and statistic cards are not entry-level requirements.
 
 This revision does not accept legacy tags such as form, submit, button, each, list, spinner, stat or value, nor set/reset action attributes or on-* event attributes. The panel reset is a fixed boolean option, not a programmable action.
 

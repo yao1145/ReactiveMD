@@ -108,7 +108,7 @@ const result = migrateLocalSource(oldSource, { fromVersion: 'local-draft-1' });
 把 `local-draft-1` 源码迁移到 `local-draft-4` 之前，迁移会阻止：
 
 - 使用 17 个新增保留表达式名的绑定：`sum`、`average`、`minOf`、`maxOf`、`formatNumber`、`formatPercent`、`formatScientific`、`formatCurrency`、`trim`、`lower`、`upper`、`startsWith`、`endsWith`、`replace`、`slice`、`dateCompare`、`dateDiff`；
-- 代码之外出现的、在旧修订中不执行的新增标签名：`jump`、`anchor`、`text`、`section`、`multi-select`、`range-slider`、`coordinate`、`quiz`、`steps`、`step`、`computed`、`const`、`validation`、`data-table`、`column`、`external`、`else`；
+- 代码之外出现的、在旧修订中不执行的新增标签名：`jump`、`anchor`、`text`、`section`、`multi-select`、`range-slider`、`coordinate`、`quiz`、`steps`、`step`、`computed`、`const`、`validation`、`data-table`、`column`、`external`、`else`、`dataset`；
 - 表达式中的数组语法或新增内置函数调用；字符串字面量中的文本不触发此检查；
 - 源码当前的编译错误。
 
@@ -116,9 +116,9 @@ const result = migrateLocalSource(oldSource, { fromVersion: 'local-draft-1' });
 
 ### draft-3 到 draft-4
 
-普通 `local-draft-3` 源码只需把声明替换为 `local-draft-4`，正文保持不变。draft-4 激活同级 `<else>` 分支，并增加类型转换、集合、舍入和日期辅助函数。
+普通 `local-draft-3` 源码只需把声明替换为 `local-draft-4`，正文保持不变。draft-4 激活同级 `<else>` 分支和 `<dataset>` 声明。
 
-代码块、行内代码、注释和惰性回退区域之外的每个 `<else>` 都会以 `local.upgrade.tag` 在其源码位置阻止迁移，无论它是否紧跟 `<if>`。作者决定把它保留为字面代码，还是改成真正的配对分支，然后重新迁移。代码和注释中的示例不会阻止。
+代码块、行内代码、注释和惰性回退区域之外的 `<else>` 与 `<dataset>` 会在源码位置触发 `local.upgrade.tag` 并阻止迁移。把示例写为字面代码，或在升级后按新的语法添加这些标签。
 
 七个新辅助函数名不是保留名：`number`、`string`、`range`、`join`、`split`、`dateAdd`、`formatDate` 仍可作为绑定名和声明名。名称后写 `(` 是函数调用，裸名称是变量引用，因此用这些词作参数的旧文档无需改名，也不会被阻止。
 
@@ -167,4 +167,4 @@ reactive-md migrate old.reactive.md --from local-draft-1 --accept-semantic-chang
 
 迁移处理声明的元数据变化，并检查正文能否跨越修订边界。它不是旧版读取器：不解释 YAML `state`/`data`/`computed`/`actions` 配置块、directive 或其他 draft 之前的语法，也不改写正文。在 `local-draft-4` 下已经无法编译的源码会保持阻止状态，直到作者修复报告的位置。
 
-`latest` 渠道的 `0.9.3` 使用 `local-draft-3`。下一个 minor 版本引入 `local-draft-4`：普通 draft-3 源码通过替换元数据迁移，而任何 `<else>` 都会保持阻止，直到作者把它保留为字面代码或改成真正的配对分支。从 `local-draft-2` 迁移会阻止新激活的 `<external>` 与 `<else>`；从 `local-draft-1` 迁移覆盖所有更新标签。状态文件同时记录语法修订和源摘要，迁移后应重新导出状态文件。
+`latest` 渠道的 `0.9.3` 使用 `local-draft-3`。下一个 minor 版本引入 `local-draft-4`：普通 draft-3 源码通过替换元数据迁移，迁移检查会标出新激活的 `<else>` 与 `<dataset>`。从 `local-draft-2` 迁移也会检查 `<external>`；从 `local-draft-1` 迁移覆盖所有更新标签。状态文件同时记录语法修订和源摘要，迁移后应重新导出状态文件。

@@ -42,12 +42,12 @@ const NEW_NAMES = new Set([
 const NEW_CALL_NAMES = new Set([...NEW_NAMES, 'filter', 'map', 'sortBy']);
 const NEW_TAGS = new Set([
   'jump', 'anchor', 'text', 'section', 'multi-select', 'range-slider', 'coordinate', 'quiz', 'steps', 'step',
-  'computed', 'const', 'validation', 'data-table', 'column', 'external', 'else',
+  'computed', 'const', 'validation', 'data-table', 'column', 'external', 'else', 'dataset',
 ]);
 /** Tags that were inert in local-draft-2 and activate in local-draft-3. */
 const DRAFT3_TAGS = new Set(['external']);
 /** Tags that were inert in local-draft-3 and activate in local-draft-4. */
-const DRAFT4_TAGS = new Set(['else']);
+const DRAFT4_TAGS = new Set(['else', 'dataset']);
 const DRAFT2_TO_4_TAGS = new Set([...DRAFT3_TAGS, ...DRAFT4_TAGS]);
 const ACCEPTED_SOURCES = new Set(['local-draft-1', 'local-draft-2', 'local-draft-3', LOCAL_SYNTAX_VERSION]);
 const CURRENT_DECLARATION = `<!-- reactive-md: ${LOCAL_SYNTAX_VERSION} -->`;

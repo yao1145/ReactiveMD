@@ -46,6 +46,34 @@ function hidden(tag: string): boolean {
 }
 
 describe('<else> branches', () => {
+  it('selects only the first matching branch and stops at a reached condition error', () => {
+    const source = [
+      '<number bind="mode" label="Mode" initial="0">',
+      '<if when="{{ mode == 0 }}">First.</if>',
+      '<!-- Between branches -->',
+      '<else when="{{ 1 / (mode - 2) > 0 }}">Second.</else>',
+      '<else when="{{ mode == 3 }}">Third.</else>',
+      '<else>Fallback.</else>',
+    ].join('\n');
+    const document = compile(source);
+    const runtime = createLocalRuntime(document);
+    try {
+      const visibility = (mode: number) => {
+        runtime.setParameter('mode', mode);
+        const html = renderWith(document, runtime);
+        const branches = [...html.matchAll(/<div[^>]*class="local-if md-if(?: local-else)?"[^>]*>/g)];
+        return { html, visible: branches.map(([tag]) => !hidden(tag)) };
+      };
+      expect(visibility(0).visible).toEqual([true, false, false, false]);
+      expect(visibility(3).visible).toEqual([false, true, false, false]);
+      expect(visibility(1).visible).toEqual([false, false, false, true]);
+      const error = visibility(2);
+      expect(error.visible).toEqual([false, false, false, false]);
+      expect(error.html).toContain('Cannot compute');
+    } finally {
+      runtime.dispose();
+    }
+  });
   it('compiles a direct if/else pair and keeps hidden branch bindings initialized', () => {
     const source = [
       '<toggle bind="show" label="Show">',

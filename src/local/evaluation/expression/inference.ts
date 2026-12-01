@@ -1,6 +1,7 @@
 import type { LocalValue, LocalValueKind } from '../../types';
 import { LocalExpressionError, VALID_KINDS } from './values';
 import type { Ast } from './syntax';
+import { datasetName } from './internal-names';
 
 function kindName(kind: LocalValueKind): string {
   switch (kind) {
@@ -96,7 +97,10 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
       return literalKind(ast.value);
     case 'reference': {
       if (env === null || typeof env !== 'object' || !Object.prototype.hasOwnProperty.call(env, ast.name)) {
-        throw new LocalExpressionError('expression-unknown-name', `Variable "${ast.name}" is not declared.`, ast.start);
+        const dataset = datasetName(ast.name);
+        throw new LocalExpressionError('expression-unknown-name', dataset === undefined
+          ? `Variable "${ast.name}" is not declared.`
+          : `Dataset "${dataset}" is not declared.`, ast.start);
       }
       const kind = env[ast.name];
       if (typeof kind !== 'string' || !VALID_KINDS.has(kind)) {
@@ -209,6 +213,11 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
       }
       const args = ast.args.map((arg) => inferAst(arg, env));
       switch (ast.name) {
+        case 'lookup':
+          requireKind(args[0], 'array', ast.start, 'Function lookup requires a dataset');
+          requireKind(args[1], 'string', ast.args[1].start, 'Function lookup requires a string row key');
+          requireKind(args[2], 'string', ast.args[2].start, 'Function lookup requires a string column name');
+          return 'string';
         case 'abs':
         case 'sqrt':
         case 'floor':

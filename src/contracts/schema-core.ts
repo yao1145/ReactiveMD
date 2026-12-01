@@ -105,6 +105,18 @@ export const LOCAL_KERNEL_DECLARATIONS: readonly LocalComponentSchema[] = Object
   Object.freeze(computedSchema),
   Object.freeze(constSchema),
   Object.freeze(externalSchema),
+  {
+    name: 'dataset',
+    form: 'container',
+    childRule: 'table',
+    label: 'none',
+    props: {
+      name: { kind: 'string', static: true, required: true },
+      key: { kind: 'string', static: true, required: true },
+    },
+    structure: { rule: 'table', label: 'none' },
+    rules: [{ kind: 'single-table' }],
+  } satisfies LocalComponentSchema,
 ]);
 
 function editDistance(a: string, b: string): number {

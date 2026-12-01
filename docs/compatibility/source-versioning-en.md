@@ -109,7 +109,7 @@ Migration stamps or replaces the metadata comment and preserves the body. It kee
 Before moving `local-draft-1` source to `local-draft-4`, migration blocks:
 
 - bindings that use one of the 17 newly reserved expression names: `sum`, `average`, `minOf`, `maxOf`, `formatNumber`, `formatPercent`, `formatScientific`, `formatCurrency`, `trim`, `lower`, `upper`, `startsWith`, `endsWith`, `replace`, `slice`, `dateCompare`, `dateDiff`;
-- the newly recognized tag names outside code: `jump`, `anchor`, `text`, `section`, `multi-select`, `range-slider`, `coordinate`, `quiz`, `steps`, `step`, `computed`, `const`, `validation`, `data-table`, `column`, `external`, `else`;
+- the newly recognized tag names outside code: `jump`, `anchor`, `text`, `section`, `multi-select`, `range-slider`, `coordinate`, `quiz`, `steps`, `step`, `computed`, `const`, `validation`, `data-table`, `column`, `external`, `else`, `dataset`;
 - array syntax or calls to newly introduced built-ins in expressions; text inside string literals does not trigger this check;
 - current compile errors in the source.
 
@@ -117,9 +117,9 @@ Diagnostics report precise source positions. Migration does not rename identifie
 
 ### Draft-3 to draft-4
 
-An ordinary `local-draft-3` source migrates by replacing the declaration with `local-draft-4`; the body stays unchanged. Draft-4 activates the sibling `<else>` branch and adds the conversion, collection, rounding and date helpers.
+An ordinary `local-draft-3` source migrates by replacing the declaration with `local-draft-4`; the body stays unchanged. Draft-4 activates sibling `<else>` branches and `<dataset>` declarations.
 
-Every `<else>` outside code spans, code fences, comments and inert fallback regions blocks migration with `local.upgrade.tag` at its source range, whether or not it follows an `<if>`. The author decides whether to preserve it as literal code or turn it into a real paired branch, then runs migration again. Examples inside code and comments do not block.
+An `<else>` or `<dataset>` outside code spans, code fences, comments and inert fallback regions blocks migration with `local.upgrade.tag` at its source range. Wrap examples as literal code or add the tags using the new syntax after upgrading.
 
 The seven new helper names are not reserved: `number`, `string`, `range`, `join`, `split`, `dateAdd` and `formatDate` remain valid binding and declaration names. A name followed by `(` is a call and a bare name is a variable reference, so existing documents that used these words as parameters need no rename and are not blocked.
 
@@ -168,4 +168,4 @@ The command migrates one source at a time. This build has no `--write` mode, no 
 
 Migration handles the declared metadata change and checks whether the body can cross the revision boundary. It is not a legacy reader: it does not interpret YAML `state`/`data`/`computed`/`actions` blocks, directives or other pre-draft syntax, and it does not rewrite the body. Source that already fails to compile under `local-draft-4` stays blocked until the author fixes the reported positions.
 
-`0.9.3` is available on `latest` and uses `local-draft-3`. The next minor release introduces `local-draft-4`: ordinary draft-3 sources migrate by metadata replacement, while any `<else>` blocks until the author preserves it as literal code or converts it into a real paired branch. Migration from `local-draft-2` blocks newly active `<external>` and `<else>` tags; migration from `local-draft-1` covers all newer tags. State files record both the syntax revision and source digest, so export a fresh state file after migration.
+`0.9.3` is available on `latest` and uses `local-draft-3`. The next minor release introduces `local-draft-4`: ordinary draft-3 sources migrate by metadata replacement, with migration checks for newly active `<else>` and `<dataset>` tags. Migration from `local-draft-2` also checks for `<external>`. Migration from `local-draft-1` covers all newer tags. State files record both the syntax revision and source digest, so export a fresh state file after migration.
