@@ -3,7 +3,7 @@
   "schema": "reactive-md-compatibility/v1",
   "engine": {
     "name": "reactive-md",
-    "version": "0.9.2"
+    "version": "0.9.3"
   },
   "editor": {
     "name": "reactive-md-editor",
@@ -12,24 +12,24 @@
     "repository": "ReactiveMD-Editor"
   },
   "previous": {
-    "engine": "0.9.1",
-    "editor": "0.2.0",
-    "enginePeer": "^0.9.0"
+    "engine": "0.9.2",
+    "editor": "0.2.1",
+    "enginePeer": "^0.9.2"
   },
   "demo": {
     "repository": "ReactiveMD-Demo",
     "candidates": {
       "engine": {
         "package": "reactive-md",
-        "version": "0.9.2",
-        "tarball": "vendor/reactive-md-0.9.2-7a0757798643.tgz",
-        "sha256": "7a0757798643b0e88cd22d73ec1d88e36b0801f0ad78c2858cd14e0f3dd716a6"
+        "version": "0.9.3",
+        "tarball": "vendor/reactive-md-0.9.3-a3e2b2024c31.tgz",
+        "sha256": "a3e2b2024c31a4b1bb36560a99a5669a9722aceb28636d82dcaefe473132c393"
       },
       "editor": {
         "package": "reactive-md-editor",
         "version": "0.2.1",
-        "tarball": "vendor/reactive-md-editor-0.2.1-910d8496099b.tgz",
-        "sha256": "910d8496099b79ab9ad53598a17b3a3ace64be1e07d5b8cb244ae4d6a102fe7c"
+        "tarball": "vendor/reactive-md-editor-0.2.1-335bde474d14.tgz",
+        "sha256": "335bde474d14a14c9d59a5c3a669a6752bc39c02103991de367d7d0075fd97c1"
       }
     }
   },
@@ -64,9 +64,9 @@
     }
   },
   "install": {
-    "command": "npm install reactive-md@0.9.2 reactive-md-editor@0.2.1 react@^19.0.0 react-dom@^19.0.0",
+    "command": "npm install reactive-md@0.9.3 reactive-md-editor@0.2.1 react@^19.0.0 react-dom@^19.0.0",
     "packages": {
-      "reactive-md": "0.9.2",
+      "reactive-md": "0.9.3",
       "reactive-md-editor": "0.2.1",
       "react": "^19.0.0",
       "react-dom": "^19.0.0"
