@@ -166,7 +166,7 @@ export function createLocalShareableHtml(options: LocalExtensionShareableOptions
   if (options.document.source !== options.source) throw new TypeError('The compiled document does not belong to this source.');
   const state = parseLocalState(options.state);
   if (!state.ok) throw new TypeError(state.diagnostics.map(item => `[${item.code}] ${item.message}`).join('\n'));
-  const baseline = resolveLocalStateBaseline(options.document, state.file);
+  const baseline = resolveLocalStateBaseline(options.document, state.file, options.mode === 'interactive' ? options.macroState : undefined);
   if (!baseline.ok) throw new TypeError(baseline.diagnostics.map(item => `[${item.code}] ${item.message}`).join('\n'));
   const config = readLocalConfig(options.config);
   if (options.compileOptions?.hostComponents !== undefined

@@ -1,4 +1,4 @@
-import type { LocalBinding, LocalNode, LocalValue } from '../types';
+import type { LocalBinding, LocalDiagnosticRelatedRange, LocalNode, LocalValue } from '../types';
 import {
   kernelProjectionForFamily,
   kernelRule,
@@ -70,6 +70,7 @@ export type ReportDiagnostic = (
   start: number,
   end?: number,
   details?: LocalDiagnosticDetails,
+  relatedRanges?: readonly LocalDiagnosticRelatedRange[],
 ) => void;
 
 /**

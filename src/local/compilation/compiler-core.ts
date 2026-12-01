@@ -67,6 +67,8 @@ import { applyEmbedding, collectEmbeddingRejections, compileEmbeddingAttributes,
 import { localDocumentRequiresRuntime } from './runtime-requirement';
 import { collectChoiceConstraints } from './compiler-choices';
 import { collectUsedComponents } from './component-usage';
+import { expandLocalMacros, type LocalMacroExpansion } from './compiler-macros';
+import { sha256Utf16 } from '../../contracts/sha256-utf16';
 
 /**
  * The parser owns recovery detection. Until its optional field is part of the
@@ -231,17 +233,30 @@ export function compileLocalCore(
   const diagnostics: Diagnostic[] = [];
   const sourceContext = new SourceContext(source);
   const {lineStarts} = sourceContext;
-  const report = (
+  let macroExpansion: LocalMacroExpansion | undefined;
+  const report: ReportDiagnostic = (
     code: string,
     message: string | LocalDiagnosticDetails,
     start: number,
     end = start + 1,
     details?: LocalDiagnosticDetails,
+    relatedRanges?: Diagnostic['relatedRanges'],
   ) => {
     // Key-first calls derive the English text from the registered template,
     // so the same diagnostic id cannot drift between message and translation.
     const resolved = typeof message === 'string' ? details : message;
     const text = typeof message === 'string' ? message : diagnosticEnglish(message);
+    const bindingKey = resolved?.params?.key;
+    if (macroExpansion && typeof bindingKey === 'string'
+      && (code.startsWith('local.binding.') || code === 'local.initial.duplicate')) {
+      const mapping = macroExpansion.mappings.get(bindingKey);
+      if (mapping) {
+        code = 'local.macro.output';
+        start = mapping.range.start;
+        end = mapping.range.end;
+        relatedRanges = mapping.related;
+      }
+    }
     if (diagnostics.length >= MAX_LOCAL_DIAGNOSTICS) {
       // Parser warnings can fill the budget first; a real error still needs to
       // be visible, so replace the newest disposable warning.
@@ -260,6 +275,32 @@ export function compileLocalCore(
       else high = middle - 1;
     }
     const bounded = localDiagnosticDetails(resolved?.key ?? code, resolved?.params);
+    let related: Map<string, NonNullable<Diagnostic['relatedRanges']>[number]> | undefined;
+    const addRelated = (ranges: NonNullable<Diagnostic['relatedRanges']>) => {
+      related ??= new Map();
+      for (const item of ranges) {
+        if (related.size === 16) break;
+        if (item.range.start !== safeStart || item.range.end !== safeEnd) {
+          related.set(item.role + ':' + item.range.start + ':' + item.range.end, item);
+        }
+      }
+    };
+    if (relatedRanges?.length) addRelated(relatedRanges);
+    else if (macroExpansion) {
+      // The same definition location may be checked under multiple calls.
+      // Prefer the narrowest authored site and include each matching use.
+      let width = Infinity;
+      for (const origin of macroExpansion.origins) {
+        if (origin.range.start > safeStart || origin.range.end <= safeStart) continue;
+        const candidate = origin.range.end - origin.range.start;
+        if (candidate > width) continue;
+        if (candidate < width) {
+          width = candidate;
+          related?.clear();
+        }
+        addRelated(origin.related);
+      }
+    }
     diagnostics.push({
       code,
       message: text.length > MAX_LOCAL_DIAGNOSTIC_LENGTH
@@ -267,6 +308,7 @@ export function compileLocalCore(
         : text,
       severity: 'error',
       range: { start: safeStart, end: safeEnd },
+      ...(related?.size ? { relatedRanges: [...related.values()] } : {}),
       line: low + 1,
       column: safeStart - lineStarts[low] + 1,
       messageKey: bounded.key,
@@ -306,6 +348,20 @@ export function compileLocalCore(
         || (item.severity === 'warning' && recoveredWarnings.has(`${item.code}:${item.range.start}:${item.range.end}`))) },
       recoveries,
     );
+  }
+
+  const revision = parsed.versionDeclaration;
+  if (revision?.features?.includes('macros')) {
+    const conflict = ['macro', 'use'].find(name => optionCheck.schemaByName.has(name));
+    if (conflict) {
+      report('local.macro.conflict', { key: 'local.macro.conflict', params: { name: conflict } }, revision.range.start, revision.range.end);
+      return withRecoveries({ ok: false, diagnostics }, recoveries);
+    }
+    const expanded = expandLocalMacros(parsed.nodes, source, optionCheck.schemaByName,
+      parsed.syntaxNodes ?? 0, optionCheck.maxSyntaxNodes, report);
+    if (!expanded) return withRecoveries({ ok: false, diagnostics }, recoveries);
+    macroExpansion = expanded;
+    parsed = { ...parsed, nodes: expanded.nodes };
   }
 
   // A fenced `reactive-md` block keeps the legacy configuration language name
@@ -474,12 +530,21 @@ function compileParsedLocal(
   const kernelMetadata = compileKernelMetadata(state, bindings);
   const usedDefinitions = componentDefinitionsFor(state);
   const nodes = stripDeclarationNodes(state.nodes);
+  const macroConfigKey = parsed.versionDeclaration?.features?.includes('macros') ? sha256Utf16(JSON.stringify({
+    registry: compilerComponentConfigKey(optionCheck),
+    host: optionCheck.hostComponents,
+    html: optionCheck.html,
+    embedding: optionCheck.embedding,
+    markdownBreaks: optionCheck.markdownBreaks,
+    parser: Object.keys(optionCheck.capabilities).sort(),
+  })) : undefined;
   const document: LocalDocument = {
     syntax: 'local',
     source,
     ...((optionCheck.config || !options?.hostComponents)
       ? { componentConfigKey: compilerComponentConfigKey(optionCheck) } : {}),
     syntaxVersion: LOCAL_SYNTAX_VERSION,
+    ...(macroConfigKey ? { macroConfigKey } : {}),
     ...(parsed.versionDeclaration ? { versionDeclaration: parsed.versionDeclaration } : {}),
     nodes,
     usedComponents: collectUsedComponents(nodes),

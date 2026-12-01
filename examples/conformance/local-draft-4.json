@@ -328,6 +328,22 @@
       "expectedText": "4"
     },
     {
+      "id": "interaction-macro-output",
+      "source": "<!-- reactive-md: local-draft-4 + macros -->\n<use macro=\"counter\" start=\"{{ 2 }}\" bind-count=\"total\">\n<macro name=\"counter\" params=\"start\" outputs=\"count\">\n<number bind=\"count\" label=\"Count\" initial=\"{{ start }}\">\n</macro>",
+      "ok": true,
+      "bindingNames": ["total"],
+      "initial": {"total": 2},
+      "actions": [{"bind": "total", "value": 4}],
+      "text": "{{ total }}",
+      "expectedText": "4"
+    },
+    {
+      "id": "interaction-macro-recursion",
+      "source": "<!-- reactive-md: local-draft-4 + macros -->\n<macro name=\"loop\">\n<use macro=\"loop\">\n</macro>",
+      "ok": false,
+      "codes": ["local.macro.recursion"]
+    },
+    {
       "id": "else-requires-preceding-if",
       "component": "else",
       "source": "<else>\nOrphan\n</else>",

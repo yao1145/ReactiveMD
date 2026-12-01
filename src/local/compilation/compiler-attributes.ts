@@ -15,6 +15,7 @@ import {
   type KernelPropSchema,
 } from '../../contracts/component-kernel';
 import { parseNumberText } from './compiler-values';
+import { MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
 
 /** Slice only the opening tag so attribute lookup never rescans component content. */
 export function openingTag(source: string, start: number, end: number): string {
@@ -43,7 +44,7 @@ function attributeOffset(state: CompileState, node: LocalNode, name: string): nu
 }
 
 export function validateAttributes(entry: Entry, state: CompileState): AttrMap {
-  if(!state.semantic)return validateAttributesUncached(entry,state);
+  if(!state.semantic || entry.node.id.startsWith(MACRO_NODE_PREFIX))return validateAttributesUncached(entry,state);
   const fonts = entry.definition?.id === LOCAL_TEXT_COMPONENT_ID ? entry.kernel.props.font?.values?.join(',') ?? '' : '';
   const key=entry.name+'\0'+fonts+'\0'+openingTag(state.source,entry.node.range.start,entry.node.range.end);
   const cached=state.semantic.attributes<AttrMap>(key);
@@ -89,7 +90,13 @@ function validateAttributesUncached(entry: Entry, state: CompileState): AttrMap 
       state.report('local.budget.attribute', { key: 'local.budget.attribute', params: { name, component: entry.name, limit: MAX_LOCAL_STRING_LENGTH } }, offset, offset + name.length);
       info.raw = raw.slice(0, MAX_LOCAL_STRING_LENGTH);
     }
-    if (entry.node.literalAttributes && prop.kind === 'string' && raw.includes('{{')) info.value = info.raw;
+    if (entry.node.macroLiteralAttrs?.includes(name)) {
+      if (prop.pattern !== undefined) validateStringPattern(name, prop.pattern, info, state, legacy);
+      if (prop.kind === 'enum') {
+        if (kernelPropValues(prop).includes(info.raw)) info.value = info.raw;
+        else validatePropValue(name, prop, info, state, legacy);
+      } else info.value = info.raw;
+    } else if (entry.node.literalAttributes && prop.kind === 'string' && raw.includes('{{')) info.value = info.raw;
     else validatePropValue(name, prop, info, state, legacy);
     if (prop.color) {
       const scanned = scanInterpolations(info.raw);

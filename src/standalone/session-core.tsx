@@ -2,9 +2,11 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import type { ComponentType } from 'react';
 import type { LocalDocumentViewProps, LocalImageResolver, LocalUrlPolicy } from '../react/rendering/document/LocalDocumentViewCore';
 import type { LocalLocale } from '../local/types';
-import { createLocalRuntime } from '../local/runtime/runtime';
+import { createLocalRuntime, restoreLocalRuntimeValues } from '../local/runtime/runtime';
 import {
+  captureLocalMacroState,
   exportLocalState,
+  type LocalMacroStateFile,
   type LocalStateFile,
   type LocalStateGenerator,
 } from '../local/runtime/state';
@@ -28,6 +30,8 @@ export interface ReactiveMDMountOptions {
   source: string;
   /** Versioned, shareable state; validated against the compiled source. */
   state?: LocalStateFile | string;
+  /** Private macro values restored before the first render. */
+  macroState?: LocalMacroStateFile | string;
   locale?: LocalLocale;
   colorScheme?: LocalColorScheme;
   themes?: readonly LocalThemeDefinition[];
@@ -59,6 +63,7 @@ export interface ReactiveMDMountOptions {
 export interface ReactiveMDHandle {
   element: HTMLElement;
   getState(): LocalStateFile;
+  getMacroState(): LocalMacroStateFile | undefined;
   unmount(): void;
 }
 
@@ -217,6 +222,7 @@ export function createStandaloneMountWithView(
       if (errors.length) throw new ReactiveMDMountError('Installed contracts must match before state recovery.', errors);
     },
     hooks.legacyPayload,
+    options.macroState,
   );
   const compiledRequirements = validateLocalExtensionRequirements(prepared.document.extensions, options.reactConfig?.config);
   if (compiledRequirements.length) throw new ReactiveMDMountError('Installed extension implementations are required.', compiledRequirements);
@@ -239,6 +245,13 @@ export function createStandaloneMountWithView(
       'Cannot mount a Reactive MD document: the interactive runtime could not be created.',
       [standaloneDiagnostic('standalone.runtime', errorText(error))],
     );
+  }
+  if (prepared.restoredValues) {
+    const errors = restoreLocalRuntimeValues(runtime, prepared.restoredValues);
+    if (errors.length) {
+      runtime.dispose();
+      throw new ReactiveMDMountError('Cannot mount a Reactive MD document: macro state restoration failed.', errors);
+    }
   }
 
   const generator = options.generator ?? REACTIVE_MD_STANDALONE_GENERATOR;
@@ -381,6 +394,10 @@ export function createStandaloneMountWithView(
       if (disposed) throw new Error('This Reactive MD document has been unmounted.');
       return capture();
     },
+    getMacroState(): LocalMacroStateFile | undefined {
+      if (disposed) throw new Error('This Reactive MD document has been unmounted.');
+      return runtime.document.macroConfigKey ? captureLocalMacroState(runtime) : undefined;
+    },
     unmount,
   };
 }
@@ -486,6 +503,7 @@ export function mountAllWithView(
       handles.push(createStandaloneMountWithView(target, {
         source: payload.source,
         state: payload.state,
+        macroState: payload.macroState,
         locale: payload.locale,
         colorScheme: payload.colorScheme,
         hydrate: payload.hydrate,

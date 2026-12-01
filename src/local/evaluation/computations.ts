@@ -12,8 +12,10 @@ import type {
   LocalValueKind,
 } from '../types';
 import type { LocalDiagnosticDetails } from '../configuration/diagnostics';
+import { currentMacroArgumentStage } from './expression/evaluation';
 import type { TransformStage } from './expression/transform-budget';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
+import { isMacroArgument } from './expression/internal-names';
 
 /**
  * Declarations are resolved in one bounded pass: every expression is compiled
@@ -375,7 +377,7 @@ export function resolveComputationGraph(
 
 export interface ComputationEvaluation {
   values: Record<string, LocalValue>;
-  errors: Map<string, LocalExpressionError>;
+  environment: Record<string, LocalValue>;
 }
 
 /**
@@ -395,7 +397,6 @@ export function evaluateComputations(
   transactionStage?: TransformStage,
 ): ComputationEvaluation {
   const values: Record<string, LocalValue> = {};
-  const errors = new Map<string, LocalExpressionError>();
   // One transaction shares one stage, so transform work accumulates across
   // every computed value and every trial evaluation for one control snapshot.
   const stage = transactionStage ?? createTransformStage();
@@ -419,24 +420,36 @@ export function evaluateComputations(
     if (!meta || meta.kind === 'const') continue;
     const compiled = expressions.get(name);
     if (!compiled) continue;
-    try {
-      const value = compiled.evaluate(env, stage);
+    const evaluate = (evaluationStage = stage) => {
+      const value = compiled.evaluate(env, evaluationStage);
       const budget = localValueBudgetError(value);
       if (budget) throw new LocalExpressionError('expression-budget', budget, 0);
-      values[name] = value;
-      env[name] = value;
+      return value;
+    };
+    if (isMacroArgument(name)) {
+      let outcome: { value: LocalValue } | { error: LocalExpressionError } | undefined;
+      Object.defineProperty(env, name, {
+        get() {
+          if (!outcome) {
+            try { outcome = { value: evaluate(currentMacroArgumentStage() ?? stage) }; }
+            catch (error) { outcome = { error: normalizeError(error) }; }
+          }
+          if ('error' in outcome) throw outcome.error;
+          return outcome.value;
+        },
+      });
+      continue;
+    }
+    try {
+      values[name] = env[name] = evaluate();
     } catch (error) {
       const normalized = normalizeError(error);
-      errors.set(name, normalized);
       Object.defineProperty(env, name, {
-        enumerable: true,
         configurable: true,
-        get() {
-          throw normalized;
-        },
+        get() { throw normalized; },
       });
     }
   }
-  return { values, errors };
+  return { values, environment: env };
 }
 

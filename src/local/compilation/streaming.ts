@@ -43,6 +43,9 @@ function isDefiniteDiagnostic(diagnostic: Diagnostic, source: string): boolean {
   const family = (prefix: string): boolean => code === prefix || code.startsWith(`${prefix}.`);
   return family('local.options')
     || family('local.budget')
+    || code === 'local.macro.depth'
+    || code === 'local.macro.conflict'
+    || code === 'local.macro.recursion'
     || family('local.version')
     || family('local.html')
     || family('local.parse')

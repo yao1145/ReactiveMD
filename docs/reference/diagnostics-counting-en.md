@@ -21,6 +21,8 @@ Changing language preserves codes, severity and source locations. Existing diagn
 
 Ranges are zero-based UTF-16 indexes with half-open intervals `[start, end)`. Lines and columns are one-based; columns count UTF-16 code units. LF advances the line, and CRLF occupies two source code units. Positions always refer to the original, unnormalized source.
 
+Macro diagnostics can include definitions and call sites in `relatedRanges`. Each related range uses the same source indexes and carries a `definition` or `use` role. The primary diagnostic and its related ranges count as one diagnostic.
+
 When the diagnostic limit is reached, new warnings may be omitted; a new error takes priority over an existing warning. Compile errors make `ok` false. Rejected runtime writes preserve committed state and revision.
 
 ### Safe native HTML fallback
@@ -79,6 +81,8 @@ Length limits include the boundary value; larger inputs are rejected. Independen
 | --- | --- | --- |
 | Document source | 1,000,000 UTF-16 code units | Original source for one compilation |
 | Syntax nodes | Default 10,000 nodes | All constructions during one parse, including intermediate nodes; configurable per call |
+| Interactive macro definitions and signatures | 50 definitions per document, 20 parameters and 20 outputs per definition | Documents with `macros` enabled |
+| Interactive macro expansion | 200 instances per document, 8 levels per call chain | Includes nested calls. Syntax node and text budgets also apply to the expanded result |
 | Component nesting | 100 levels | Current component parse call chain |
 | Tag, attribute and binding names | 128 UTF-16 code units | Each name |
 | Theme name | 64 UTF-16 code units | Each theme name |

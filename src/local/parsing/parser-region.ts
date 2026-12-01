@@ -30,6 +30,7 @@ import { markdownTreeFacts } from './markdown-blocks';
 import { HTML_RAW_TEXT_ELEMENTS, HTML_VOID_ELEMENTS, htmlCommentEnd } from '../html/html-policy';
 import { EXTENDED_HTML_NAMES, opaqueHtmlClose } from './author-markdown';
 import { LOCAL_SYNTAX_VERSION } from '../types';
+import { SOURCE_REVISION } from './source-revision';
 import {
   isThemeTagAt,
   skipThemePrefix,
@@ -417,13 +418,18 @@ export function createRegionScanner({
           const nextLine = source.indexOf('\n', stop);
           const standalone = /^\s*$/.test(source.slice(lineStart, i))
             && /^\s*$/.test(source.slice(stop, nextLine < 0 ? source.length : nextLine));
-          const match = /^<!--[ \t]*reactive-md:[ \t]*(local-draft-[1-9][0-9]*)[ \t]*-->$/.exec(comment);
+          const match = SOURCE_REVISION.exec(comment);
           if (headers.versionHeaders > 1) {
             error('local.version.duplicate', 'Only one source syntax declaration is allowed.', i, stop);
           } else if (!match || /[\r\n]/.test(comment)) {
             error('local.version.malformed', `Use <!-- reactive-md: ${LOCAL_SYNTAX_VERSION} --> on one line.`, i, stop);
           } else {
-            headers.versionDeclaration = { version: match[1], range: { start: i, end: stop } };
+            const feature = match[2];
+            const macros = match[1] === LOCAL_SYNTAX_VERSION && feature === 'macros';
+            headers.versionDeclaration = {
+              version: match[1], range: { start: i, end: stop },
+              ...(macros ? { features: ['macros'] } : {}),
+            };
             // The syntax declaration must precede the theme: skipping themes
             // here would accept a swapped header order.
             if (parent !== undefined || !standalone || skipThemePrefix(source, 0, i) !== i) {
@@ -432,6 +438,8 @@ export function createRegionScanner({
               error('local.version.unsupported', {
                 key: 'local.version.unsupported', params: { declared: match[1], supported: LOCAL_SYNTAX_VERSION },
               }, i, stop);
+            } else if (feature && !macros) {
+              error('local.version.feature', { key: 'local.version.feature', params: { feature } }, i, stop);
             }
           }
         }

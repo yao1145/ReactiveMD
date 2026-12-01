@@ -12,6 +12,7 @@ import {
   type BuiltinName,
 } from './values';
 import type { LocalValue } from '../../types';
+import { MACRO_SYMBOL_PATTERN } from './internal-names';
 
 type TokenKind = 'number' | 'string' | 'ident' | 'punct' | 'eof';
 
@@ -76,6 +77,18 @@ function lex(source: string): Token[] {
             case '"': text += '"'; break;
             case 'n': text += '\n'; break;
             case 't': text += '\t'; break;
+            case 'b': text += '\b'; break;
+            case 'f': text += '\f'; break;
+            case 'r': text += '\r'; break;
+            case 'u': {
+              const hex = source.slice(j + 2, j + 6);
+              if (!/^[0-9a-f]{4}$/i.test(hex)) {
+                throw new LocalExpressionError('expression-string', 'Use four hexadecimal digits after a Unicode escape.', j);
+              }
+              text += String.fromCharCode(parseInt(hex, 16));
+              j += 4;
+              break;
+            }
             default:
               throw new LocalExpressionError('expression-string', `Unsupported escape \\${next}.`, j);
           }
@@ -96,6 +109,14 @@ function lex(source: string): Token[] {
       continue;
     }
 
+    if (char === '@') {
+      const identifier = MACRO_SYMBOL_PATTERN.exec(source.slice(i))?.[0];
+      if (identifier) {
+        tokens.push({ kind: 'ident', value: identifier, start: i });
+        i += identifier.length;
+        continue;
+      }
+    }
     if (IDENT_START.test(char)) {
       let j = i + 1;
       while (j < source.length && IDENT_PART.test(source[j])) j += 1;
@@ -131,6 +152,19 @@ function lex(source: string): Token[] {
   }
   tokens.push({ kind: 'eof', value: '', start: source.length });
   return tokens;
+}
+
+export function rewriteExpressionReferences(
+  source: string,
+  reference: (name: string, start: number) => string,
+): string {
+  let result = '';
+  let start = 0;
+  new Parser(source, (name, offset) => {
+    result += source.slice(start, offset) + reference(name, offset);
+    start = offset + name.length;
+  }).parse();
+  return result + source.slice(start);
 }
 
 type BinaryOperator = '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | '&&' | '||';
@@ -215,7 +249,7 @@ export class Parser {
   private readonly dependencySet = new Set<string>();
   private readonly dependencyStarts = new Map<string, number>();
 
-  constructor(source: string) {
+  constructor(source: string, private readonly onFreeReference?: (name: string, offset: number) => void) {
     this.tokens = lex(source);
   }
 
@@ -494,10 +528,13 @@ export class Parser {
       // A transform callback binds `item` and `index`; reads there are never
       // document dependencies. A bare `item` outside any callback still is.
       const iterationName = this.transformScopeDepth > 0 && ITERATION_NAMES.has(name);
-      if (!iterationName && !this.dependencySet.has(name)) {
-        this.dependencySet.add(name);
-        this.dependencyNames.push(name);
-        this.dependencyStarts.set(name, token.start);
+      if (!iterationName) {
+        this.onFreeReference?.(name, token.start);
+        if (!this.dependencySet.has(name)) {
+          this.dependencySet.add(name);
+          this.dependencyNames.push(name);
+          this.dependencyStarts.set(name, token.start);
+        }
       }
       return this.node({ kind: 'reference', name, start: token.start }, depth, token.start);
     }

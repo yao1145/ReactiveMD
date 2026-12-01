@@ -22,6 +22,7 @@
 | --- | --- |
 | 没有指令 | 按当前修订 `local-draft-4` 解析；不新增警告 |
 | `local-draft-4` | 正常解析 |
+| `local-draft-4 + macros` | 在支持宏且无同名注册组件的阅读器中启用 `<macro>` 和 `<use>` |
 | `local-draft-1`、`local-draft-2` 或 `local-draft-3` | 以 `local.version.*` 诊断拒绝；先迁移 |
 | 未知、格式错误、重复或位置错误的指令 | 以 `local.version.*` 诊断拒绝 |
 

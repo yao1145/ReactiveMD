@@ -846,6 +846,30 @@ function requestEvent(data: unknown): MessageEvent<LocalCompileRequest> {
 }
 
 describe('startLocalCompileWorker', () => {
+  it('transports authored macro diagnostic ranges and recompiles a changed definition', () => {
+    const scope = createScope();
+    const control = startLocalCompileWorker(scope);
+    const source = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<number bind="seed" label="Seed">',
+      '<use macro="counter" start="{{ seed }}">',
+      '<macro name="counter" params="start">',
+      '<number bind="n" label="N" initial="{{ start }}">',
+      '</macro>',
+    ].join('\n');
+    try {
+      scope.onmessage!(requestEvent({ id: 1, source }));
+      expect(structuredClone(scope.messages[0])).toMatchObject({
+        ok: true, result: { ok: false, diagnostics: [expect.objectContaining({
+          code: 'local.macro.static', relatedRanges: [{ role: 'definition', range: expect.any(Object) }, { role: 'use', range: expect.any(Object) }],
+        })] },
+      });
+      scope.onmessage!(requestEvent({ id: 2, source: source.replace('initial="{{ start }}"', 'max="{{ start }}"') }));
+      expect(scope.messages[1]).toMatchObject({ ok: true, result: { ok: true } });
+    } finally {
+      control.dispose();
+    }
+  });
   it('keeps an incremental session across messages and invalidates changed options', () => {
     const scope = createScope();
     startLocalCompileWorker(scope);

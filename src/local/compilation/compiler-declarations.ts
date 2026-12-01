@@ -20,6 +20,7 @@ import {
 import { RESERVED_NAMES } from '../evaluation/expression/compile';
 import type { AttrMap, AttrState, Entry } from './compiler-structure';
 import { openingTag } from './compiler-attributes';
+import { isMacroSymbol, MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
 import { resolveComputationGraph, type ComputationInput } from '../evaluation/computations';
 
 /**
@@ -56,7 +57,9 @@ export function resolveSlotBindings(state: CompileState, bindings: Record<string
       let publicKey: string | undefined;
       if (bindInfo) {
         const raw = typeof bindInfo.value === 'string' ? bindInfo.value : '';
-        if (raw.length > MAX_LOCAL_NAME_LENGTH) {
+        if (entry.node.id.startsWith(MACRO_NODE_PREFIX) && isMacroSymbol(raw)) {
+          publicKey = raw;
+        } else if (raw.length > MAX_LOCAL_NAME_LENGTH) {
           state.report('local.budget.identifier', { key: 'local.budget.identifier', params: { limit: MAX_LOCAL_NAME_LENGTH } }, bindInfo.offset ?? entry.node.range.start, undefined);
         } else if (!IDENTIFIER.test(raw)) {
           state.report('local.binding.name', { key: 'local.binding.name', params: { name: raw } }, bindInfo.offset ?? entry.node.range.start, undefined);
@@ -166,7 +169,8 @@ export function resolveComputations(state: CompileState): void {
     if (entry.name !== 'computed' && entry.name !== 'const') continue;
     const kind: 'computed' | 'const' = entry.name;
     const node = entry.node;
-    if (!roots.has(node) || !standaloneDeclaration(state, node)) {
+    const compiledMacro = node.id.startsWith(MACRO_NODE_PREFIX);
+    if (!roots.has(node) || (!compiledMacro && !standaloneDeclaration(state, node))) {
       state.report(
         'local.computation.placement',
         `<${kind}> declarations must be standalone tags at the document top level.`,
@@ -179,7 +183,8 @@ export function resolveComputations(state: CompileState): void {
     const nameInfo = attrs.name;
     const rawName = typeof nameInfo?.value === 'string' ? nameInfo.value : '';
     if (!nameInfo || !rawName) continue;
-    if (rawName.length > MAX_LOCAL_NAME_LENGTH) {
+    const internal = compiledMacro && isMacroSymbol(rawName);
+    if (!internal && rawName.length > MAX_LOCAL_NAME_LENGTH) {
       state.report(
         'local.budget.identifier',
         `Computation name exceeds the ${MAX_LOCAL_NAME_LENGTH}-character limit.`,
@@ -187,7 +192,7 @@ export function resolveComputations(state: CompileState): void {
       );
       continue;
     }
-    if (!IDENTIFIER.test(rawName)) {
+    if (!internal && !IDENTIFIER.test(rawName)) {
       state.report(
         'local.computation.name',
         `Computation name "${rawName}" must match [A-Za-z_][A-Za-z0-9_]*.`,

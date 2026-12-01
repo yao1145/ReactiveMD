@@ -46,6 +46,11 @@ import { createMarkdownConverter } from './parser-convert';
 import { createTagScanner } from './parser-tags';
 import { planRmdRecovery } from './rmd-recovery';
 import { HTML_VOID_ELEMENTS } from '../html/html-policy';
+import { normalizeComponent } from '../../contracts/component-kernel';
+import { hasMacroSourceDirective } from './source-revision';
+
+const MACRO_STRUCTURE = normalizeComponent({ name: 'macro', form: 'container', props: {} });
+const USE_STRUCTURE = normalizeComponent({ name: 'use', form: 'leaf', props: {} });
 
 /* Accepted tag shapes come from the unified registry snapshot passed through
  * compile options; tests/schema-shapes.test.ts pins the default preset forms. */
@@ -239,7 +244,9 @@ export function parseLocalCore(
   const externalNames = optionCheck.externalComponentNames;
   /** Inline forms behave like built-in inline tags for block placement. */
   const isInlineName = (name: string): boolean => schemaByName.get(name)?.form === 'inline';
-  const known = schemaByName;
+  const known = hasMacroSourceDirective(source)
+    ? new Map(schemaByName).set('macro', MACRO_STRUCTURE).set('use', USE_STRUCTURE)
+    : schemaByName;
   const unmountedLeafNames = optionCheck.unmountedLeafNames;
   const suggestionNames = [...schemaByName.keys()];
   // Assembly capabilities: core Markdown always works; GFM, native HTML and

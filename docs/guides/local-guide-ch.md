@@ -383,6 +383,10 @@ $$ (x^2 + y^2)^2 = 2a^2(x^2 - y^2) $$
 
 这些对齐在默认模式下直接可用，不需要开启 CSS 或扩展 HTML。对齐使用 `align` 属性；`style` 和事件属性不会执行。
 
+### 用宏复用一组控件
+
+在文首写 `<!-- reactive-md: local-draft-4 + macros -->`，用 `<macro name="room" params="title" outputs="count">` 定义一组控件，再用 `<use macro="room" title="西教室" bind-count="west">` 创建实例。每次调用有自己的控件状态。将内部的 `count` 映射到 `west` 后，正文可用 `{{ west }}` 读取它。编辑器可补全宏名、必填参数和输出映射，也可折叠定义区。完整示例见[交互宏语法](../reference/local-interaction-syntax-ch.md#45-交互宏)。
+
 ## 8. 高级功能
 
 ### if 与 alert

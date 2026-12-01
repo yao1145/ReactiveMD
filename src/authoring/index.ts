@@ -23,6 +23,7 @@ export type {
   AuthorBinding,
   AuthorCompletion,
   AuthorCompletionKind,
+  AuthorMacroDefinition,
   AuthorRename,
   AuthorToken,
 } from '../local/source/authoring';

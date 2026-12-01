@@ -6,6 +6,7 @@ import {
   type RuntimeCore,
 } from './runtime-document';
 import type { Diagnostic, LocalDocument, LocalValue } from '../types';
+import { MACRO_SYMBOL_PREFIX } from '../evaluation/expression/internal-names';
 import { cloneValue, validateValue } from './runtime-values';
 import { planLocalStateRetention, type LocalStateRetentionDrop } from './retention';
 
@@ -32,8 +33,11 @@ export function migrateRuntimeState(
 } {
   const plan = planLocalStateRetention({ previous: core.document, state, next });
   const values: Record<string, LocalValue> = {};
+  const sameMacroSource = next.macroConfigKey !== undefined && next.macroConfigKey === core.document.macroConfigKey
+    && next.source === core.document.source;
   for (const [key, binding] of Object.entries(next.bindings)) {
-    values[key] = cloneValue(binding.initial);
+    values[key] = cloneValue(sameMacroSource && key.startsWith(MACRO_SYMBOL_PREFIX) && Object.hasOwn(state, key)
+      ? state[key] : binding.initial);
   }
 
   const droppedByName = new Map<string, LocalStateRetentionDrop>();

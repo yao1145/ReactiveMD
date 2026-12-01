@@ -31,6 +31,7 @@ import { usesDynamicOptions, usesGeneratedSelection } from '../evaluation/choice
 import { plainCompiledData } from '../transport/compiled-data';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 import type { LocalBindingFamily } from '../../contracts/schema-core';
+import { isMacroSymbol, MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
 
 /** Keep conflict bursts readable while bounding diagnostic volume. */
 const MAX_INITIAL_CONFLICT_DIAGNOSTICS = 4;
@@ -68,7 +69,7 @@ export function resolveBindings(state: CompileState): Record<string, LocalBindin
     requireBindingAttribute(entry, binding, attrs, state);
     const rawBind = typeof attrs[binding.bind]?.value === 'string' ? String(attrs[binding.bind].value) : '';
     let key = rawBind ? rawBind : `@${entry.node.id}`;
-    if (Object.hasOwn(attrs, binding.bind)) {
+    if (Object.hasOwn(attrs, binding.bind) && !(entry.node.id.startsWith(MACRO_NODE_PREFIX) && isMacroSymbol(rawBind))) {
       const offset = attrs[binding.bind].offset ?? entry.node.range.start;
       if (rawBind.length > MAX_LOCAL_NAME_LENGTH) {
         state.report('local.budget.identifier', { key: 'local.budget.identifier', params: { limit: MAX_LOCAL_NAME_LENGTH } }, offset, undefined);
@@ -114,7 +115,7 @@ export function resolveBindings(state: CompileState): Record<string, LocalBindin
 export function bindingKinds(bindings: Record<string, LocalBinding>): Record<string, LocalValueKind> {
   const kinds: Record<string, LocalValueKind> = {};
   for (const [key, binding] of Object.entries(bindings)) {
-    if (!key.startsWith('@')) kinds[key] = binding.type;
+    if (!key.startsWith('@') || isMacroSymbol(key)) kinds[key] = binding.type;
   }
   return kinds;
 }

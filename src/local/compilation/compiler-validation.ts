@@ -547,12 +547,16 @@ export function validatePlots(state: CompileState, reportForNode?: ReportForNode
           }, node.range.start, node.range.end);
       }
       if (!compiled) continue;
-      for (const dependency of compiled.dependencies) {
+      const dependencies: readonly string[] = compiled.dependencies;
+      for (const dependency of dependencies) {
         if (dependency === 'x' || dependency === 'y' || (dependency === 't' && compiled.kind !== 'polar')) continue;
-        if (!Object.hasOwn(env, dependency)) {
-          report('local.math.binding', { key: 'local.math.binding.unknown', params: { name: dependency } }, node.range.start, node.range.end);
-        } else if (env[dependency] !== 'number') {
-          report('local.math.binding', { key: 'local.math.binding.type', params: { name: dependency, kind: typeName(env[dependency]) } }, node.range.start, node.range.end);
+        const key: string | undefined = node.macroMathScope
+          ? (Object.hasOwn(node.macroMathScope, dependency) ? node.macroMathScope[dependency] : undefined)
+          : dependency;
+        if (key === undefined || !Object.hasOwn(env, key)) {
+          report(node.macroMathScope ? 'local.macro.scope' : 'local.math.binding', { key: 'local.math.binding.unknown', params: { name: dependency } }, node.range.start, node.range.end);
+        } else if (env[key] !== 'number') {
+          report('local.math.binding', { key: 'local.math.binding.type', params: { name: dependency, kind: typeName(env[key]) } }, node.range.start, node.range.end);
         }
       }
     }

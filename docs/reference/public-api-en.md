@@ -120,6 +120,8 @@ Use this entry when a host compiles, runs and persists documents in memory. `com
 
 `LocalCompileOptions.sourcePhase` marks a snapshot as `streaming` or `final`; sessions accept `compile(source, options?, phase?)` and `compileShared(source, options?, phase?)`, and `LocalCompileScheduler.schedule(source, options?, hint?, phase?)` takes the same phase, with `final` bypassing the debounce. Explicit phases add `status` (`partial`, `valid`, `recovered`, `failed`), and streaming results may add `transientDiagnostics`; transient diagnostics never appear in `diagnostics`. Worker full requests and responses echo `sourcePhase` when a phase was declared (on the request or the options object); phase-less legacy jobs omit it. `LocalCompileOutcome.sourcePhase` reports it, revisions stay monotonic, and streaming results never become patch baselines. One-shot `compileLocal` and the compiler entries remain final-only.
 
+Use `captureLocalMacroState(runtime)` to save a macro document's private controls, or pass a compiled document and snapshot to `createLocalMacroStateFile(document, snapshot.state)`. Both produce a `reactive-md-macro-state/v1` file. Call `applyLocalState(runtime, state, { macroState })` to restore public parameters and private controls in one transaction. Restoration requires the exact UTF-16LE source digest, compilation configuration, and complete private binding set.
+
 ### `reactive-md/compiler`
 
 A single-pass compiler with no component preset. It keeps CommonMark, ReactiveMD structure, expressions, bindings, semantic checks and budgets. It creates no session, Worker, timer or cache, and loads no React, CSS, theme implementation or preset.
@@ -382,6 +384,8 @@ Directory and manual options are mutually exclusive. `loadLocalDirectoryHost` ex
 
 This entry performs no automatic mount and registers no implicit components. A host that builds its own page uses it.
 
+Interactive HTML accepts a `macroState` sidecar. Render the initial markup with the same public and private values used in the payload. The standalone runtime restores those values before its first render. Read a fresh sidecar with `handle.getMacroState()`. Ordinary SSR and static HTML use author defaults for private macro values.
+
 ### `reactive-md/standalone/host`
 
 The same mounting functions bound to a fixed React configuration from the host bundle. No compiler surface and no auto-mount.
@@ -495,6 +499,7 @@ The DOM-free toolbar commands, re-exported from `reactive-md/authoring`, with th
 | SDK contract | `0.7.0` (`LOCAL_SDK_VERSION`) | Component, preset and configuration manifests |
 | Syntax revision | `local-draft-4` (`LOCAL_SYNTAX_VERSION`) | Document source |
 | State file | `reactive-md-state/v1` (`LOCAL_STATE_FORMAT`) | Exported parameters |
+| Macro state | `reactive-md-macro-state/v1` (`LOCAL_MACRO_STATE_FORMAT`) | Private controls for the exact source and compilation configuration |
 | Component state | `reactive-md-component-state/v1` | Component-state sidecar |
 | HTML envelope | `reactive-md-html/v1`, `reactive-md-html/v2` | Single-file export |
 | Bundle manifest | `reactive-md-bundle/v1` | Sealed standalone bundle |

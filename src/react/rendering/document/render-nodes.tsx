@@ -517,7 +517,8 @@ function legacyHostContext(env: ProjectionEnv, node: LocalNode, visible: boolean
   const props: Record<string, LocalHostPropValue> = {};
   for (const [propName, raw] of Object.entries(node.attrs ?? {})) {
     if (propName === 'bind' || propName === 'initial' || propName === 'disabled') continue;
-    props[propName] = staticView || (node.literalAttributes && raw.includes('{{')) ? raw : resolveHostProp(runtime, raw);
+    props[propName] = staticView || (node.literalAttributes && raw.includes('{{')) || node.macroLiteralAttrs?.includes(propName)
+      ? raw : resolveHostProp(runtime, raw);
   }
   let resetToken = 0;
   try {

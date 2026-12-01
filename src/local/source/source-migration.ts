@@ -11,6 +11,7 @@ export interface LocalSourceVersion {
   supported: boolean;
   range: SourceRange | null;
   diagnostics: Diagnostic[];
+  features?: readonly 'macros'[];
 }
 
 export interface LocalUpgradeOptions {
@@ -61,6 +62,7 @@ function versionInfo(parsed: ParsedLocal): LocalSourceVersion {
     supported: !diagnostics.some(item => item.severity === 'error'),
     range: parsed.versionDeclaration ? { ...parsed.versionDeclaration.range } : null,
     diagnostics,
+    ...(parsed.versionDeclaration?.features ? { features: parsed.versionDeclaration.features } : {}),
   };
 }
 
@@ -120,10 +122,10 @@ function check(source: string, options: LocalUpgradeOptions = {}): { report: Loc
   // Replace metadata with equal-length whitespace so every reported body
   // position still addresses the original source. Only the caller's returned
   // edit changes the real document bytes.
-  const body = parsed.versionDeclaration
+  const body = parsed.versionDeclaration && !parsed.versionDeclaration.features
     ? source.slice(0, range.start) + source.slice(range.start, range.end).replace(/[^\r\n]/g, ' ') + source.slice(range.end)
     : source;
-  const bodyParsed = parsed.versionDeclaration ? parseLocal(body) : parsed;
+  const bodyParsed = body === source ? parsed : parseLocal(body);
   if (fromVersion !== LOCAL_SYNTAX_VERSION) {
     const newlyActive = fromVersion === 'local-draft-1'
       ? NEW_TAGS

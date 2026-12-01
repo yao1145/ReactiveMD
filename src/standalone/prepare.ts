@@ -1,6 +1,6 @@
 import { compileLocal } from '../local/compilation/compiler';
-import { parseLocalState, type LocalStateFile } from '../local/runtime/state';
-import type { Diagnostic, LocalCompileOptions, LocalDocument } from '../local/types';
+import { createLocalStateFile, parseLocalState, type LocalStateFile } from '../local/runtime/state';
+import type { Diagnostic, LocalCompileOptions, LocalDocument, LocalValue } from '../local/types';
 import { resolveLocalStateBaseline } from '../shareable';
 import { ReactiveMDMountError, standaloneDiagnostic } from './diagnostics';
 import { readLocalCompileOptions } from '../assemblies/default-options';
@@ -10,6 +10,8 @@ import { sanitizeLocalHtmlDocument } from '../local/html/html';
 
 export interface PreparedStandaloneDocument {
   document: LocalDocument;
+  /** Joint state to apply before first render, with private Reset defaults intact. */
+  restoredValues?: Readonly<Record<string, LocalValue>>;
   /** Compiler diagnostics, including errors retained for native source fallback. */
   diagnostics: Diagnostic[];
 }
@@ -34,6 +36,7 @@ export function prepareStandaloneDocument(
   compileOptions?: LocalCompileOptions,
   beforeState?: (document: LocalDocument) => void,
   legacyPayload = false,
+  macroState?: unknown,
 ): PreparedStandaloneDocument {
   if (typeof source !== 'string') {
     throw new ReactiveMDMountError(
@@ -71,15 +74,16 @@ export function prepareStandaloneDocument(
   }
 
   beforeState?.(document);
-  if (state !== undefined) {
-    const parsed = parseLocalState(state);
+  let restoredValues: PreparedStandaloneDocument['restoredValues'];
+  if (state !== undefined || macroState !== undefined) {
+    const parsed = parseLocalState(state ?? createLocalStateFile(document, document.initialState));
     if (!parsed.ok) {
       throw new ReactiveMDMountError(
         'Cannot mount a Reactive MD document: the state payload is invalid.',
         parsed.diagnostics,
       );
     }
-    const baseline = resolveLocalStateBaseline(document, parsed.file);
+    const baseline = resolveLocalStateBaseline(document, parsed.file, macroState);
     if (!baseline.ok) {
       throw new ReactiveMDMountError(
         'Cannot mount a Reactive MD document: the state does not match this source.',
@@ -87,6 +91,7 @@ export function prepareStandaloneDocument(
       );
     }
     document = baseline.baseline.document;
+    if (macroState !== undefined) restoredValues = baseline.baseline.state;
   }
 
   if (typeof theme === 'string' && theme.trim().length > 0) {
@@ -95,5 +100,5 @@ export function prepareStandaloneDocument(
     document = { ...document, theme: theme.trim(), themeRange: undefined };
   }
 
-  return { document, diagnostics: compiled.diagnostics.slice() };
+  return { document, ...(restoredValues ? { restoredValues } : {}), diagnostics: compiled.diagnostics.slice() };
 }

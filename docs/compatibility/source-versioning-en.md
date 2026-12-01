@@ -22,6 +22,7 @@ Compilation behavior:
 | --- | --- |
 | No directive | Parsed as the current revision `local-draft-4`; no new warning |
 | `local-draft-4` | Parsed normally |
+| `local-draft-4 + macros` | Enables `<macro>` and `<use>` with a compatible reader and component registry |
 | `local-draft-1`, `local-draft-2` or `local-draft-3` | Rejected with a `local.version.*` diagnostic; migrate first |
 
 | Unknown, malformed, duplicate or misplaced directive | Rejected with a `local.version.*` diagnostic |

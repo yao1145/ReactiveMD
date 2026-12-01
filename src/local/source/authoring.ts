@@ -48,10 +48,19 @@ export interface AuthorBinding {
   references: SourceRange[];
 }
 
+export interface AuthorMacroDefinition {
+  name: string;
+  params: readonly string[];
+  outputs: readonly string[];
+  range: SourceRange;
+  bodyRange: SourceRange;
+}
+
 export interface AuthorAnalysis {
   tokens: AuthorToken[];
   bindings: AuthorBinding[];
   diagnostics: Diagnostic[];
+  macros?: readonly AuthorMacroDefinition[];
   /** Explicit source theme, when present. */
   theme?: string;
 }
@@ -75,6 +84,31 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** Mirrors the compiler's repeated-name guard. */
 const MAX_NAME_LENGTH = 128;
+const MACRO_AUTHOR_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const MACRO_AUTHOR_ARGUMENT = /^[a-z][a-z0-9]*$/;
+
+function macroDefinitions(source: string, nodes: readonly LocalNode[]): AuthorMacroDefinition[] {
+  const definitions = new Map<string, AuthorMacroDefinition>();
+  const signature = (raw = '') => [...new Set(raw.split(',').map(name => name.trim())
+    .filter(name => MACRO_AUTHOR_ARGUMENT.test(name) && name.length <= MAX_NAME_LENGTH && !RESERVED_NAMES.has(name)))].slice(0, 20);
+  for (const node of nodes) {
+    if (node.type !== 'component' || node.name !== 'macro') continue;
+    const name = node.attrs?.name ?? '';
+    if (name.length > MAX_NAME_LENGTH || !MACRO_AUTHOR_NAME.test(name) || definitions.has(name)) continue;
+    const opening = readTagAt(source, node.range.start);
+    const closing = opening && closingTagOf(source, node, opening.end);
+    if (!opening || !closing) continue;
+    definitions.set(name, {
+      name,
+      params: signature(node.attrs?.params).filter(param => param !== 'macro'),
+      outputs: signature(node.attrs?.outputs),
+      range: node.range,
+      bodyRange: { start: opening.end, end: closing.start },
+    });
+    if (definitions.size === 50) break;
+  }
+  return [...definitions.values()];
+}
 
 const INACTIVE_NODE_TYPES = new Set([
   'code', 'inlineCode', 'math', 'inlineMath', 'fallback', 'comment', 'footnoteDefinition',
@@ -198,12 +232,17 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
   const declarations = new Map<string, SourceRange[]>();
   const references: IdentifierRange[] = [];
   const mathReferences: IdentifierRange[] = [];
+  let macroBody = false;
+  const recordReference = (reference: IdentifierRange) => {
+    if (!macroBody) references.push(reference);
+  };
 
   const addReference = (start: number, end: number): void => {
-    for (const reference of expressionIdentifiers(source, start, end)) references.push(reference);
+    for (const reference of expressionIdentifiers(source, start, end)) recordReference(reference);
   };
 
   const addDeclaration = (name: string, range: SourceRange): void => {
+    if (macroBody) return;
     const list = declarations.get(name);
     if (list) list.push(sortedRange(range));
     else declarations.set(name, [sortedRange(range)]);
@@ -220,6 +259,7 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
       tokens.push({ kind: 'attribute', range: sortedRange(attribute.nameRange) });
       if (!attribute.valueRange) continue;
       const prop = authoringProps(node.name ?? '', hostComponents)?.[attribute.name];
+      const macroUse = node.type === 'component' && node.name === 'use';
       const bindAttribute = component !== undefined && isBindAttribute(component, attribute.name)
         && Object.values(component.bindings ?? {}).some(binding => binding.bind === attribute.name
           && (binding.requiresAttributes ?? []).every(name => tag.attrs.some(attr => attr.name === name)));
@@ -230,12 +270,13 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
         for (const match of decoded.text.matchAll(/\S+/g)) {
           if (!validBindingName(match[0])) continue;
           const range = { start: decoded.offsets[match.index], end: decoded.offsets[match.index + match[0].length] };
-          references.push({ name: match[0], range });
+          recordReference({ name: match[0], range });
           tokens.push({ kind: 'binding', range });
         }
         continue;
       }
-      const segments = prop && !prop.static
+      const mappedOutput = macroUse && attribute.name.startsWith('bind-');
+      const segments = (prop && !prop.static) || (macroUse && !mappedOutput && attribute.name !== 'macro')
         ? rawInterpolations(decoded.text, 0, decoded.text.length)
         : [];
       if (segments.length > 0) {
@@ -250,7 +291,7 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
               && rule.scope === 'row' && rule.attributes.includes(attribute.name)
               || rule.kind === 'row-values' && rule.key === attribute.name)
               && (reference.name === 'item' || reference.name === 'index')) continue;
-            references.push({ name: reference.name, range: {
+            recordReference({ name: reference.name, range: {
               start: decoded.offsets[reference.range.start], end: decoded.offsets[reference.range.end],
             } });
           }
@@ -261,7 +302,7 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
         }
         continue;
       }
-      if ((bindAttribute || namedValue) && validBindingName(rawValue)) {
+      if ((bindAttribute || namedValue || mappedOutput) && validBindingName(rawValue)) {
         tokens.push({ kind: 'binding', range: sortedRange(attribute.valueRange) });
         addDeclaration(rawValue, attribute.valueRange);
       } else if (attribute.valueRange.end > attribute.valueRange.start) {
@@ -287,8 +328,8 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
               const item = { name: reference.name, range: {
                 start: start + reference.range.start, end: start + reference.range.end,
               } };
-              references.push(item);
-              mathReferences.push(item);
+              recordReference(item);
+              if (!macroBody) mathReferences.push(item);
             }
           } catch { /* Formula diagnostics come from the compiler. */ }
         }
@@ -305,7 +346,12 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
           visitComponent({...node,name:tag.name}, parent);
         }
       }
-      if (node.type !== 'fallback' && node.children) walk(node.children, node.name);
+      if (node.type !== 'fallback' && node.children) {
+        const outer = macroBody;
+        macroBody ||= node.type === 'component' && node.name === 'macro';
+        walk(node.children, node.name);
+        macroBody = outer;
+      }
     }
   };
   walk(roots);
@@ -356,12 +402,15 @@ export function analyzeLocalSource(source: string, options?: LocalCompileOptions
   if (!validAuthoringOptions(options)) {
     return { tokens: [], bindings: [], diagnostics: settings.diagnostics === false ? [] : compileDiagnostics(source, options) };
   }
-  const document = settings.document?.source === source ? settings.document : parseLocal(source, options);
+  const supplied = settings.document?.source === source ? settings.document : undefined;
+  const document = supplied && !supplied.versionDeclaration?.features?.includes('macros') ? supplied : parseLocal(source, options);
   const data = buildAnalysisData(source, document.nodes, authoringHostComponents(options), document);
+  const macros = macroDefinitions(source, document.nodes);
   return {
     tokens: data.tokens,
     bindings: data.bindings,
     diagnostics: settings.diagnostics === false ? [] : compileDiagnostics(source, options),
+    ...(macros.length ? { macros } : {}),
     ...(document.themeRange && document.theme ? { theme: document.theme } : {}),
   };
 }
@@ -698,6 +747,28 @@ function tagCompletions(source: string, offset: number,
     }));
 }
 
+function macroUseCompletions(source: string, offset: number, prefix: TagPrefix,
+  macros: readonly AuthorMacroDefinition[]): AuthorCompletion[] {
+  if (prefix.inValue) {
+    if (prefix.currentAttribute?.name !== 'macro') return [];
+    const start = prefix.currentAttribute.valueRange?.start ?? offset;
+    return macros.filter(macro => macro.name.startsWith(source.slice(start, offset))).map(macro => ({
+      label: macro.name, insertText: macro.name, range: completionRange(source, start, offset, macro.name),
+      kind: 'value', detail: [...macro.params, ...macro.outputs.map(name => 'bind-' + name)].join(', '),
+    }));
+  }
+  if (prefix.closing || prefix.partialStart < 0) return [];
+  const macroAttribute = prefix.attrs.find(attr => attr.name === 'macro' && attr.valueRange);
+  const value = macroAttribute?.valueRange;
+  const macro = value ? macros.find(item => item.name === decodedAttribute(source, value).text) : undefined;
+  const present = new Set(prefix.attrs.filter(attr => attr.nameEnd < prefix.partialStart).map(attr => attr.name));
+  const names = macro ? [...macro.params, ...macro.outputs.map(name => 'bind-' + name)] : ['macro'];
+  return names.filter(name => !present.has(name) && name.startsWith(source.slice(prefix.partialStart, offset))).map(name => ({
+    label: name, insertText: name, range: completionRange(source, prefix.partialStart, offset, name),
+    kind: 'attribute', detail: name.startsWith('bind-') ? 'optional output' : 'required',
+  }));
+}
+
 /**
  * Complete tags, schema attributes, enum values and declared binding names at
  * `offset`. Replacement ranges cover an already-typed valid suffix so applying
@@ -714,9 +785,16 @@ export function completeLocalSource(
   const limit = Math.max(0, Math.min(source.length, Math.floor(offset)));
   const hostComponents = [...check.schemaByName.values()];
   const parsed = parseLocal(source, options);
+  const macrosEnabled = parsed.versionDeclaration?.features?.includes('macros') && !['macro', 'use'].some(name => check.schemaByName.has(name));
+  const macros = macrosEnabled ? macroDefinitions(source, parsed.nodes) : [];
   const inactive = [...collectInactive(parsed.nodes), ...commentRanges(source, parsed.nodes)].sort((a, b) => a.start - b.start);
   if (rangeInside(inactive, limit) || (limit === source.length && inactive.some(range => range.end === limit && range.start < limit))) return [];
-  const data = buildAnalysisData(source, parsed.nodes, hostComponents);
+  const definition = macros.find(macro => macro.bodyRange.start <= limit && limit < macro.bodyRange.end);
+  const scope = definition ? parsed.nodes.find(node => node.range.start === definition.range.start)?.children ?? [] : parsed.nodes;
+  const data = buildAnalysisData(source, scope, hostComponents);
+  const bindings = definition
+    ? [...data.bindings, ...definition.params.map(name => ({ name, declarations: [], references: [] }))]
+    : data.bindings;
 
   const interpolation = interpolationContext(source, limit);
   if (interpolation) {
@@ -728,13 +806,14 @@ export function completeLocalSource(
         if (prop?.static || (!prop && ['css', 'action-id'].includes(prefix.currentAttribute.name))) return [];
       }
     }
-    return bindingCompletions(source, limit, interpolation, data.bindings);
+    return bindingCompletions(source, limit, interpolation, bindings);
   }
 
   const tagStart = findOpeningTagStart(source, limit, parsed.nodes);
   if (tagStart >= 0) {
     const prefix = readTagPrefix(source, tagStart, limit);
     if (prefix?.inValue) {
+      if (macrosEnabled && prefix.name === 'use') return macroUseCompletions(source, limit, prefix, macros);
       const text = check.schemaByName.get('text');
       const font = text?.props.font;
       const textFonts = prefix.name === 'text' && font?.kind === 'enum'
@@ -744,10 +823,33 @@ export function completeLocalSource(
     }
   }
   const tags = tagCompletions(source, limit, hostComponents);
+  if (macrosEnabled) {
+    const match = /<(\/?)([a-z-]*)$/.exec(source.slice(Math.max(0, limit - 256), limit));
+    if (match && source[limit - match[0].length - 1] !== '\\') {
+      const closing = match[1] === '/';
+      const partial = match[2];
+      const start = limit - partial.length;
+      if ('macro'.startsWith(partial)) {
+        tags.push({ label: 'macro', kind: 'tag', insertText: 'macro', range: completionRange(source, start, limit, 'macro') });
+      }
+      if (!closing && 'use'.startsWith(partial)) for (const macro of macros) {
+        const replace = completionRange(source, start, limit, 'use');
+        if (source[replace.end] === '>') continue;
+        const args = macro.params.map(name => ' ' + name + '=""').join('');
+        tags.push({
+          label: 'use ' + macro.name, kind: 'tag', range: replace,
+          insertText: 'use macro="' + macro.name + '"' + args + '>',
+        });
+      }
+    }
+  }
   if (tags.length > 0) return tags;
   if (tagStart >= 0) {
     const prefix = readTagPrefix(source, tagStart, limit);
-    if (prefix) return attributeCompletions(source, limit, prefix, hostComponents);
+    if (prefix) {
+      if (macrosEnabled && prefix.name === 'use') return macroUseCompletions(source, limit, prefix, macros);
+      return attributeCompletions(source, limit, prefix, hostComponents);
+    }
   }
   return [];
 }

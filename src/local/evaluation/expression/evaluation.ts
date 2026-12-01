@@ -10,6 +10,7 @@ import {
   MAX_TRANSFORM_WORK,
 } from './values';
 import { MAX_LOCAL_VALUE_CHARACTERS } from '../../../contracts/limits';
+import { isMacroArgument } from './internal-names';
 import type { TransformStage } from './transform-budget';
 import type { LocalValue } from '../../types';
 import {
@@ -144,6 +145,23 @@ function hasBinding(env: Record<string, LocalValue>, name: string): boolean {
   return false;
 }
 
+// A lazy argument can first be read during a render or a transaction.
+let macroArgumentStage: TransformStage | null = null;
+
+export function currentMacroArgumentStage(): TransformStage | null {
+  return macroArgumentStage;
+}
+
+function readMacroArgument(env: Record<string, LocalValue>, name: string, stage: TransformStage | null): LocalValue {
+  const previousStage = macroArgumentStage;
+  macroArgumentStage = stage;
+  try {
+    return env[name];
+  } finally {
+    macroArgumentStage = previousStage;
+  }
+}
+
 function readVariable(
   env: Record<string, LocalValue>,
   name: string,
@@ -154,7 +172,7 @@ function readVariable(
   if (!hasBinding(env, name)) {
     fail(`Variable "${name}" is not declared.`, offset, 'expression-unknown-name');
   }
-  const value = env[name];
+  const value = isMacroArgument(name) ? readMacroArgument(env, name, budget.stage) : env[name];
   // Reading a value costs its size before `checkValue` scans it.
   if (typeof value === 'string') chargeTransformWork(budget, value.length, offset);
   else if (Array.isArray(value)) chargeTransformWork(budget, value.length, offset);

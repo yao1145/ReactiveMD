@@ -7,6 +7,7 @@ import { compileLocalStreamingTracked } from '../streaming';
 import { LocalSemanticCache } from './semantic-cache';
 import type { SemanticCacheStats } from '../compiler-services';
 import {LocalParseSession} from '../../parsing/parse-session';
+import { hasMacroSourceDirective } from '../../parsing/source-revision';
 import {shareCompiledData,countSharedNodes} from '../../transport/shared-data';
 import {reuseFlatRows} from './row-reuse';
 import type {InlinePlan,InlinePlanLookup} from '../../parsing/fast-markdown';
@@ -383,11 +384,13 @@ export class LocalCompileSession {
     // and synthetic nodes must come from one complete reference compile so the
     // recovered result keeps exactly the strict pass's budgets and ranges.
     const recoveryMode = isRecoveryMode(options);
-    let reason = recoveryMode ? 'recovery-reference' : 'initial';
+    const macros = typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH && hasMacroSourceDirective(source);
+    const referenceOnly = recoveryMode || macros;
+    let reason = macros ? 'macro-scope' : recoveryMode ? 'recovery-reference' : 'initial';
     let defer = false;
     const pending = this.deferred;
     this.deferred = null;
-    if (!recoveryMode && pending && pending.key === key && check.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH) {
+    if (!referenceOnly && pending && pending.key === key && check.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH) {
       if (source === pending.source) {
         this.deferred = pending;
         this.lastStats = {mode: 'cached', totalBlocks: this.lastStats.totalBlocks, compiledBlocks: 0, reusedBlocks: this.lastStats.totalBlocks, compiledCharacters: 0};
@@ -406,9 +409,9 @@ export class LocalCompileSession {
         try { this.snapshot = this.seed(pending.source, key, pending.tracked, options, undefined, rawNames); }
         catch { this.snapshot = null; }
       }
-    } else if (pending) reason = recoveryMode ? 'recovery-reference' : 'options-or-limits';
+    } else if (pending && !referenceOnly) reason = 'options-or-limits';
     const previous = this.snapshot;
-    if (!recoveryMode && previous && previous.key === key && check.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH) {
+    if (!referenceOnly && previous && previous.key === key && check.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH) {
       if (source === previous.source) {
         this.lastStats = {mode: 'cached', totalBlocks: previous.blocks.length, compiledBlocks: 0, reusedBlocks: previous.blocks.length, compiledCharacters: 0};
         return this.publish(previous);
@@ -419,11 +422,11 @@ export class LocalCompileSession {
       if (updated) { this.snapshot = updated; return this.publish(updated); }
       reason = 'scope-or-boundary';
       defer = true;
-    } else if (previous) reason = recoveryMode ? 'recovery-reference' : 'options-or-limits';
+    } else if (previous && !referenceOnly) reason = 'options-or-limits';
     this.snapshot = null;
     const tracked = compileLocalTracked(source, options, this.services, undefined, collectPerformance);
     this.lastStats = {mode: 'full', totalBlocks: tracked.parsed?.nodes.length ?? 0, compiledBlocks: tracked.parsed?.nodes.length ?? 0, reusedBlocks: 0, compiledCharacters: typeof source === 'string' ? source.length : 0, fallbackReason: reason,semantic:tracked.semantic,stages:tracked.timings};
-    if (!recoveryMode && tracked.result.ok && !tracked.result.document.capabilities && tracked.result.diagnostics.length === 0 && !hasRecoveries(tracked.result) && check.ok && key !== 'invalid') {
+    if (!referenceOnly && tracked.result.ok && !tracked.result.document.capabilities && tracked.result.diagnostics.length === 0 && !hasRecoveries(tracked.result) && check.ok && key !== 'invalid') {
       if (defer) {
         const deferredOptions = options === undefined ? undefined : plainCompiledData(options);
         // Keep the validated, frozen config so per-block compile keys do not

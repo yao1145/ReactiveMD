@@ -85,6 +85,8 @@ export interface LocalComponentContent {
   readonly text: string;
   /** Markdown/content format marker (`math`, `inlineMath`, code language, ...). */
   readonly format?: string;
+  /** Compiled symbol mapping for a macro's math content. */
+  readonly macroMathScope?: Readonly<Record<string, string>>;
   readonly visible: boolean;
   readonly children: readonly LocalComponentContent[];
   readonly range: Readonly<SourceRange>;
@@ -418,6 +420,7 @@ export interface PropFailureSink {
     readonly name?: string;
     readonly range: SourceRange;
     readonly literalAttributes?: true;
+    readonly macroLiteralAttrs?: readonly string[];
   };
 }
 
@@ -550,7 +553,8 @@ export function resolveComponentProps(
       if (failure && state) state.delete(`${failure.node.id}\u0000${name}`);
       continue;
     }
-    const read = readPropValue(definition, name, raw, runtime, failure?.node.literalAttributes === true);
+    const read = readPropValue(definition, name, raw, runtime,
+      failure?.node.literalAttributes === true || failure?.node.macroLiteralAttrs?.includes(name) === true);
     if (read.ok) {
       output[name] = read.value;
       if (failure && state) state.delete(`${failure.node.id}\u0000${name}`);
@@ -626,6 +630,7 @@ function projectionFor(
     attrs: Object.freeze({ ...(node.attrs ?? {}) }),
     value,
     text: typeof node.value === 'string' ? node.value : '',
+    ...(node.macroMathScope ? { macroMathScope: node.macroMathScope } : {}),
     ...(node.lang !== undefined
       ? { format: node.lang }
       : node.type === 'math' || node.type === 'inlineMath'

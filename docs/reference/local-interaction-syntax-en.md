@@ -184,6 +184,31 @@ The renderer displays failed-rule hints and associates them with the correspondi
 
 `LocalDocument.validations` contains serializable `LocalValidation` metadata. Hosts can call `runtime.validate()` at any time without changing state, and the compiled document remains transferable to a Worker with `structuredClone`.
 
+### 4.5 Interaction macros
+
+Enable macro syntax in the source prologue with `<!-- reactive-md: local-draft-4 + macros -->`. Write definitions at document level. Calls can appear before their definitions.
+
+```markdown
+<!-- reactive-md: local-draft-4 + macros -->
+
+<use macro="count-card" title="West room" start="{{ 2 }}" bind-count="west">
+<use macro="count-card" title="East room" start="{{ 1 }}">
+
+<macro name="count-card" params="title, start" outputs="count">
+<panel title="{{ title }}">
+<number bind="count" label="Seats" initial="{{ start }}" min="0">
+</panel>
+</macro>
+
+West room has **{{ west }}** reserved seats.
+```
+
+Each required parameter receives plain string text or one complete expression. Pass a literal of the appropriate type for static attributes such as `initial`. Macro expressions can read their own parameters, local bindings and declarations, and built-in expression functions. A nested call reads its arguments in the parent scope. Table columns can read both their own `item` and `index` and parameters resolved at the call site.
+
+Each instance owns its bindings. An output listed in `outputs` can be shared with the caller through `bind-<output>`. Mapped controls use the existing shared binding constraints. Panel Reset restores the bindings in its subtree and updates other controls sharing those bindings.
+
+A document can define 50 macros, declare up to 20 parameters and 20 outputs per macro, and expand up to 200 instances across eight nesting levels. The ordinary budgets for expanded nodes, controls, expressions and generated cells also apply. Macro diagnostics can carry related definition and call ranges.
+
 ## 5. Text interpolation and expressions
 
 ```markdown

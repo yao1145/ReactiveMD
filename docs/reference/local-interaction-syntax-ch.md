@@ -184,6 +184,31 @@ Reactive MD 用于本地交互文档：作者写 Markdown、放置输入控件�
 
 渲染器显示失败提示，并通过 `aria-describedby` 和 `aria-invalid` 把提示关联到字段或其可访问分组。提示 ID 属于各自的文档实例；通过校验后清除错误文字。隐藏内容中的规则继续生效，但隐藏的提示不会主动播报。每份文档最多 100 条规则，隐藏区域也计入；诊断文字沿用 2,000 字符上限。`LocalDocument.validations` 保存可序列化的 `LocalValidation` 元数据；宿主可随时调用 `runtime.validate()`，编译后的文档仍可用 `structuredClone` 传递给 Worker。
 
+### 4.5 交互宏
+
+在文首写 `<!-- reactive-md: local-draft-4 + macros -->` 启用宏。宏定义写在文档顶层，调用可以写在定义之前。
+
+```markdown
+<!-- reactive-md: local-draft-4 + macros -->
+
+<use macro="count-card" title="西教室" start="{{ 2 }}" bind-count="west">
+<use macro="count-card" title="东教室" start="{{ 1 }}">
+
+<macro name="count-card" params="title, start" outputs="count">
+<panel title="{{ title }}">
+<number bind="count" label="座位" initial="{{ start }}" min="0">
+</panel>
+</macro>
+
+西教室已预留 **{{ west }}** 个座位。
+```
+
+必填参数接受普通字符串或单个完整表达式。用于 `initial` 等静态属性的实参须为类型匹配的字面量。宏内可读取本实例的参数、局部绑定、局部声明和内置表达式函数。嵌套调用在父实例作用域读取实参。表格列可同时读取本行的 `item`、`index` 和从调用处传入的参数。
+
+每个实例拥有自己的绑定。将局部绑定列入 `outputs` 后，可通过 `bind-<output>` 共享给调用方。映射后的控件沿用现有共享绑定约束。重置面板会恢复其子树内的绑定，并更新共享同一绑定的其它控件。
+
+每篇文档最多定义 50 个宏，每个宏最多声明 20 个参数和 20 个输出。整篇文档最多展开 200 个实例，嵌套上限为八层。展开节点、控件、表达式及生成单元格继续计入既有预算。宏诊断使用源码位置，并可附带定义与调用位置。
+
 ## 5. 文本插值和表达式
 
 ```markdown

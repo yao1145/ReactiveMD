@@ -1224,6 +1224,8 @@ export function ChartView(context: LocalComponentContext) {
 interface PlotMath {
   id: string;
   source: string;
+  scope?: Readonly<Record<string, string>>;
+  environment?: Record<string, LocalValue>;
 }
 
 interface PlotCurve {
@@ -1293,12 +1295,22 @@ function plotEnvironmentKey(
   mathItems: readonly PlotMath[],
   environment: Record<string, LocalValue>,
   revision: number,
+  read: (name: string) => LocalValue,
 ): string {
   return mathItems
     .map((child) => {
       try {
         const formula = compilePlotFormula(child.source);
-        return JSON.stringify(formula.dependencies.map((name) => environment[name] ?? null));
+        if (child.scope) {
+          const scoped: Record<string, LocalValue> = {};
+          for (const name of formula.dependencies) {
+            if (!Object.hasOwn(child.scope, name)) continue;
+            try { scoped[name] = read(child.scope[name]); }
+            catch { /* Match the plot evaluator's missing-parameter behavior. */ }
+          }
+          child.environment = scoped;
+        }
+        return JSON.stringify(formula.dependencies.map(name => (child.environment ?? environment)[name] ?? null));
       } catch {
         return `\u0003${revision}`;
       }
@@ -1310,7 +1322,7 @@ function sampleDocumentPlot(
   nodeId: string,
   cacheKey: string,
   mathItems: readonly PlotMath[],
-  environment: Record<string, LocalValue>,
+  documentEnvironment: Record<string, LocalValue>,
   min: number,
   max: number,
   samples: number,
@@ -1354,6 +1366,7 @@ function sampleDocumentPlot(
   const budgetFailure: { message: string | null } = { message: null };
   const curves: PlotCurve[] = mathItems.map((mathItem, index) => {
     const source = mathItem.source.trim();
+    const environment = mathItem.environment ?? documentEnvironment;
     const failed = (cause: unknown): PlotCurve => {
       if (cause instanceof LatexError && cause.code === 'latex-budget') {
         budgetFailure.message = cause.message;
@@ -1526,6 +1539,7 @@ export function PlotView(context: LocalComponentContext) {
   const mathItems: PlotMath[] = context.children.math().map((item) => ({
     id: item.id,
     source: item.text,
+    scope: item.macroMathScope,
   }));
   let environment: Record<string, LocalValue> = {};
   let revision = 0;
@@ -1538,7 +1552,8 @@ export function PlotView(context: LocalComponentContext) {
   }
   const mathKey = mathItems.map((child) => `${child.id}\u0000${child.source}`).join('\u0001');
   const cacheKey = `${content.id}\u0000${min}\u0000${max}\u0000${samples}\u0000${locale}\u0000${mathKey}`;
-  const environmentKey = plotEnvironmentKey(mathItems, environment, revision);
+  const environmentKey = plotEnvironmentKey(mathItems, environment, revision,
+    name => context.runtime.evaluate(name) as LocalValue);
   const sampleKey = `${cacheKey}\u0002${environmentKey}`;
   const runtimeKey = context.runtime.identity;
 
@@ -1687,7 +1702,8 @@ export function PlotView(context: LocalComponentContext) {
   const valueAt = (curve: PlotCurve, x: number): number | null => {
     if (!curve.expression || curve.kind !== 'explicit') return null;
     try {
-      const value = curve.expression.evaluate(x, environment, readoutBudget);
+      const curveEnvironment = mathItems[curves.indexOf(curve)]?.environment ?? environment;
+      const value = curve.expression.evaluate(x, curveEnvironment, readoutBudget);
       return typeof value === 'number' && Number.isFinite(value) ? value : null;
     } catch {
       return null;

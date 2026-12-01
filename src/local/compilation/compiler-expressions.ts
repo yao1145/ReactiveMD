@@ -131,7 +131,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
       // validated by validateDataTables / validateValidations.
       if (scoped.has(name)) continue;
       if (prop.kind === 'string') {
-        if (entry.node.literalAttributes) continue;
+        if (entry.node.literalAttributes || entry.node.macroLiteralAttrs?.includes(name)) continue;
         if (prop.dynamic) {
           // A full interpolation is a typed string expression; a literal is a
           // static fallback and has no expression to validate.

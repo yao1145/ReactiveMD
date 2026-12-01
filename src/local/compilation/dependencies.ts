@@ -1,6 +1,7 @@
 import type { LocalDocument, LocalNode, LocalRuntime } from '../types';
 import { localKey } from '../types';
 import { compileExpression, templateDependencies } from '../evaluation/expression/compile';
+import { isMacroArgument, MACRO_SYMBOL_PREFIX } from '../evaluation/expression/internal-names';
 import { compileLatex } from '../evaluation/math/latex';
 import {
   kernelRules,
@@ -96,7 +97,7 @@ export function collectNodeDependencies(
   const nodesWithBinding = new Set<string>();
   for (const [key, binding] of Object.entries(document.bindings)) {
     for (const id of binding.nodeIds) nodesWithBinding.add(id);
-    if (key.startsWith('@')) continue;
+    if (key.startsWith('@') && !key.startsWith(MACRO_SYMBOL_PREFIX)) continue;
     for (const id of binding.nodeIds) {
       const list = bindingByNode.get(id) ?? [];
       list.push(key);
@@ -121,7 +122,8 @@ export function collectNodeDependencies(
     // attributes are the remaining template site. Any malformed template makes
     // the whole node undecidable.
     if (node.attrs !== undefined && !node.literalAttributes) {
-      for (const value of Object.values(node.attrs)) {
+      for (const [name, value] of Object.entries(node.attrs)) {
+        if (node.macroLiteralAttrs?.includes(name)) continue;
         try {
           addAll(dependencies, templateDependencies(value));
         } catch {
@@ -140,7 +142,8 @@ export function collectNodeDependencies(
         }
       } else if (node.type === 'math') {
         try {
-          addAll(dependencies, compileLatex(node.value ?? '').dependencies);
+          const reads = compileLatex(node.value ?? '').dependencies;
+          addAll(dependencies, reads.map(name => node.macroMathScope?.[name] ?? name));
         } catch {
           undecidable = true;
         }
@@ -213,7 +216,16 @@ export function collectNodeDependencies(
       else addAll(dependencies, childDependencies);
     }
 
-    const entry = undecidable || descendantUndecidable ? null : [...dependencies];
+    // Lazy parameters have no snapshot value. Track the values that feed
+    // their argument plans, including forwarded parameters in parent scopes.
+    const reads = new Set<string>();
+    const pending = [...dependencies];
+    for (const key of pending) {
+      if (reads.has(key)) continue;
+      reads.add(key);
+      if (isMacroArgument(key)) pending.push(...(document.computations?.[key]?.dependencies ?? []));
+    }
+    const entry = undecidable || descendantUndecidable ? null : [...reads].filter(key => !isMacroArgument(key));
     index.set(node.id, entry);
     values.set(node,entry);
   }

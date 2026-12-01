@@ -1,5 +1,5 @@
 export { analyzeLocalSource, completeLocalSource, renameLocalBinding, formatLocalSource } from './source/authoring';
-export type { AuthorToken, AuthorBinding, AuthorAnalysis, AuthorCompletion, AuthorCompletionKind, AuthorRename } from './source/authoring';
+export type { AuthorToken, AuthorBinding, AuthorAnalysis, AuthorCompletion, AuthorCompletionKind, AuthorMacroDefinition, AuthorRename } from './source/authoring';
 export { compileLocal } from './compilation/compiler';
 export { createLocalCompileSession, LocalCompileSession } from './compilation/session/incremental';
 export type { LocalIncrementalStats } from './compilation/session/incremental';
@@ -28,6 +28,7 @@ export { LOCAL_SYNTAX_VERSION } from './types';
 export { inspectLocalSourceVersion, checkLocalUpgrade, migrateLocalSource } from './source/source-migration';
 export type { LocalSourceVersion, LocalUpgradeOptions, LocalUpgradeReport, LocalMigrationResult } from './source/source-migration';
 export type { LocalVersionDeclaration } from './types';
+export type { LocalDiagnosticRelatedRange } from './types';
 export type { LocalSubmissionFieldCheck, LocalSubmissionFieldProblem, LocalSubmissionFieldsResult } from './types';
 export type { LocalLocale } from './types';
 export { LOCAL_THEME_PROTOCOL, DEFAULT_LOCAL_THEME, resolveLocalTheme, isLocalThemeName } from '../themes/document-theme';
@@ -35,6 +36,10 @@ export type { LocalColorScheme, LocalThemeDefinition, LocalThemeResolution } fro
 export type { Diagnostic, LocalDiagnosticParam, LocalDiagnosticParams, SourceRange, LocalRecovery, LocalValue, LocalValueKind, LocalNode, LocalBinding, LocalComputation, LocalExternal, LocalDynamicConstraint, LocalDynamicConstraints, LocalValidation, LocalDocument, LocalHtmlOptions, LocalHtmlPolicy, LocalCompileLimits, LocalCompileOptions, LocalCompileResult, LocalSourcePhase, LocalCompileStatus, LocalRuntime, LocalRuntimeOptions, LocalSnapshot, LocalHostPropKind, LocalHostPropSchema, LocalHostComponentForm, LocalHostBindingSchema, LocalHostComponentSchema } from './types';
 export {
   LOCAL_STATE_FORMAT,
+  LOCAL_MACRO_STATE_FORMAT,
+  captureLocalMacroState,
+  createLocalMacroStateFile,
+  parseLocalMacroState,
   localSourceDigest,
   createLocalStateFile,
   parseLocalState,
@@ -49,6 +54,9 @@ export type {
   LocalStateFile,
   LocalStateParseResult,
   LocalStateResolution,
+  LocalStateResolutionOptions,
+  LocalMacroStateFile,
+  LocalMacroStateParseResult,
 } from './runtime/state';
 export { planLocalStateRetention, applyLocalStateRetention } from './runtime/retention';
 export type {

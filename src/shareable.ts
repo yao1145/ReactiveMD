@@ -5,9 +5,13 @@ import type { LocalExtensionRequirements } from './sdk/types';
 import { validateLocalExtensionRequirements } from './export/requirements';
 import { validateLocalRestorationRequirements, type LocalRestorationRequirements } from './export/restoration';
 import type { LocalStyleResource } from './sdk/theme';
+import { sha256Utf16 } from './contracts/sha256-utf16';
+import { MACRO_SYMBOL_PREFIX } from './local/evaluation/expression/internal-names';
 import {
   localSourceDigest,
+  parseLocalMacroState,
   resolveLocalState,
+  type LocalMacroStateFile,
   type LocalStateFile,
   type LocalStateGenerator,
 } from './local/runtime/state';
@@ -32,6 +36,7 @@ export interface ShareableMountPayload {
   target: string;
   source: string;
   state: LocalStateFile;
+  macroState?: LocalMacroStateFile;
   locale: 'en' | 'zh';
   colorScheme: 'light' | 'dark' | 'auto';
   hydrate: boolean;
@@ -56,6 +61,8 @@ export interface ShareableHtmlOptions {
   title: string;
   source: string;
   state: LocalStateFile;
+  /** Private macro values for interactive output, rendered in staticMarkup for hydration. */
+  macroState?: LocalMacroStateFile;
   /** Trusted static markup. Render it with the same CSS and Extended HTML grants as the export. */
   staticMarkup: string;
   /** Trusted host stylesheet, normally the built reactive-md.css. */
@@ -241,19 +248,20 @@ function embeddedImages(images: Readonly<Record<string, string>> | undefined): R
 export function resolveLocalStateBaseline(
   document: LocalDocument,
   state: LocalStateFile,
+  macroState?: unknown,
 ): LocalStateBaselineOutcome {
-  const resolved = resolveLocalState(document, state);
+  const resolved = resolveLocalState(document, state, { macroState });
   if (!resolved.ok) return resolved;
 
   const bindings: LocalDocument['bindings'] = {};
   for (const [key, binding] of Object.entries(document.bindings)) {
-    bindings[key] = Object.hasOwn(resolved.state, key)
+    bindings[key] = !key.startsWith(MACRO_SYMBOL_PREFIX) && Object.hasOwn(resolved.state, key)
       ? { ...binding, initial: cloneValue(resolved.state[key]) }
       : binding;
   }
   const initialState: Record<string, LocalValue> = { ...document.initialState };
   for (const [key, value] of Object.entries(resolved.state)) {
-    initialState[key] = cloneValue(value);
+    if (!key.startsWith(MACRO_SYMBOL_PREFIX)) initialState[key] = cloneValue(value);
   }
 
   return {
@@ -304,6 +312,15 @@ export function createShareableHtml(options: ShareableHtmlOptions): string {
   }
   if (mode === 'interactive' && !options.runtimeScript?.trim()) {
     throw new TypeError('Interactive HTML requires the standalone runtime script.');
+  }
+  let macroState: LocalMacroStateFile | undefined;
+  if (mode === 'interactive' && options.macroState !== undefined) {
+    const parsed = parseLocalMacroState(options.macroState);
+    if (!parsed.ok) throw new TypeError(parsed.diagnostics.map(item => item.message).join(' '));
+    if (parsed.file.sourceDigest !== sha256Utf16(options.source)) {
+      throw new TypeError('The macro state belongs to a different source.');
+    }
+    macroState = parsed.file;
   }
 
   const compileOptions = normalizeCompileOptions(options.compileOptions);
@@ -361,6 +378,7 @@ export function createShareableHtml(options: ShareableHtmlOptions): string {
     target: targetId,
     source: options.source,
     state: options.state,
+    ...(macroState === undefined ? {} : { macroState }),
     locale,
     colorScheme,
     hydrate: true,

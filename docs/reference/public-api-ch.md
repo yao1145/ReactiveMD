@@ -120,6 +120,8 @@
 
 `LocalCompileOptions.sourcePhase` 把快照标记为 `streaming` 或 `final`；会话接受 `compile(source, options?, phase?)` 和 `compileShared(source, options?, phase?)`，`LocalCompileScheduler.schedule(source, options?, hint?, phase?)` 使用同一阶段，`final` 跳过防抖。显式阶段结果增加 `status`（`partial`、`valid`、`recovered`、`failed`），流式结果还可带 `transientDiagnostics`；暂态诊断不会出现在 `diagnostics` 中。Worker 的完整请求与响应在声明了阶段时回显 `sourcePhase`（请求字段或 options 对象均可）；未声明阶段的旧客户端省略该字段。`LocalCompileOutcome.sourcePhase` 报告该阶段，修订号保持单调递增，流式结果永不建立补丁基线。一次性 `compileLocal` 与编译器入口仍只做最终编译。
 
+宏文档可用 `captureLocalMacroState(runtime)` 保存私有控件值。有编译文档与快照时，可调用 `createLocalMacroStateFile(document, snapshot.state)`。这两种方式都生成 `reactive-md-macro-state/v1` 文件。调用 `applyLocalState(runtime, state, { macroState })` 可在同一事务中恢复普通参数与宏私有状态。恢复要求源码的 UTF-16LE SHA-256 摘要、编译配置和全部宏私有绑定匹配。
+
 ### `reactive-md/compiler`
 
 单次编译器，不安装任何组件预设。保留 CommonMark、ReactiveMD 结构、表达式、绑定、语义检查与资源预算。它不创建会话、Worker、定时器或缓存，也不加载 React、CSS、主题实现或预设。
@@ -382,6 +384,8 @@ Node 适配器，只读取宿主显式指定的模块，第三方代码始终是
 
 该入口不自动挂载，也不隐式注册组件，适合自建页面的宿主。
 
+交互 HTML 可通过 `macroState` 携带私有状态。导出时，用同一组普通参数和宏状态渲染首屏。独立挂载在首屏前恢复该状态，`handle.getMacroState()` 可读取新快照。普通 SSR 和静态 HTML 使用宏的作者初值。
+
 ### `reactive-md/standalone/host`
 
 同样的挂载函数，但绑定宿主 bundle 里固定的 React 配置。不带编译器面，也不自动挂载。
@@ -495,6 +499,7 @@ IIFE 产物，暴露全局 `ReactiveMD`，加载时对 `application/reactive-md+
 | SDK 契约 | `0.7.0`（`LOCAL_SDK_VERSION`） | 组件、预设与配置清单 |
 | 语法修订 | `local-draft-4`（`LOCAL_SYNTAX_VERSION`） | 文档源码 |
 | 状态文件 | `reactive-md-state/v1`（`LOCAL_STATE_FORMAT`） | 导出的参数 |
+| 宏状态 | `reactive-md-macro-state/v1`（`LOCAL_MACRO_STATE_FORMAT`） | 对应确切源码和编译配置的私有控件值 |
 | 组件状态 | `reactive-md-component-state/v1` | 组件状态 sidecar |
 | HTML 信封 | `reactive-md-html/v1`、`reactive-md-html/v2` | 单文件导出 |
 | bundle 清单 | `reactive-md-bundle/v1` | 封印的独立 bundle |

@@ -1,8 +1,10 @@
 import { MAX_LOCAL_DIAGNOSTICS, MAX_LOCAL_DIAGNOSTIC_LENGTH } from '../../contracts/limits';
-import { createLocalRuntime } from './runtime';
+import { createLocalRuntime, restoreLocalRuntimeValues } from './runtime';
 import { LOCAL_SYNTAX_VERSION } from '../types';
 import { localCodeUnitPrefix } from '../source/source-context';
 import { localSourceDigest } from '../../runtime-services/identity';
+import { sha256Utf16 } from '../../contracts/sha256-utf16';
+import { MACRO_SYMBOL_PREFIX } from '../evaluation/expression/internal-names';
 import type {
   Diagnostic,
   LocalBinding,
@@ -16,12 +18,14 @@ export { localSourceDigest };
 
 /** Version tag for the portable, shareable parameter state format. */
 export const LOCAL_STATE_FORMAT = 'reactive-md-state/v1' as const;
+export const LOCAL_MACRO_STATE_FORMAT = 'reactive-md-macro-state/v1' as const;
 
 /** Default payload budget: one mebibyte of JSON text. */
 const DEFAULT_MAX_STATE_LENGTH = 1024 * 1024;
 
 /** FNV-1a is an integrity check, not a security signature. */
 const DIGEST_PATTERN = /^fnv1a32:[0-9a-f]{8}$/;
+const MACRO_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 
 const TOP_LEVEL_KEYS = new Set(['format', 'syntax', 'sourceDigest', 'parameters', 'generator']);
 const GENERATOR_KEYS = new Set(['name', 'version']);
@@ -44,6 +48,17 @@ export interface LocalStateFile {
   generator?: LocalStateGenerator;
 }
 
+export interface LocalMacroStateFile {
+  readonly format: typeof LOCAL_MACRO_STATE_FORMAT;
+  readonly sourceDigest: string;
+  readonly configKey: string;
+  readonly state: Readonly<Record<string, LocalValue>>;
+}
+
+export type LocalMacroStateParseResult =
+  | { ok: true; file: LocalMacroStateFile }
+  | { ok: false; diagnostics: Diagnostic[] };
+
 export type LocalStateParseResult =
   | { ok: true; file: LocalStateFile }
   | { ok: false; diagnostics: Diagnostic[] };
@@ -65,6 +80,7 @@ function diagnostic(code: string, message: string): Diagnostic {
     message: text,
     severity: 'error',
     range: { start: 0, end: 0 },
+    ...(code.startsWith('local.state.macro.') ? { messageKey: code } : {}),
     line: 1,
     column: 1,
   };
@@ -189,6 +205,67 @@ function readMaxLength(options?: { maxLength?: number }): number {
     throw new RangeError('maxLength must be a finite positive integer.');
   }
   return maxLength;
+}
+
+/** Parse bounded plain data before comparing the sidecar to a compiled document. */
+export function parseLocalMacroState(
+  input: unknown,
+  options?: { maxLength?: number },
+): LocalMacroStateParseResult {
+  const invalid = (message: string): LocalMacroStateParseResult => ({
+    ok: false, diagnostics: [diagnostic('local.state.macro.invalid', message)],
+  });
+  try {
+    const maxLength = readMaxLength(options);
+    const length = typeof input === 'string' ? payloadLength(input, maxLength) : measureSerialized(input, maxLength);
+    if (length === null || length > maxLength) return invalid('The macro state file exceeds the state size limit or is not JSON.');
+    const value: unknown = typeof input === 'string' ? JSON.parse(input) : input;
+    if (!isPlainRecord(value) || Object.keys(value).length !== 4 || value.format !== LOCAL_MACRO_STATE_FORMAT
+      || typeof value.sourceDigest !== 'string' || !MACRO_DIGEST_PATTERN.test(value.sourceDigest)
+      || typeof value.configKey !== 'string' || !MACRO_DIGEST_PATTERN.test(value.configKey) || !isPlainRecord(value.state)) {
+      return invalid('Invalid macro state format, digest, configuration or binding record.');
+    }
+    const state: Record<string, LocalValue> = {};
+    for (const key of Object.keys(value.state).sort()) {
+      if (!key.startsWith(MACRO_SYMBOL_PREFIX)) return invalid('Macro state accepts only private macro bindings.');
+      const normalized = normalizeStateValue(value.state[key]);
+      if (!normalized.ok) return invalid('Invalid macro binding "' + key + '" ' + normalized.message);
+      state[key] = normalized.value;
+    }
+    return { ok: true, file: Object.freeze({
+      format: LOCAL_MACRO_STATE_FORMAT, sourceDigest: value.sourceDigest, configKey: value.configKey, state: Object.freeze(state),
+    }) };
+  } catch {
+    return invalid('Cannot read the macro state file.');
+  }
+}
+
+function macroBindingKeys(document: LocalDocument): string[] {
+  return Object.keys(document.bindings).filter(key => key.startsWith(MACRO_SYMBOL_PREFIX));
+}
+
+export function createLocalMacroStateFile(
+  document: LocalDocument,
+  snapshot: Readonly<Record<string, LocalValue>>,
+): LocalMacroStateFile {
+  if (!document.macroConfigKey) throw new TypeError('Macro state requires a compiled macro document.');
+  const state: Record<string, LocalValue> = {};
+  for (const key of macroBindingKeys(document)) {
+    if (!Object.hasOwn(snapshot, key)) throw new TypeError('Missing macro binding "' + key + '".');
+    state[key] = snapshot[key];
+  }
+  const captured = parseLocalMacroState({
+    format: LOCAL_MACRO_STATE_FORMAT,
+    sourceDigest: sha256Utf16(document.source),
+    configKey: document.macroConfigKey,
+    state,
+  });
+  if (!captured.ok) throw new TypeError(captured.diagnostics[0].message);
+  return captured.file;
+}
+
+export function captureLocalMacroState(runtime: LocalRuntime): LocalMacroStateFile {
+  return createLocalMacroStateFile(runtime.document, runtime.snapshot().state);
 }
 
 /* ------------------------------------------------------------------ */
@@ -539,9 +616,10 @@ function publicStateSnapshot(
   return Object.freeze(state);
 }
 
-interface LocalStateResolutionOptions {
+export interface LocalStateResolutionOptions {
   maxLength?: number;
   externalValues?: Readonly<Record<string, LocalValue>>;
+  macroState?: unknown;
 }
 
 function resolveInternal(
@@ -610,6 +688,24 @@ function resolveInternal(
   }
   if (diagnostics.length) return { ok: false, diagnostics };
 
+  let macro: LocalMacroStateFile | undefined;
+  if (options?.macroState !== undefined) {
+    const parsedMacro = parseLocalMacroState(options.macroState, options);
+    if (!parsedMacro.ok) return parsedMacro;
+    macro = parsedMacro.file;
+    if (macro.sourceDigest !== sha256Utf16(document.source)) {
+      return { ok: false, diagnostics: [diagnostic('local.state.macro.source', 'The macro state belongs to a different source.')] };
+    }
+    if (macro.configKey !== document.macroConfigKey) {
+      return { ok: false, diagnostics: [diagnostic('local.state.macro.config', 'The macro state belongs to a different compilation configuration.')] };
+    }
+    const keys = macroBindingKeys(document);
+    if (keys.length !== Object.keys(macro.state).length || keys.some(key => !Object.hasOwn(parsedMacro.file.state, key))) {
+      return { ok: false, diagnostics: [diagnostic('local.state.macro.bindings', 'The macro state does not match the private bindings of this document.')] };
+    }
+    for (const key of keys) expected.add(key);
+  }
+
   let temporary: LocalRuntime;
   try {
     temporary = createLocalRuntime(document, { externalValues: options?.externalValues });
@@ -621,6 +717,17 @@ function resolveInternal(
   }
 
   try {
+    if (macro) {
+      const candidate: Record<string, LocalValue> = {};
+      if (baseline) {
+        for (const key of Object.keys(document.bindings)) if (Object.hasOwn(baseline, key)) candidate[key] = baseline[key];
+      }
+      Object.assign(candidate, parsed.file.parameters, macro.state);
+      const errors = restoreLocalRuntimeValues(temporary, candidate);
+      return errors.length ? { ok: false, diagnostics: errors } : {
+        ok: true, file: parsed.file, state: publicStateSnapshot(temporary, [...expected].sort()),
+      };
+    }
     if (baseline) {
       // For applyLocalState, validate against the live runtime's current slot
       // values so a public slot is checked against its anonymous counterpart.
@@ -673,7 +780,7 @@ export function resolveLocalState(
 export function applyLocalState(
   runtime: LocalRuntime,
   file: LocalStateFile,
-  options?: { maxLength?: number },
+  options?: Pick<LocalStateResolutionOptions, 'maxLength' | 'macroState'>,
 ): Diagnostic[] {
   let resolution: LocalStateResolution;
   try {
@@ -685,9 +792,9 @@ export function applyLocalState(
   }
   if (!resolution.ok) return resolution.diagnostics;
 
-  const bindingPlans = collectBindingPlans(runtime.document);
   try {
-    return writeValues(runtime, bindingPlans, resolution.state);
+    if (options?.macroState !== undefined) return restoreLocalRuntimeValues(runtime, resolution.state);
+    return writeValues(runtime, collectBindingPlans(runtime.document), resolution.state);
   } catch (error) {
     return [diagnostic('local.state.invalid', `Cannot apply the local state: ${errorText(error)}`)];
   }
@@ -716,7 +823,7 @@ export function exportLocalState(
 export function importLocalState(
   runtime: LocalRuntime,
   input: string | unknown,
-  options?: { maxLength?: number },
+  options?: Pick<LocalStateResolutionOptions, 'maxLength' | 'macroState'>,
 ): Diagnostic[] {
   const parsed = parseLocalState(input, options);
   if (!parsed.ok) return parsed.diagnostics;

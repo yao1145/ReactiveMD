@@ -1,4 +1,4 @@
-import type { LocalStateFile } from '../local/runtime/state';
+import { parseLocalMacroState, type LocalStateFile } from '../local/runtime/state';
 import { readLocalCompileOptions } from '../assemblies/default-options';
 import { portableCompileOptions } from '../local/configuration/portable-options';
 import { validateLocalExtensionRequirements } from '../export/requirements';
@@ -205,6 +205,8 @@ function parseUnsafe(value: unknown): MountPayloadParseResult {
   const documentId = parseDocumentId(value.documentId, fail);
   const randomSeed = parseRandomSeed(value.randomSeed, fail);
   const componentState = parseComponentState(value.componentState, fail);
+  const macroState = value.macroState === undefined ? undefined : parseLocalMacroState(value.macroState);
+  if (macroState && !macroState.ok) diagnostics.push(...macroState.diagnostics);
 
   if (diagnostics.length > 0) return { ok: false, diagnostics };
 
@@ -215,6 +217,7 @@ function parseUnsafe(value: unknown): MountPayloadParseResult {
     target: target as string,
     source: source as string,
     state: state as unknown as LocalStateFile,
+    ...(macroState?.ok ? { macroState: macroState.file } : {}),
     locale: locale as 'en' | 'zh',
     colorScheme: colorScheme as 'light' | 'dark' | 'auto',
     hydrate: hydrate as boolean,

@@ -102,11 +102,22 @@ export interface LocalRuntimeDocumentUpdate {
 
 interface RuntimeController {
   update(next: LocalDocument, notify: boolean): LocalRuntimeDocumentUpdate;
+  restore(values: Readonly<Record<string, LocalValue>>): Diagnostic[];
   notify(): void;
   bindNetworkExternals(session: NetworkSession, report?: (diagnostics: Diagnostic[]) => void): () => void;
 }
 
 const runtimeControllers = new WeakMap<LocalRuntime, RuntimeController>();
+
+/** State-file paths validate and match the payload before entering this transaction. */
+export function restoreLocalRuntimeValues(
+  runtime: LocalRuntime,
+  values: Readonly<Record<string, LocalValue>>,
+): Diagnostic[] {
+  const controller = runtimeControllers.get(runtime);
+  if (!controller) throw new TypeError('State restoration requires a runtime created by createLocalRuntime.');
+  return controller.restore(values);
+}
 
 function freezeUpdate(result: LocalRuntimeDocumentUpdate): LocalRuntimeDocumentUpdate {
   return Object.freeze({
@@ -291,34 +302,27 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     for (const name of Object.keys(loaded.document.externals ?? {})) {
       if (!Object.hasOwn(externalValues, name)) missing.set(name, new LocalExpressionError('external-missing', 'External data "' + name + '" is not available.', 0));
     }
+    const inputs = { ...controlsState, ...externalValues };
     let values: Record<string, LocalValue> = {};
-    let errors = new Map<string, LocalExpressionError>();
+    let environment = { ...inputs };
+    let errors: Iterable<[string, LocalExpressionError]> = missing;
     if (loaded.computationNames.length > 0) {
       const evaluated = evaluateComputations(
         loaded.computationMetadata,
         loaded.computationOrder,
         loaded.computationExpressions,
-        { ...controlsState, ...externalValues },
+        inputs,
         loaded.constValues,
         missing,
         stage,
       );
       values = evaluated.values;
-      errors = evaluated.errors;
-      for (const [name, error] of loaded.constErrors) {
-        if (!Object.hasOwn(values, name)) errors.set(name, error);
-      }
-      for (const [name, error] of loaded.cycleErrors) {
-        if (!Object.hasOwn(values, name)) errors.set(name, error);
-      }
+      environment = evaluated.environment;
+      errors = [...loaded.constErrors, ...loaded.cycleErrors];
     }
 
-    const environment: Record<string, LocalValue> = {};
-    for (const [key, value] of Object.entries(controlsState)) environment[key] = value;
-    for (const [key, value] of Object.entries(externalValues)) environment[key] = value;
-    for (const [key, value] of Object.entries(values)) environment[key] = value;
-    for (const [key, error] of [...missing, ...errors]) {
-      if (Object.hasOwn(values, key)) continue;
+    for (const [key, error] of errors) {
+      if (Object.hasOwn(environment, key)) continue;
       Object.defineProperty(environment, key, {
         enumerable: true,
         configurable: true,
@@ -328,11 +332,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       });
     }
 
-    const merged: Record<string, LocalValue> = {};
-    for (const [key, value] of Object.entries(controlsState)) merged[key] = value;
-    for (const [key, value] of Object.entries(externalValues)) merged[key] = value;
-    for (const [key, value] of Object.entries(values)) merged[key] = value;
-    return { environment, snapshotState: merged };
+    return { environment, snapshotState: { ...inputs, ...values } };
   };
 
   const prepareChoices = (
@@ -470,7 +470,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     };
   };
 
-  const writeParameters = (values: Readonly<Record<string, LocalValue>>): Diagnostic[] => {
+  const writeParameters = (values: Readonly<Record<string, LocalValue>>, restore = false): Diagnostic[] => {
     ensure();
     const loaded = current();
     const diagnostics: Diagnostic[] = [];
@@ -482,7 +482,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         diagnostics.push(parameterDiagnostic('local.runtime.parameter', 'Parameter names cannot be "__proto__".'));
         continue;
       }
-      if (key.startsWith('@')) {
+      if (!restore && key.startsWith('@')) {
         diagnostics.push(parameterDiagnostic('local.runtime.parameter', `Internal parameter "${key}" cannot be written by name.`));
         continue;
       }
@@ -491,7 +491,13 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         continue;
       }
       const binding = loaded.document.bindings[key];
-      const result = validateValue(binding, loaded.controls.get(key) ?? [], values[key], read, loaded.valueRules, loaded.legacyValueRules);
+      const owners = loaded.controls.get(key) ?? [];
+      if (restore && valuesEqual(state[key], values[key])
+        && owners.every(node => !loaded.document.dynamicConstraints?.[node.id])) {
+        normalized[key] = state[key];
+        continue;
+      }
+      const result = validateValue(binding, owners, values[key], read, loaded.valueRules, loaded.legacyValueRules);
       if (!result.ok) {
         diagnostics.push(valueDiagnosticFor(loaded, binding, result.detail));
         continue;
@@ -506,7 +512,8 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     const next: Record<string, LocalValue> = { ...state, ...normalized };
     const affected = new Set<string>();
     for (const key of keys) {
-      for (const nodeId of loaded.publicSlotOwners.get(key) ?? []) affected.add(nodeId);
+      const owners = restore ? loaded.document.bindings[key].nodeIds : loaded.publicSlotOwners.get(key) ?? [];
+      for (const nodeId of owners) if (loaded.slotKeys.has(nodeId)) affected.add(nodeId);
     }
     for (const nodeId of [...affected].sort()) {
       if (slotRelationError(loaded, nodeId, next)) {
@@ -939,6 +946,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
 
   runtimeControllers.set(runtime, {
     update,
+    restore: values => writeParameters(values, true),
     bindNetworkExternals,
     notify() {
       if (disposed) return;

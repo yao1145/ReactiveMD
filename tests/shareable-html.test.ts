@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { createLocalStateFile, LOCAL_STATE_FORMAT, serializeLocalState } from '../src/local/runtime/state';
-import { createLocalRuntime } from '../src/local/runtime/runtime';
+import { captureLocalMacroState, createLocalStateFile, LOCAL_STATE_FORMAT, serializeLocalState } from '../src/local/runtime/state';
+import { createLocalRuntime, restoreLocalRuntimeValues } from '../src/local/runtime/runtime';
 import type { LocalNode } from '../src/local/types';
 import { createShareableHtml, escapeInlineScript, resolveLocalStateBaseline, serializeForScript } from '../src/shareable';
+import { parseMountPayload } from '../src/standalone/payload';
+import { prepareStandaloneDocument } from '../src/standalone/prepare';
 
 function findComponent(nodes: LocalNode[], name: string): LocalNode {
   for (const node of nodes) {
@@ -32,6 +34,54 @@ function fixture() {
 }
 
 describe('shareable HTML envelope', () => {
+  it('carries exact macro state only in interactive HTML and preserves private reset defaults', () => {
+    const source = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<macro name="counter">',
+      '<panel>',
+      '<number bind="count" label="Count" initial="1">',
+      '</panel>',
+      '</macro>',
+      '<use macro="counter">',
+    ].join('\n');
+    const compiled = compileLocal(source);
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    const runtime = createLocalRuntime(compiled.document);
+    try {
+      expect(runtime.set(findComponent(compiled.document.nodes, 'number'), 5)).toEqual([]);
+      const state = createLocalStateFile(compiled.document, runtime.snapshot().state);
+      const macroState = captureLocalMacroState(runtime);
+      const options = {
+        title: 'Counter', source, state, macroState, staticMarkup: '<p>Counter</p>', css: 'body{}',
+      };
+      const html = createShareableHtml({ ...options, mode: 'interactive', runtimeScript: 'void 0;' });
+      const payload = parseMountPayload(JSON.parse(html.match(/application\/reactive-md\+json"[^>]*>([^<]+)/)![1]));
+      expect(payload).toMatchObject({ ok: true, payload: { macroState, hydrate: true } });
+      if (!payload.ok) throw new Error(JSON.stringify(payload.diagnostics));
+      const prepared = prepareStandaloneDocument(
+        source, state, undefined, payload.payload.compileOptions, undefined, false, payload.payload.macroState,
+      );
+      const restored = createLocalRuntime(prepared.document);
+      try {
+        const control = findComponent(prepared.document.nodes, 'number');
+        expect(restored.get(control)).toBe(1);
+        expect(restoreLocalRuntimeValues(restored, prepared.restoredValues!)).toEqual([]);
+        expect(restored.get(control)).toBe(5);
+        restored.reset(prepared.document.nodes[0]);
+        expect(restored.get(control)).toBe(1);
+      } finally {
+        restored.dispose();
+      }
+      expect(createShareableHtml({ ...options, mode: 'static' })).not.toContain(macroState.sourceDigest);
+      expect(() => createShareableHtml({
+        ...options, macroState: { ...macroState, sourceDigest: 'sha256:' + '0'.repeat(64) },
+        mode: 'interactive', runtimeScript: 'void 0;',
+      })).toThrow(/different source/);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('produces static HTML without scripts and records generator/state metadata', () => {
     const { runtime, file } = fixture();
     try {

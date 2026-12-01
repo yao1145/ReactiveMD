@@ -102,7 +102,7 @@ export function createHeadingAnchors(document: LocalDocument, namespace: string,
     }
     const { order } = orderComputations(document.computations);
     const evaluated = evaluateComputations(document.computations, order, expressions, initialState, constants);
-    initialState = { ...initialState, ...evaluated.values };
+    initialState = evaluated.environment;
   }
   const ids = new Map<LocalNode, string>();
   const anchorIds = new Map<LocalNode, string>();

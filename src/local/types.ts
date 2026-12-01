@@ -6,10 +6,18 @@ import type { LocalComponentStateStorage } from '../runtime-services/component-s
 import type { ComponentNetwork, JsonPayload, NetworkConfig } from '../runtime-services/network';
 
 /** A source-level syntax declaration; offsets use original UTF-16 units. */
-export interface LocalVersionDeclaration { version: string; range: SourceRange }
+export interface LocalVersionDeclaration {
+  version: string;
+  range: SourceRange;
+  features?: readonly 'macros'[];
+}
 /** A scalar, JSON/structured-clone-safe diagnostic template parameter. */
 export type LocalDiagnosticParam = string | number | boolean | null;
 export type LocalDiagnosticParams = Readonly<Record<string, LocalDiagnosticParam>>;
+export interface LocalDiagnosticRelatedRange {
+  role: 'definition' | 'use';
+  range: SourceRange;
+}
 /** A display issue relative to the formula body, independent of the renderer. */
 export interface LocalMathDisplayIssue {
   start: number;
@@ -25,6 +33,7 @@ export interface Diagnostic {
   message: string;
   severity: 'error' | 'warning';
   range: SourceRange;
+  relatedRanges?: readonly LocalDiagnosticRelatedRange[];
   line: number;
   column: number;
   /**
@@ -46,6 +55,12 @@ export interface LocalNode {
   type: string;
   id: string;
   range: SourceRange;
+  /** Call site of a heading expanded from a macro, for source navigation. */
+  macroUseRange?: SourceRange;
+  /** Lexical bindings for a math block expanded from a macro. */
+  macroMathScope?: Readonly<Record<string, string>>;
+  /** Static macro argument substitutions that contain interpolation delimiters. */
+  macroLiteralAttrs?: readonly string[];
   fallback?: LocalFallbackInfo;
   children?: LocalNode[];
   name?: string;
@@ -235,6 +250,8 @@ export interface LocalDocument {
   usedComponents?: readonly string[];
   /** Registry fingerprint carried through compilation, Worker cloning and patches. */
   componentConfigKey?: string;
+  /** Identity of the macro expansion configuration, carried through transport and exports. */
+  macroConfigKey?: string;
   /** Effective syntax revision; absent on older hand-built runtime documents. */
   syntaxVersion?: 'local-draft-4';
   /**
