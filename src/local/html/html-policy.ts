@@ -1,4 +1,5 @@
 import { LOCAL_HTML_ALIGN_ELEMENTS, LOCAL_HTML_ANCHOR_ATTRIBUTES, localHtmlAlign } from '../../contracts/html-names';
+import { scanInterpolationEnd } from '../parsing/lexical';
 import { HTML_TABLE_ATTRIBUTES, validHtmlTableValue } from './html-table-names';
 
 /**
@@ -47,13 +48,19 @@ export const HTML_TAG_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> 
 
 /**
  * End offset (exclusive) of the tag starting at `from`, honoring quoted
- * attribute values. Returns -1 when no `>` is found before `limit`.
+ * attribute values. With `interpolation`, `{{ ... }}` inside a quoted value is
+ * skipped so expression quotes cannot end the tag early. Returns -1 when no
+ * `>` is found before `limit`.
  */
-export function htmlTagEnd(source: string, from: number, limit: number): number {
+export function htmlTagEnd(source: string, from: number, limit: number, interpolation = false): number {
   let quote = '';
   for (let index = from; index < limit; index += 1) {
     const character = source[index];
     if (quote) {
+      if (interpolation && character === '{' && source[index + 1] === '{') {
+        const stop = scanInterpolationEnd(source, index, limit);
+        if (stop >= 0) { index = stop - 1; continue; }
+      }
       if (character === quote) quote = '';
     } else if (character === '"' || character === "'") {
       quote = character;

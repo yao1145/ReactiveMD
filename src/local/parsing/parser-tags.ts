@@ -84,20 +84,21 @@ export function createTagScanner({
         i++; while (i < raw.length && /\s/.test(raw[i])) i++;
         const quote = raw[i++];
         if (quote !== '"' && quote !== "'") { error('local.attribute', { key: 'local.attribute.value-quoted', params: { name } }, offset + Math.max(0, i - 1), undefined); break; }
-        let end = raw.indexOf(quote, i);
-        if (end < 0) { error('local.attribute', { key: 'local.attribute.closing-quote', params: { name } }, offset + Math.max(0, i - 1), undefined); break; }
-        // A quote inside an opening interpolation would end the attribute
-        // early: `value="{{ ["a", "b"] }}"`. Recover to the real closing quote
-        // so the expression and following attributes still parse.
-        const open = raw.indexOf('{{', i);
-        if (open >= 0 && open < end && raw.slice(i, open).trim() === '') {
-          const stop = scanInterpolationEnd(raw, open, raw.length);
-          const closing = stop > end ? raw.indexOf(quote, stop) : -1;
-          if (closing >= 0) {
-            error('local.attribute', { key: 'local.attribute.interpolation-quote', params: { name } }, offset + end, offset + end + 1);
-            end = closing;
+        // Quotes inside `{{ ... }}` belong to the expression, not the attribute:
+        // `value="{{ ["a", "b"] }}"`. Skip interpolations while finding the
+        // closing quote; a ragged `{{` without `}}` falls back to the quote.
+        let end = i;
+        for (;;) {
+          const close = raw.indexOf(quote, end);
+          const open = raw.indexOf('{{', end);
+          if (open >= 0 && (close < 0 || open < close)) {
+            const stop = scanInterpolationEnd(raw, open, raw.length);
+            if (stop >= 0) { end = stop; continue; }
           }
+          end = close;
+          break;
         }
+        if (end < 0) { error('local.attribute', { key: 'local.attribute.closing-quote', params: { name } }, offset + Math.max(0, i - 1), undefined); break; }
         value = decode(raw.slice(i, end)); i = end + 1;
       } else {
         // A bare boolean attribute leaves the separating whitespace for the
@@ -124,7 +125,7 @@ export function createTagScanner({
       const newline = source.indexOf('\n', head);
       if (newline >= 0) scanLimit = Math.min(limit, newline);
     }
-    const close = htmlTagEnd(source, head, scanLimit);
+    const close = htmlTagEnd(source, head, scanLimit, true);
     const name = match[2];
     if (close < 0) return { name, closing: !!match[1], self: false, start, end: scanLimit, attrs: {}, head, unclosed: true };
     const end = close - 1;

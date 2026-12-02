@@ -354,34 +354,28 @@ describe('footnote AST', () => {
 });
 
 describe('quotes inside attribute interpolations', () => {
-  it('reports the quote that ends an interpolated attribute early and recovers the value', () => {
-    const source = '<computed name="costs" value="{{ ["hello", "now"] }}">';
-    const result = compileLocal(source);
-    expect(result.ok).toBe(false);
-    const quote = source.indexOf('["hello"') + 1;
-    expect(result.diagnostics).toEqual([
-      expect.objectContaining({
-        code: 'local.attribute',
-        messageKey: 'local.attribute.interpolation-quote',
-        range: { start: quote, end: quote + 1 },
-        line: 1,
-        column: quote + 1,
-      }),
-    ]);
+  it('parses expressions that reuse the attribute quote style', () => {
+    const source = '<const name="a" value="{{["yaozi"]}}">';
+    expect(compileLocal(source).diagnostics).toEqual([]);
+    const parsed = parseLocal(source);
+    const declaration = flat(parsed.nodes).find(n => n.type === 'component' && n.name === 'const')!;
+    expect(declaration.attrs).toMatchObject({ name: 'a', value: '{{["yaozi"]}}' });
   });
 
-  it('keeps following attributes after recovery', () => {
+  it('keeps following attributes after an interpolated value with quotes', () => {
     const source = '<number label="{{ "cost" }}" min="1" max="9">';
     const parsed = parseLocal(source);
-    expect(parsed.diagnostics).toEqual([
-      expect.objectContaining({
-        code: 'local.attribute',
-        messageKey: 'local.attribute.interpolation-quote',
-        params: { name: 'label' },
-      }),
-    ]);
+    expect(parsed.diagnostics).toEqual([]);
     const number = flat(parsed.nodes).find(n => n.type === 'component' && n.name === 'number')!;
     expect(number.attrs).toMatchObject({ label: '{{ "cost" }}', min: '1', max: '9' });
+  });
+
+  it('skips interpolations in mixed text and odd quote counts', () => {
+    const source = `<number label="say {{ '"' }} and {{ "cost" }}" min="1">`;
+    const parsed = parseLocal(source);
+    expect(parsed.diagnostics).toEqual([]);
+    const number = flat(parsed.nodes).find(n => n.type === 'component' && n.name === 'number')!;
+    expect(number.attrs).toMatchObject({ label: `say {{ '"' }} and {{ "cost" }}`, min: '1' });
   });
 
   it('accepts the other quote style and entities without diagnostics', () => {

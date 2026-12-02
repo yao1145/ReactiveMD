@@ -200,10 +200,6 @@ export const LOCAL_DIAGNOSTIC_MESSAGES = {
     en: 'Attributes must be separated by whitespace.',
     zh: '属性之间必须用空白分隔。',
   },
-  'attribute.quoteInInterpolation': {
-    en: 'A quote inside {{ }} closes attribute {name} early. Use the other quote style or an entity such as &quot; in the expression.',
-    zh: '{{ }} 内的引号会提前结束属性 {name}。请在表达式中使用另一种引号或 &quot; 等实体。',
-  },
   'budget.tagName': {
     en: 'Tag name exceeds the {limit}-character limit.',
     zh: '标签名超过 {limit} 个字符的上限。',
@@ -858,7 +854,6 @@ export const LOCAL_DIAGNOSTIC_TEMPLATE_ALIASES = {
   'local.attribute.closing-quote': 'attribute.valueUnclosed',
   'local.attribute.duplicate': 'attribute.duplicate',
   'local.attribute.separator': 'attribute.separator',
-  'local.attribute.interpolation-quote': 'attribute.quoteInInterpolation',
   'local.attribute.unknown.suggestion': 'attribute.unknownSuggestion',
   'local.attribute.unknown': 'attribute.unknownPlain',
   'local.attribute.color': 'attribute.color',
