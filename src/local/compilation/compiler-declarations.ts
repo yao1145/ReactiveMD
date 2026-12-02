@@ -25,7 +25,7 @@ import { openingTag } from './compiler-attributes';
 import { authoredDatasetRange } from './compiler-expressions';
 import { datasetSymbol, isMacroSymbol, MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
 import { resolveComputationGraph, type ComputationInput } from '../evaluation/computations';
-import { datasetCellKey } from '../evaluation/dataset';
+import { datasetValues } from '../evaluation/dataset';
 import { readDatasetTable } from './compiler-tables';
 import type { ReportForNode } from './compiler-embedding';
 import { MAX_LOCAL_ARRAY_LENGTH } from '../../contracts/limits';
@@ -320,12 +320,12 @@ function readDataset(
     report('local.dataset.key', { key: 'dataset.key', params: { column: key } }, attrs!.key.offset);
     return;
   }
-  if (shape.rows.length * shape.header.length > MAX_LOCAL_ARRAY_LENGTH / 2) {
+  const value = datasetValues(shape.header, keyIndex);
+  if (value.length + shape.rows.length * shape.header.length > MAX_LOCAL_ARRAY_LENGTH) {
     report('local.budget.dataset', { key: 'dataset.budget' }, start, end);
     return;
   }
   const rows = new Set<string>();
-  const cells: [string, string][] = [];
   for (const row of shape.rows) {
     const invalid = row.find(hasInterpolation);
     if (invalid) {
@@ -333,16 +333,15 @@ function readDataset(
       return;
     }
     const keyCell = row[keyIndex];
-    const rowKey = plainText(keyCell).trim();
+    const cells = row.map(cell => plainText(cell).trim());
+    const rowKey = cells[keyIndex];
     if (!rowKey || rows.has(rowKey)) {
       report('local.dataset.row-key', { key: 'dataset.rowKey' }, keyCell.range.start, keyCell.range.end);
       return;
     }
     rows.add(rowKey);
-    row.forEach((cell, index) => cells.push([datasetCellKey(rowKey, shape.header[index]), plainText(cell).trim()]));
+    for (const cell of cells) value.push(cell);
   }
-  cells.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-  const value = cells.flat();
   const budget = localValueBudgetError(value);
   if (budget) {
     report('local.budget.dataset', { key: 'dataset.budget' }, start, end);

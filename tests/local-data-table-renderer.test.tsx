@@ -473,9 +473,9 @@ describe('data-table through the compiled document path', () => {
       '| bikes | Sam | right |',
       '</dataset>',
       '',
-      '<data-table label="Rows" rows="{{ [lookup(stations, \'bikes\', \'id\')] }}" key="{{ item }}"',
-      ' row-align="{{ lookup(stations, item, \'Align\') }}">',
-      '<column label="Lead" value="{{ lookup(stations, item, \'Lead\') }}">',
+      '<data-table label="Rows" rows="{{ column(stations, \'id\') }}" key="{{ item }}"',
+      ' row-align="{{ column(stations, \'Align\')[index] }}">',
+      '<column label="Lead" value="{{ row(stations, item)[1] }}">',
       '</data-table>',
     ].join('\n'));
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));

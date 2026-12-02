@@ -443,7 +443,17 @@ Lead: {{ lookup(stations, 'bikes', 'Lead') }}.
 
 Header names and row keys must be nonempty and unique within their respective groups. Cells contain static text and are read as trimmed plain text.
 
-In `lookup(dataset, rowKey, columnName)`, the first argument is a dataset name and the other two are string expressions. A missing row or column returns `null`. An existing empty cell returns an empty string. Dataset names support forward references and have their own namespace. Datasets use the expression array and character budgets.
+Use the dataset name as the first argument. Dataset names have their own namespace and support forward references. A numeric selector gives a zero-based position. A string selector matches a row key or column header according to its argument position.
+
+| Call | Result |
+| --- | --- |
+| `row(stations, 0)` or `row(stations, 'bikes')` | String list in header order, including the key column |
+| `column(stations, 2)` or `column(stations, 'Lead')` | String list in source row order |
+| `lookup(stations, 0, 2)` or `lookup(stations, 'bikes', 'Lead')` | Cell text, or `null` if the row or column is missing |
+| `lookup(stations, 0)` | The row at position 0 |
+| `lookup(stations, 'Lead')` | The column with the header `Lead` |
+
+`lookup` takes numeric or string literals as selectors. To use a binding such as `selected`, write `row(stations, selected)[2]` or `column(stations, 'Lead')[selectedIndex]`. A missing row or column returns an empty list when the call selects a whole row or column. An existing empty cell returns an empty string. Datasets share the expression array and character budgets.
 
 ## 6. Inputs and parameter panels
 

@@ -157,9 +157,9 @@ describe('generated chart rows', () => {
       '| bikes | Bikes | 8 |',
       '</dataset>',
       '',
-      '<chart kind="bar" rows="{{ [\'bikes\'] }}" x="Station" y="Jobs" key="Station" bind="picked" initial="Bikes">',
-      '<column label="Station" value="{{ lookup(stations, item, \'Name\') }}">',
-      '<column label="Jobs" value="{{ number(lookup(stations, item, \'Jobs\') ?? \'0\') }}">',
+      '<chart kind="bar" rows="{{ column(stations, \'id\') }}" x="Station" y="Jobs" key="Station" bind="picked" initial="Bikes">',
+      '<column label="Station" value="{{ row(stations, item)[1] }}">',
+      '<column label="Jobs" value="{{ number(row(stations, item)[2] ?? \'0\') }}">',
       '</chart>',
     ].join('\n');
     const { document, runtime } = compile(source);

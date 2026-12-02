@@ -376,8 +376,8 @@ describe('renameLocalBinding', () => {
     expect(renameLocalBinding(sourceOnly, 'total', 'item').source).toContain('map([item, 9], item)');
   });
 
-  it('keeps lookup dataset names separate from same-named bindings', () => {
-    const lookup = [
+  it('keeps dataset names separate from same-named bindings', () => {
+    const source = [
       '<input bind="stations" label="Station" initial="one">',
       '',
       '<dataset name="stations" key="ID">',
@@ -388,13 +388,13 @@ describe('renameLocalBinding', () => {
       '',
       '</dataset>',
       '',
-      "{{ lookup(stations, stations, 'Label') }}",
+      '{{ row(stations, stations)[1] }}',
     ].join('\n');
-    expect(compileLocal(lookup).ok).toBe(true);
-    const result = renameLocalBinding(lookup, 'stations', 'stationKey');
+    expect(compileLocal(source).ok).toBe(true);
+    const result = renameLocalBinding(source, 'stations', 'stationKey');
     expect(result.edits).toHaveLength(2);
     expect(result.source).toContain('<dataset name="stations"');
-    expect(result.source).toContain("lookup(stations, stationKey, 'Label')");
+    expect(result.source).toContain('row(stations, stationKey)[1]');
     expect(compileLocal(result.source).ok).toBe(true);
   });
 

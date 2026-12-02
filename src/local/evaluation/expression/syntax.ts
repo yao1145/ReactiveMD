@@ -2,6 +2,7 @@ import {
   BUILTIN_SET,
   CONSTANTS,
   FORBIDDEN_NAMES,
+  isDatasetFunction,
   LocalExpressionError,
   MAX_AST_DEPTH,
   MAX_AST_NODES,
@@ -10,6 +11,7 @@ import {
   MAX_TRANSFORM_DEPTH,
   RESERVED_NAMES,
   type BuiltinName,
+  type DatasetFunctionName,
 } from './values';
 import type { LocalValue } from '../../types';
 import { datasetSymbol, MACRO_SYMBOL_PATTERN } from './internal-names';
@@ -192,7 +194,7 @@ const ARITY: Readonly<Record<BuiltinName, readonly [number, number]>> = {
   trim: [1, 1], lower: [1, 1], upper: [1, 1], startsWith: [2, 2],
   endsWith: [2, 2], replace: [3, 3], slice: [2, 3], ifBlank: [2, 2],
   dateCompare: [2, 2], dateDiff: [2, 3], dateAdd: [2, 3], formatDate: [1, 2],
-  filter: [2, 2], map: [2, 2], sortBy: [2, 3], lookup: [3, 3],
+  filter: [2, 2], map: [2, 2], sortBy: [2, 3], lookup: [2, 3], row: [2, 2], column: [2, 2],
 };
 
 type TransformName = 'filter' | 'map' | 'sortBy';
@@ -440,15 +442,32 @@ export class Parser {
     return args;
   }
 
-  private parseLookupArguments(depth: number): Ast[] {
+  private parseDatasetArguments(call: DatasetFunctionName, depth: number): Ast[] {
+    if (this.isPunct(')')) return [];
     const token = this.next();
     if (token.kind !== 'ident' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(token.value)) {
-      throw new LocalExpressionError('expression-syntax', 'The first argument to lookup must be a dataset name.', token.start);
+      throw new LocalExpressionError('expression-syntax', `The first argument to ${call} must be a dataset name.`, token.start);
     }
     const name = datasetSymbol(token.value);
     this.trackReference(name, token.start);
-    this.expect(',');
-    return [this.node({ kind: 'reference', name, start: token.start }, depth + 1, token.start), ...this.parseArguments(depth)];
+    const args = [this.node({ kind: 'reference', name, start: token.start }, depth + 1, token.start)];
+    while (this.isPunct(',')) {
+      this.next();
+      args.push(call === 'lookup' ? this.parseLookupSelector(depth + 1) : this.parseConditional(depth + 1));
+    }
+    return args;
+  }
+
+  private parseLookupSelector(depth: number): Ast {
+    const start = this.peek().start;
+    const sign = this.isPunct('-') || this.isPunct('+') ? this.next().value : undefined;
+    const token = this.next();
+    if ((token.kind !== 'number' && (token.kind !== 'string' || sign !== undefined)) ||
+        (!this.isPunct(',') && !this.isPunct(')'))) {
+      throw new LocalExpressionError('expression-syntax', 'Function lookup requires a numeric or string literal selector.', start);
+    }
+    const value = token.kind === 'number' ? (sign === '-' ? -1 : 1) * token.number! : token.value;
+    return this.node({ kind: 'literal', value, start }, depth, start);
   }
 
   private trackReference(name: string, start: number): void {
@@ -526,7 +545,7 @@ export class Parser {
           throw new LocalExpressionError('expression-unknown-function', `Unknown function "${name}".`, token.start);
         }
         this.next();
-        const args = name === 'lookup' ? this.parseLookupArguments(depth)
+        const args = isDatasetFunction(name) ? this.parseDatasetArguments(name, depth)
           : TRANSFORM_NAMES.has(name) ? this.parseTransformArguments(name as TransformName, token.start, depth)
             : this.parseArguments(depth);
         this.expect(')');

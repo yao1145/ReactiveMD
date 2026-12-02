@@ -1,7 +1,7 @@
 import type { LocalNode, SourceRange } from '../types';
 import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
 import { HTML_TABLE_NAMES } from '../html/html-table';
-import { LocalExpressionError, MAX_EXPRESSION_LENGTH, RESERVED_NAMES } from '../evaluation/expression/values';
+import { isDatasetFunction, LocalExpressionError, MAX_EXPRESSION_LENGTH, RESERVED_NAMES } from '../evaluation/expression/values';
 import { datasetName } from '../evaluation/expression/internal-names';
 import { Parser } from '../evaluation/expression/syntax';
 
@@ -288,7 +288,7 @@ function approximateExpressionIdentifiers(source: string, start: number, end: nu
       let lookahead = index;
       while (lookahead < end && isWhitespace(source[lookahead])) lookahead += 1;
       if (lookahead < end && source[lookahead] === '(') {
-        hasScopedCall ||= name === 'filter' || name === 'map' || name === 'sortBy' || name === 'lookup';
+        hasScopedCall ||= name === 'filter' || name === 'map' || name === 'sortBy' || isDatasetFunction(name);
         continue;
       }
       if (name === 'true' || name === 'false' || name === 'null' || name === 'pi' || name === 'e') continue;

@@ -230,10 +230,13 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
       const args = ast.args.map((arg) => inferAst(arg, env));
       switch (ast.name) {
         case 'lookup':
-          requireKind(args[0], 'array', ast.start, 'Function lookup requires a dataset');
-          requireKind(args[1], 'string', ast.args[1].start, 'Function lookup requires a string row key');
-          requireKind(args[2], 'string', ast.args[2].start, 'Function lookup requires a string column name');
-          return 'string';
+        case 'row':
+        case 'column':
+          requireKind(args[0], 'array', ast.args[0].start, `Function ${ast.name} requires a dataset`);
+          if (args[1] !== 'string' && args[1] !== 'number') {
+            typeError(`Function ${ast.name} requires a numeric or string selector.`, ast.args[1].start);
+          }
+          return args.length === 3 ? 'string' : 'array';
         case 'abs':
         case 'sqrt':
         case 'floor':
