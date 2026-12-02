@@ -16,7 +16,7 @@ import {
 } from './view-render-context';
 import type { LocalNode, LocalRuntime, LocalValue } from '../../../local/types';
 import { localHtmlAlign, localHtmlLinkRel } from '../../../contracts/html-names';
-import { createElement, Fragment, memo, useMemo, type ReactNode } from 'react';
+import { createElement, Fragment, memo, useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { tableNumericColumns } from '../table/table-numeric-columns';
 import { HTML_TABLE_NAMES } from '../../../local/html/html-table';
 import { VisualFrame } from '../../../components/shared/visual-frame';
@@ -162,6 +162,37 @@ const LocalBlock = memo(function LocalBlock({ node, index, visible, env, conditi
   return renderNode(env, node, index, visible, true, condition);
 }, blockPropsEqual);
 
+const emptySubscription = () => () => {};
+const emptySnapshot = () => null;
+
+/** Keep the same outer block when a document edit changes subscription eligibility. */
+const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & { dependencies?: NodeDependencies }) {
+  const { env, node, dependencies = null } = props;
+  const subscriptions = env.blockSubscriptions;
+  const subscribe = useCallback(
+    (listener: () => void) => subscriptions?.subscribe(dependencies, listener) ?? emptySubscription(),
+    [subscriptions, dependencies],
+  );
+  const getSnapshot = subscriptions?.getSnapshot ?? emptySnapshot;
+  const snapshot = useSyncExternalStore(subscriptions ? subscribe : emptySubscription, getSnapshot, getSnapshot);
+  if (!subscriptions) return <LocalBlock {...props} />;
+
+  let resetTokens: ReadonlyMap<string, number> | undefined;
+  try { resetTokens = subscriptions.getResetTokens(); } catch { /* Use a wildcard when the runtime is unavailable. */ }
+  const depValues = dependencies === null || snapshot === null || !resetTokens
+    ? null : dependencies.map(key => snapshot.state[key]);
+  return <LocalBlock {...props} depValues={depValues} resetToken={resetTokens?.get(node.id) ?? 0} />;
+}, (previous, next) => {
+  if (!previous.env.blockSubscriptions && !next.env.blockSubscriptions) {
+    return blockPropsEqual(previous, next);
+  }
+  return previous.env === next.env
+    && previous.node === next.node
+    && previous.index === next.index
+    && previous.visible === next.visible
+    && previous.dependencies === next.dependencies;
+});
+
 function LocalBranchProvider({ elseId, selection, children }: {
   elseId: string;
   selection: boolean | null;
@@ -202,6 +233,7 @@ export function renderNodes(
   nodes: LocalNode[] | undefined,
   visible: boolean,
   block = true,
+  root = false,
 ): ReactNode {
   if (!nodes || nodes.length === 0) return null;
   const definitionFor = (name: string) => env.definitions.get(name);
@@ -216,13 +248,27 @@ export function renderNodes(
   }
   // Inline content gets no boundary: it is recreated inside its owning block.
   if (!block) return nodes.map((node, index) => renderNode(env, node, index, visible, false));
+  if (root && env.blockSubscriptions) {
+    return nodes.map((node, index) => (
+      <LocalRootBlock
+        key={nodeKey(env, node, index)}
+        node={node}
+        index={index}
+        visible={visible}
+        env={env}
+        dependencies={env.dependencies.get(node.id)}
+        depValues={null}
+        resetToken={0}
+      />
+    ));
+  }
   // Read the snapshot once per call; an unreadable snapshot makes every block
   // in this batch a wildcard, exactly like an undecidable dependency entry.
   let currentState: Readonly<Record<string, LocalValue>> | null = null;
   let resetTokens: ReadonlyMap<string, number> | null = null;
   try {
     currentState = env.runtime.snapshot().state;
-    resetTokens = collectSubtreeResetTokens(env.runtime);
+    resetTokens = env.blockSubscriptions?.getResetTokens() ?? collectSubtreeResetTokens(env.runtime);
   } catch {
     currentState = null;
   }
@@ -232,8 +278,9 @@ export function renderNodes(
     const depValues = deps == null || state === null || resetTokens === null
       ? null : deps.map((key) => state[key]);
     const resetToken = resetTokens?.get(node.id) ?? 0;
+    const Block = root ? LocalRootBlock : LocalBlock;
     return (
-      <LocalBlock
+      <Block
         key={nodeKey(env, node, index)}
         node={node}
         index={index}

@@ -57,7 +57,7 @@ import { localHtmlSandbox, sanitizeLocalHtmlDocument } from '../../../local/html
 import { intersectCapabilityPolicy } from '../../../local/configuration/capability-policy';
 import { DEFAULT_MAX_LOCAL_SYNTAX_NODES } from '../../../contracts/limits';
 import { assertExtensionProps } from './view-render-context';
-import { beginLocalComponentRender } from '../../component-api';
+import { beginLocalComponentRender, isConditionalBranch } from '../../component-api';
 import { getLocalComponentRegistry } from '../../../assemblies/default-registry';
 import {
   diagnosticsSignature,
@@ -75,7 +75,7 @@ import {
 } from './view-revision';
 import { createHeadingAnchors } from '../../../local/parsing/heading-anchors';
 import { collectLocalFootnotes } from '../../../local/parsing/footnotes';
-import { bindLocalNetworkExternals } from '../../../local/runtime/runtime';
+import { bindLocalNetworkExternals, localRuntimeResetRevision } from '../../../local/runtime/runtime';
 import type { LocalComponentDefinition } from '../../../sdk/types';
 import { validateLocalDocumentConfig } from '../../../assemblies/default-config';
 import { validateLocalComponentContracts } from '../../../export/requirements';
@@ -83,6 +83,7 @@ import { useResolvedColorScheme } from './use-color-scheme';
 import { useStableValidation } from './validation-state';
 import { LocalViewContext, type RenderEnv } from './view-render-context';
 import { EndnotesView, renderNodes } from './render-nodes';
+import { createLocalBlockSubscriptions } from './view-subscriptions';
 import { useAuthorScript } from './use-author-script';
 import { scopeAuthorStyles } from '../../../local/css/author-css';
 import { RenderLifecycle } from '../../render-lifecycle';
@@ -599,26 +600,41 @@ function LocalDocumentViewLocal({
     if (theme.diagnostics.length > 0 || hadPrevious) report(theme.diagnostics);
   }, [theme, report]);
 
+  const subscriptions = useMemo(() => createLocalBlockSubscriptions(runtime), [runtime]);
+  // Conditional siblings, validation, footnotes and host output can share
+  // presentation state across root blocks. Keep their document subscription.
+  const blockSubscriptions = useMemo(() => (
+    renderedMode === 'interactive'
+    && localRuntimeResetRevision(runtime) !== undefined
+    && !hostRenderer
+    && !document.extensions
+    && !document.validations?.length
+    && !footnotes.entries.length
+    && !document.nodes.some(node => isConditionalBranch(node, 'else', name => definitions.get(name)))
+      ? subscriptions
+      : undefined
+  ), [renderedMode, runtime, hostRenderer, document, footnotes, definitions, subscriptions]);
+
   const subscribe = useCallback(
     (listener: () => void) => {
+      if (blockSubscriptions) return () => {};
       try {
         return runtime.subscribe(listener);
       } catch {
         return () => {};
       }
     },
-    [runtime],
+    [runtime, blockSubscriptions],
   );
   const getSnapshot = useCallback(() => {
+    if (blockSubscriptions) return EMPTY_SNAPSHOT;
     try {
       return runtime.snapshot();
     } catch {
       return EMPTY_SNAPSHOT;
     }
-  }, [runtime]);
+  }, [runtime, blockSubscriptions]);
 
-  // A single subscription drives the whole document. Every control reads the
-  // current snapshot through runtime.get during the resulting render.
   useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   // Advisory rules are read after the subscription so the hints reflect the
@@ -663,12 +679,13 @@ function LocalDocumentViewLocal({
       locale,
       mode: renderedMode,
       dependencies: dependencyIndex,
+      blockSubscriptions,
       footnotes,
       sourceNavigation,
       validation,
       report,
     }),
-    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, footnotes, sourceNavigation, validation, report],
+    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, blockSubscriptions, footnotes, sourceNavigation, validation, report],
   );
 
   // Revision-independent deps keep this closure and the provider value stable
@@ -737,7 +754,7 @@ function LocalDocumentViewLocal({
               ))}
             </div>
           ) : null}
-          {render(document.nodes, true)}
+          {renderNodes(env, document.nodes, true, true, true)}
           {footnotes.entries.length > 0 ? (
             <EndnotesView
               entries={footnotes.entries}

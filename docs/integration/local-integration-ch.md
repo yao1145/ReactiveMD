@@ -548,6 +548,10 @@ scheduler.schedule(source);
 
 `onResult` 接收 `LocalCompileOutcome`（`source`、`result`、`duration`、`mode`、`sourcePhase`），`onPendingChange` 报告是否仍有排队或进行中的任务，`dispose()` 停止计时器、终止 Worker，并阻止之后的回调。
 
+`schedule(source, options, hint, phase, dispatch)` 的第五个参数接受 `LocalCompileScheduleOptions`。复用 Worker 时，用 `documentId` 隔离文档会话和补丁基线，编译结果会携带同一 ID。首次提交源码可用 `immediate` 直接派发。用 `includeAuthorAnalysis` 为单次任务请求作者分析。
+
+`cancel()` 清除排队任务，丢弃正在执行的任务结果，并保留 Worker。Worker 空闲后，下一次任务会发送完整源码。退出工作区时调用 `dispose()`。
+
 ### 其他核心导出
 
 - `LOCAL_SYNTAX_VERSION`：当前为字面量 `'local-draft-4'`。用它记录文档所用的语法修订。

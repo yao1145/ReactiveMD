@@ -1,4 +1,5 @@
 import type {LocalCompileResult} from '../types';
+import {setPlainDataProperty} from './compiled-data';
 
 export interface SharedDataResult<T>{value:T;reused:number;created:number}
 const ordinaryObjects=new WeakSet<object>();
@@ -14,7 +15,7 @@ export function shareCompiledData<T>(previous:T|undefined,next:T):SharedDataResu
   const pending:Frame[]=[];
   const assign=(parent:Frame|undefined,key:string|undefined,value:unknown)=>{
     if(!parent)return;
-    Object.defineProperty(parent.output,key!,{value,enumerable:true,writable:true,configurable:true});
+    setPlainDataProperty(parent.output,key!,value);
     if(!parent.old||!Object.hasOwn(parent.old,key!)||parent.old[key!]!==value)parent.equal=false;
   };
   const begin=(before:unknown,after:unknown,parent?:Frame,key?:string):unknown=>{
@@ -28,11 +29,8 @@ export function shareCompiledData<T>(previous:T|undefined,next:T):SharedDataResu
     const keys=Object.keys(after),oldKeys=old?Object.keys(old):[];
     const output:Record<string,unknown>=array?new Array((after as unknown[]).length) as unknown as Record<string,unknown>:{};
     seen.set(after,output);
-    // A source insertion can change node numbering. Prefer stable node ids
-    // while still comparing all published fields before sharing an object.
-    const byId=array&&Array.isArray(before)?new Map(before.filter(n=>n&&typeof n==='object'&&typeof n.id==='string').map(n=>[n.id,n])):undefined;
     const equal=!!old&&keys.length===oldKeys.length&&(!array||(before as unknown[]).length===(after as unknown[]).length);
-    pending.push({before,after,old,keys,index:0,output,equal,byId,parent,key});
+    pending.push({before,after,old,keys,index:0,output,equal,parent,key});
     return output;
   };
   let value=begin(previous,next);
@@ -40,8 +38,14 @@ export function shareCompiledData<T>(previous:T|undefined,next:T):SharedDataResu
     const frame=pending[pending.length-1];
     if(frame.index<frame.keys.length){
       const key=frame.keys[frame.index++],child=(frame.after as Record<string,unknown>)[key];
-      const prior=frame.byId&&child&&typeof child==='object'&&typeof (child as {id?:unknown}).id==='string'
-        ?frame.byId.get((child as {id:string}).id):frame.old?.[key];
+      let prior=frame.old?.[key];
+      // Only node arrays need an id index. Arrays such as dependencies, colors
+      // and alignments can continue comparing their entries by position.
+      if(Array.isArray(frame.before)&&Array.isArray(frame.after)&&child&&typeof child==='object'
+        &&typeof (child as {id?:unknown}).id==='string'){
+        frame.byId??=new Map(frame.before.filter(n=>n&&typeof n==='object'&&typeof n.id==='string').map(n=>[n.id,n]));
+        prior=frame.byId.get((child as {id:string}).id);
+      }
       const depth=pending.length,result=begin(prior,child,frame,key);
       if(pending.length===depth)assign(frame,key,result);
       continue;
@@ -64,9 +68,22 @@ export function shareCompiledData<T>(previous:T|undefined,next:T):SharedDataResu
 /** Lightweight identity index for diagnostics/benchmarking, without publishing it. */
 export function countSharedNodes(previous:LocalCompileResult|null,next:LocalCompileResult):number {
   if(!previous?.ok||!next.ok)return 0;
-  const old=new Set<object>(),stack=[...previous.document.nodes];
-  while(stack.length){const node=stack.pop()!;old.add(node);if(node.children)stack.push(...node.children);}
-  let count=0;const current=[...next.document.nodes];
-  while(current.length){const node=current.pop()!;if(old.has(node))count++;if(node.children)current.push(...node.children);}
+  let old:Set<object>|undefined;
+  if(previous.document.nodes!==next.document.nodes){
+    old=new Set();
+    const stack=[...previous.document.nodes];
+    while(stack.length){
+      const node=stack.pop()!;
+      old.add(node);
+      if(node.children)for(const child of node.children)stack.push(child);
+    }
+  }
+  let count=0;
+  const current=[...next.document.nodes];
+  while(current.length){
+    const node=current.pop()!;
+    if(!old||old.has(node))count++;
+    if(node.children)for(const child of node.children)current.push(child);
+  }
   return count;
 }

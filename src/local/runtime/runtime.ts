@@ -107,6 +107,7 @@ interface RuntimeController {
   update(next: LocalDocument, notify: boolean): LocalRuntimeDocumentUpdate;
   restore(values: Readonly<Record<string, LocalValue>>): Diagnostic[];
   notify(): void;
+  getResetRevision(): number;
   bindNetworkExternals(session: NetworkSession, report?: (diagnostics: Diagnostic[]) => void): () => void;
 }
 
@@ -164,6 +165,11 @@ export function updateLocalRuntime(
 /** Flush a staged document update to subscribers after React commits. */
 export function notifyLocalRuntime(runtime: LocalRuntime): void {
   runtimeControllers.get(runtime)?.notify();
+}
+
+/** Ordinary binding writes keep this counter stable. Custom runtimes use the full view subscription. */
+export function localRuntimeResetRevision(runtime: LocalRuntime): number | undefined {
+  return runtimeControllers.get(runtime)?.getResetRevision();
 }
 
 /** Connect a view-scoped network session to a ReactiveMD runtime. */
@@ -279,6 +285,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
   let validationCache: { revision: number; diagnostics: readonly Diagnostic[] } | null = null;
   const listeners = new Set<() => void>();
   const tokens = new Map<string, number>();
+  let resetRevision = 0;
 
   const ensure = (): void => {
     if (disposed) throw new Error('The local interaction runtime has been disposed.');
@@ -913,6 +920,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         next[key] = cloneValue(binding.initial);
       }
       for (const id of ids) tokens.set(id, (tokens.get(id) ?? 0) + 1);
+      resetRevision += 1;
       commit(next);
     },
 
@@ -954,6 +962,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
   runtimeControllers.set(runtime, {
     update,
     restore: values => writeParameters(values, true),
+    getResetRevision: () => resetRevision,
     bindNetworkExternals,
     notify() {
       if (disposed) return;

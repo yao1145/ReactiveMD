@@ -81,6 +81,7 @@ export type {
   LocalCompileWorker,
   LocalCompileMode,
   LocalCompileOutcome,
+  LocalCompileScheduleOptions,
   LocalCompileSchedulerOptions,
   LocalCompileWorkerScope,
   LocalCompilePatchRequest,LocalCompileWorkerRequest,LocalCompilePatchResponse,

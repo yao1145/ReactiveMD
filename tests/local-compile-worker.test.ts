@@ -75,6 +75,77 @@ describe('LocalCompileScheduler', () => {
     expect(worker.messages[0].source).toBe('three');
   });
 
+  it('dispatches a requested first compile immediately without altering the source phase or edit delay', () => {
+    const { worker, results, scheduler } = setup({ delay: 20 });
+    scheduler.schedule('first', undefined, undefined, undefined, { immediate: true, documentId: 'example:first' });
+    const first = worker.messages[0];
+    expect(first).toMatchObject({ source: 'first', documentId: 'example:first' });
+    expect(first).not.toHaveProperty('sourcePhase');
+    worker.receive({ ...negotiatedResponse(first, okResult('first')), documentId: 'example:first' });
+    expect(results[0]).toMatchObject({ source: 'first', documentId: 'example:first' });
+    scheduler.schedule('edited', undefined, undefined, undefined, { documentId: 'example:first' });
+    vi.advanceTimersByTime(19);
+    expect(worker.requests).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(patchRequest(worker.requests[1]).documentId).toBe('example:first');
+    scheduler.dispose();
+  });
+
+  it('cancels a loading document and keeps the worker for a fresh baseline', () => {
+    const { worker, results, pending, scheduler, createWorker } = setup();
+    scheduler.schedule('same source', { enableJavaScript: true }, undefined, undefined, {
+      immediate: true, documentId: 'granted', includeAuthorAnalysis: true,
+    });
+    const first = worker.messages[0];
+    expect(first).toMatchObject({ documentId: 'granted', includeAuthorAnalysis: true });
+    scheduler.schedule('discarded queued edit', undefined, undefined, undefined, { documentId: 'granted' });
+    scheduler.cancel();
+    expect(pending.at(-1)).toBe(false);
+    expect(worker.terminated).toBe(false);
+
+    scheduler.schedule('same source', { enableJavaScript: false }, undefined, undefined, {
+      immediate: true, documentId: 'denied', includeAuthorAnalysis: false,
+    });
+    expect(worker.requests).toHaveLength(1);
+    worker.receive({ ...negotiatedResponse(first, okResult('same source')), documentId: 'granted' });
+    expect(results).toHaveLength(0);
+    expect(worker.requests).toHaveLength(2);
+    const second = worker.messages[1];
+    expect(second).toMatchObject({ source: 'same source', documentId: 'denied', options: { enableJavaScript: false } });
+    expect(second).not.toHaveProperty('includeAuthorAnalysis');
+    expect(second.id).toBeGreaterThan(first.id);
+    worker.receive({ ...negotiatedResponse(first, okResult('same source')), documentId: 'granted' });
+    worker.receive({ ...negotiatedResponse(second, okResult('same source')), documentId: 'denied' });
+    expect(results.map(outcome => outcome.documentId)).toEqual(['denied']);
+    expect(createWorker).toHaveBeenCalledTimes(1);
+    scheduler.dispose();
+  });
+
+  it('does not fallback-compile a retired request if its Worker fails', () => {
+    const { worker, results, scheduler, fallbackCompile } = setup();
+    scheduler.schedule('retired', undefined, undefined, undefined, { immediate: true });
+    scheduler.cancel();
+    worker.fail('worker crashed after cancellation');
+    expect(fallbackCompile).not.toHaveBeenCalled();
+    scheduler.schedule('current', undefined, undefined, undefined, { immediate: true, documentId: 'current' });
+    expect(fallbackCompile).toHaveBeenCalledExactlyOnceWith('current');
+    expect(results[0]).toMatchObject({ source: 'current', documentId: 'current', mode: 'fallback' });
+    scheduler.dispose();
+  });
+
+  it('dispatches same-source analysis requested while a preview-only compile is in flight', () => {
+    const { worker, results, scheduler } = setup();
+    const dispatch = { documentId: 'document', immediate: true };
+    scheduler.schedule('same', undefined, undefined, undefined, dispatch);
+    const first = worker.messages[0];
+    scheduler.schedule('same', undefined, undefined, undefined, { ...dispatch, includeAuthorAnalysis: true });
+    expect(worker.requests).toHaveLength(1);
+    worker.receive({ ...negotiatedResponse(first, okResult('same')), documentId: 'document' });
+    expect(results).toHaveLength(0);
+    expect(worker.requests[1]).toMatchObject({ documentId: 'document', includeAuthorAnalysis: true });
+    scheduler.dispose();
+  });
+
   it('keeps one in-flight job and one pending job, discarding superseded results', () => {
     const { worker, results, pending, scheduler } = setup();
     scheduler.schedule('first');
@@ -1126,9 +1197,9 @@ class BridgedWorker implements LocalCompileWorker {
   private readonly scope: FakeScope;
   private readonly control: LocalCompileWorkerControl;
 
-  constructor() {
+  constructor(maxDocuments?: number) {
     this.scope = createScope();
-    this.control = startLocalCompileWorker(this.scope);
+    this.control = startLocalCompileWorker(this.scope, { maxDocuments });
     this.scope.postMessage = (message) => {
       this.onmessage?.({ data: message } as unknown as MessageEvent<LocalCompileResponse>);
     };
@@ -1175,6 +1246,38 @@ describe('scheduler and worker end-to-end patch-v1', () => {
       if (results[1].result.ok) {
         expect(results[1].result.document.source).toBe('hello **world** again');
       }
+    } finally {
+      scheduler.dispose();
+    }
+  });
+
+  it('isolates same-source documents and returns analysis on demand through one Worker', () => {
+    const worker = new BridgedWorker(1);
+    const post = vi.spyOn(worker, 'postMessage');
+    const results: LocalCompileOutcome[] = [];
+    const scheduler = new LocalCompileScheduler({
+      createWorker: () => worker,
+      onResult: outcome => results.push(outcome),
+    });
+    const source = '# Shared source\n\n<javascript>\nconst answer = 42;\n</javascript>';
+    const options = { enableJavaScript: true };
+    const dispatch = { immediate: true, documentId: 'granted' };
+    try {
+      scheduler.schedule(source, options, undefined, undefined, dispatch);
+      expect(results[0].result).toMatchObject({ ok: true, document: { capabilities: { scripts: [expect.anything()] } } });
+      expect(results[0].analysis).toBeUndefined();
+
+      scheduler.schedule(source, options, undefined, undefined, { ...dispatch, includeAuthorAnalysis: true });
+      expect(post.mock.calls[1][0]).toHaveProperty('edit');
+      expect(results[1].analysis).toBeDefined();
+      expect(results[1].documentId).toBe('granted');
+
+      scheduler.schedule(source, { enableJavaScript: false }, undefined, undefined, { ...dispatch, documentId: 'denied' });
+      expect(fullRequest(post.mock.calls[2][0])).toMatchObject({ source, documentId: 'denied' });
+      expect(results[2].documentId).toBe('denied');
+      const denied = results[2].result;
+      expect(denied.ok).toBe(true);
+      expect(denied.ok ? denied.document.capabilities?.scripts ?? [] : null).toHaveLength(0);
     } finally {
       scheduler.dispose();
     }

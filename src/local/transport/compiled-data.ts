@@ -1,3 +1,12 @@
+/** Write an ordinary own data property without invoking an inherited setter. */
+export function setPlainDataProperty(target: object, key: string, value: unknown): void {
+  if (!(key in target)) {
+    (target as Record<string, unknown>)[key] = value;
+  } else {
+    Object.defineProperty(target, key, { value, enumerable: true, configurable: true, writable: true });
+  }
+}
+
 /**
  * Publish compiler-owned data as ordinary records and arrays. Internal maps can
  * keep null prototypes; React Server Component props require ordinary records.
@@ -18,12 +27,9 @@ export function plainCompiledData<T>(value: T, preserveFrozen = true): T {
   const result = allocate(value);
   while (pending.length) {
     const {input, output} = pending.pop()!;
-    for (const [key, child] of Object.entries(input)) {
-      // Defining own data properties avoids invoking Object.prototype setters
-      // for keys such as __proto__, without dropping source dictionary entries.
-      Object.defineProperty(output, key, {
-        value: allocate(child), enumerable: true, configurable: true, writable: true,
-      });
+    const record = input as Record<string, unknown>;
+    for (const key of Object.keys(input)) {
+      setPlainDataProperty(output, key, allocate(record[key]));
     }
     if (preserveFrozen && Object.isFrozen(input)) Object.freeze(output);
   }

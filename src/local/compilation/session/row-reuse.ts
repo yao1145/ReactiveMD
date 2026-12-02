@@ -122,21 +122,21 @@ function sameSubtree(a: LocalNode, b: LocalNode, aBase: number, bBase: number): 
   return true;
 }
 
-/** Clone a subtree with shifted ranges, preserving every id. */
-function shiftNode(node: LocalNode, delta: number): LocalNode {
+/** Keep dependency IDs while reusing the subtree or relocating its ranges. */
+function reuseRowNode(node: LocalNode, delta: number, ids: Set<string>): LocalNode {
+  ids.add(node.id);
+  if (delta === 0) {
+    if (node.children) for (const child of node.children) reuseRowNode(child, 0, ids);
+    return node;
+  }
   const copy: LocalNode = {
     ...node,
     range: {start: node.range.start + delta, end: node.range.end + delta},
   };
   if (node.attrs) copy.attrs = {...node.attrs};
   if (node.align) copy.align = [...node.align];
-  if (node.children) copy.children = node.children.map((child) => shiftNode(child, delta));
+  if (node.children) copy.children = node.children.map((child) => reuseRowNode(child, delta, ids));
   return copy;
-}
-
-function collectIds(node: LocalNode, out: Set<string>): void {
-  out.add(node.id);
-  if (node.children) for (const child of node.children) collectIds(child, out);
 }
 
 /**
@@ -176,10 +176,8 @@ export function reuseFlatRows(previous: RowBlock | undefined, next: RowBlock): R
     const delta = row.node.range.start - oldRow.node.range.start;
     // Position unchanged: share the exact object. Position shifted: clone the
     // subtree with accurate UTF-16 ranges (identity cannot be shared).
-    const replacement = delta === 0 ? oldRow.node : shiftNode(oldRow.node, delta);
     reused += 1;
-    collectIds(replacement, reusedIds);
-    return replacement;
+    return reuseRowNode(oldRow.node, delta, reusedIds);
   });
   if (!reused) return;
 

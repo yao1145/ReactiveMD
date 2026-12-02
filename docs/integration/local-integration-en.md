@@ -563,6 +563,10 @@ scheduler.schedule(source);
 
 `onResult` receives `LocalCompileOutcome` (`source`, `result`, `duration`, `mode`, `sourcePhase`), `onPendingChange` reports whether work is queued or in flight, and `dispose()` stops the timer, terminates the worker and suppresses later callbacks.
 
+Use the fifth argument of `schedule(source, options, hint, phase, dispatch)` to set `LocalCompileScheduleOptions`. Set `documentId` to isolate document sessions and patch baselines when reusing a Worker. The outcome carries the same ID. Use `immediate` for the first source and `includeAuthorAnalysis` to request authoring data for an individual job.
+
+`cancel()` drops queued work and discards any in-flight result while retaining the Worker. The next job sends the full source once the Worker is available. Use `dispose()` when the host leaves the workspace.
+
 ### Other core exports
 
 - `LOCAL_SYNTAX_VERSION`: currently the literal `'local-draft-4'`. Use it to record the syntax revision a document uses.

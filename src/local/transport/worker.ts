@@ -214,6 +214,8 @@ export interface LocalCompileWorker {
 export type LocalCompileMode = 'worker' | 'fallback';
 
 export interface LocalCompileOutcome {
+  /** The document scope supplied for this job, if any. */
+  documentId?: string;
   analysis?: AuthorAnalysis;
   source: string;
   result: LocalCompileResult;
@@ -254,9 +256,20 @@ export interface LocalCompileSchedulerOptions {
   shareResults?: boolean;
 }
 
+export interface LocalCompileScheduleOptions {
+  /** Scope the Worker session and patch chain to this document. */
+  documentId?: string;
+  /** Dispatch as soon as the Worker is available, bypassing the edit debounce. */
+  immediate?: boolean;
+  /** Override the scheduler's author analysis default for this job. */
+  includeAuthorAnalysis?: boolean;
+}
+
 interface CompileJob {
   sourceRevision: number;
   traceId: string;
+  documentId?: string;
+  includeAuthorAnalysis: boolean;
   editHint?: LocalCompileEditHint;
   source: string;
   /** Copied at schedule time so later caller mutation cannot change permissions or host schemas. */
@@ -291,6 +304,7 @@ interface InFlightJob {
 }
 
 interface CompileBaseline {
+  documentId?: string;
   source: string;
   optionsKey: string;
   revision: number;
@@ -323,7 +337,7 @@ function createJob(
   source: string,
   options: LocalCompileOptions | undefined,
   sourcePhase?: LocalSourcePhase,
-): Omit<CompileJob, 'traceId' | 'sourceRevision'> {
+): Omit<CompileJob, 'traceId' | 'sourceRevision' | 'includeAuthorAnalysis'> {
   const snapshot = snapshotCompileOptions(options);
   // An unspecified phase keeps the legacy final request byte-for-byte; a
   // declared one travels as its own field and is echoed on the outcome.
@@ -355,6 +369,8 @@ function declaredOptionPhase(options: LocalCompileOptions | undefined): unknown 
 
 function sameJob(left: CompileJob, right: CompileJob): boolean {
   return left.source === right.source
+    && left.documentId === right.documentId
+    && left.includeAuthorAnalysis === right.includeAuthorAnalysis
     && left.optionsKey === right.optionsKey
     && left.sourcePhase === right.sourcePhase
     && left.explicitPhase === right.explicitPhase
@@ -458,8 +474,9 @@ export class LocalCompileScheduler {
    * deliver results, diagnostics or terminal traces.
    */
   private currentSourceRevision = 0;
+  private cancelledThroughSourceRevision = 0;
   private pending = false;
-  private fallbackSession: LocalCompileSession | null = null;
+  private fallbackSession: { documentId?: string; optionsKey: string; session: LocalCompileSession } | null = null;
   private disposed = false;
   private timeout: ReturnType<typeof setTimeout> | null = null;
   private readonly requestContexts = new Map<number, { traceId: string; sourceRevision: number }>();
@@ -506,17 +523,24 @@ export class LocalCompileScheduler {
    * `sourcePhase` is optional. Streaming snapshots keep the debounce; a
    * snapshot that explicitly declares `final` is dispatched immediately so it
    * can replace a queued intermediate one and settle as soon as any in-flight
-   * compile returns. Calls that declare no phase keep the historical debounce
-   * and wire shape.
+   * compile returns. Use `dispatch.immediate` to bypass the debounce while
+   * keeping the requested source phase.
    */
   schedule(
     source: string,
     options?: LocalCompileOptions,
     hint?: LocalCompileEditHint,
     sourcePhase?: LocalSourcePhase,
+    dispatch?: LocalCompileScheduleOptions,
   ): void {
     if (this.disposed) return;
-    const job = { ...createJob(source, options, sourcePhase), sourceRevision: this.nextSourceRevision++, traceId: createLocalTraceId() };
+    const job: CompileJob = {
+      ...createJob(source, options, sourcePhase),
+      documentId: dispatch?.documentId,
+      includeAuthorAnalysis: dispatch?.includeAuthorAnalysis ?? this.options.includeAuthorAnalysis === true,
+      sourceRevision: this.nextSourceRevision++,
+      traceId: createLocalTraceId(),
+    };
     this.currentSourceRevision = job.sourceRevision;
     if (this.inFlight && !sameJob(this.inFlight.job, job)) this.obsoleteRequestIds.add(this.inFlight.id);
     this.queued = job;
@@ -531,7 +555,8 @@ export class LocalCompileScheduler {
       this.baseline = null;
     }
     this.setPending(true);
-    if (job.sourcePhase === 'streaming' || !job.explicitPhase) {
+    if (this.queued !== job) return;
+    if (dispatch?.immediate !== true && (job.sourcePhase === 'streaming' || !job.explicitPhase)) {
       // Intermediate snapshots, and the historical calls that never declared a
       // phase, keep the existing debounce window.
       this.timer = setTimeout(() => {
@@ -539,10 +564,26 @@ export class LocalCompileScheduler {
         this.drain();
       }, this.delay);
     } else {
-      // An explicitly final snapshot never waits for the debounce; it may wait
-      // for an in-flight compile, whose result is then dropped because job
-      // identity differs by phase.
       this.drain();
+    }
+  }
+
+  /** Cancel pending results and start the next job with a full baseline on the same Worker. */
+  cancel(): void {
+    if (this.disposed) return;
+    const inFlight = this.inFlight;
+    const retiringFlight = inFlight !== null && !this.isCancelled(inFlight.job);
+    this.cancelledThroughSourceRevision = this.nextSourceRevision - 1;
+    this.currentSourceRevision = 0;
+    this.clearTimer();
+    this.queued = null;
+    this.resetProtocol();
+    this.fallbackSession?.session.dispose();
+    this.fallbackSession = null;
+    // Keep the transport slot and its timeout until the Worker finishes.
+    this.setPending(false);
+    if (retiringFlight && !this.disposed) {
+      this.traceWorker(inFlight, 'worker-cancel', { status: 'cancelled' });
     }
   }
 
@@ -550,7 +591,7 @@ export class LocalCompileScheduler {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    if (this.inFlight) {
+    if (this.inFlight && !this.isCancelled(this.inFlight.job)) {
       this.traceWorker(this.inFlight, 'worker-cancel', { status: 'disposed' });
       this.obsoleteRequestIds.add(this.inFlight.id);
     }
@@ -573,7 +614,7 @@ export class LocalCompileScheduler {
       }
     }
     this.pending = false;
-    this.fallbackSession?.dispose();
+    this.fallbackSession?.session.dispose();
     this.fallbackSession = null;
   }
 
@@ -619,14 +660,17 @@ export class LocalCompileScheduler {
     const usePatch = job.sourcePhase === 'final'
       && this.patchState === 'enabled'
       && baseline !== null
+      && baseline.documentId === job.documentId
       && baseline.optionsKey === job.optionsKey;
     const collectPerformance = this.options.observer?.onTrace ? { collectPerformance: true } : undefined;
+    const documentScope = job.documentId === undefined ? undefined : { documentId: job.documentId };
     const request: LocalCompileWorkerRequest = usePatch
       ? {
           traceId,
           requestId: id,
           sourceRevision,
           ...collectPerformance,
+          ...documentScope,
           id,
           protocol: LOCAL_RESULT_PATCH_PROTOCOL,
           baseRevision: baseline!.revision,
@@ -641,6 +685,7 @@ export class LocalCompileScheduler {
           requestId: id,
           sourceRevision,
           ...collectPerformance,
+          ...documentScope,
           id,
           source: job.source,
           ...(job.options === undefined ? {} : { options: job.options }),
@@ -672,7 +717,14 @@ export class LocalCompileScheduler {
     }, timeoutMs);
     this.traceWorker(flight, 'worker-request');
     if (this.disposed || this.inFlight !== flight) return;
-    if (this.options.includeAuthorAnalysis) request.includeAuthorAnalysis = true;
+    if (this.isCancelled(job)) {
+      clearTimeout(this.timeout);
+      this.timeout = null;
+      this.inFlight = null;
+      this.finishRun();
+      return;
+    }
+    if (job.includeAuthorAnalysis) request.includeAuthorAnalysis = true;
     try {
       worker.postMessage(request);
     } catch (error) {
@@ -707,8 +759,11 @@ export class LocalCompileScheduler {
         options?: LocalCompileOptions,
         sourcePhase?: LocalSourcePhase,
       ) => {
-        this.fallbackSession ??= createLocalCompileSession();
-        return this.fallbackSession.compile(source, options, sourcePhase);
+        if (this.fallbackSession?.documentId !== job.documentId || this.fallbackSession?.optionsKey !== job.optionsKey) {
+          this.fallbackSession?.session.dispose();
+          this.fallbackSession = { documentId: job.documentId, optionsKey: job.optionsKey, session: createLocalCompileSession() };
+        }
+        return this.fallbackSession.session.compile(source, options, sourcePhase);
       });
       // Keep the historical call shape for legacy jobs. A declared phase is
       // passed as the third argument; one- and two-argument callbacks ignore it.
@@ -759,7 +814,7 @@ export class LocalCompileScheduler {
       result,
       duration,
       mode: 'fallback',
-      ...(this.options.includeAuthorAnalysis ? { analysis: analyzeResult(job.source, job.options, result) } : {}),
+      ...(job.includeAuthorAnalysis ? { analysis: analyzeResult(job.source, job.options, result) } : {}),
       ...(job.options === undefined ? {} : { options: job.options }),
       ...phaseFields(job),
       metrics: { queueMs: safeDuration(started - job.scheduledAt) },
@@ -776,14 +831,26 @@ export class LocalCompileScheduler {
     return !this.disposed && job.sourceRevision === this.currentSourceRevision;
   }
 
+  private isCancelled(job: CompileJob): boolean {
+    return job.sourceRevision <= this.cancelledThroughSourceRevision;
+  }
+
   private receive(wireResponse: LocalCompileWorkerResponse): void {
     if (this.disposed) return;
     const inFlight = this.inFlight;
     if (!wireResponse) return;
+    if (inFlight && wireResponse.id === inFlight.id && this.isCancelled(inFlight.job)) {
+      if (this.timeout !== null) clearTimeout(this.timeout);
+      this.timeout = null;
+      this.inFlight = null;
+      this.finishRun();
+      return;
+    }
     if (inFlight && wireResponse.id === inFlight.id
       && ((wireResponse.requestId !== undefined && wireResponse.requestId !== inFlight.id)
         || (wireResponse.traceId !== undefined && wireResponse.traceId !== inFlight.traceId)
-        || (wireResponse.sourceRevision !== undefined && wireResponse.sourceRevision !== inFlight.sourceRevision))) {
+        || (wireResponse.sourceRevision !== undefined && wireResponse.sourceRevision !== inFlight.sourceRevision)
+        || wireResponse.documentId !== inFlight.job.documentId)) {
       this.reportStale(inFlight.id, inFlight.traceId, inFlight.sourceRevision, this.queued?.sourceRevision);
       this.handleWorkerFailure('The compile worker returned a response with a mismatched request context.');
       return;
@@ -791,7 +858,9 @@ export class LocalCompileScheduler {
     if (!inFlight || wireResponse.id !== inFlight.id) {
       if (Number.isSafeInteger(wireResponse.id) && wireResponse.id > 0 && this.obsoleteRequestIds.has(wireResponse.id)) {
         const context = this.requestContexts.get(wireResponse.id);
-        if (context) this.reportStale(wireResponse.id, context.traceId, context.sourceRevision, this.queued?.sourceRevision);
+        if (context && context.sourceRevision > this.cancelledThroughSourceRevision) {
+          this.reportStale(wireResponse.id, context.traceId, context.sourceRevision, this.queued?.sourceRevision);
+        }
       }
       return;
     }
@@ -848,6 +917,7 @@ export class LocalCompileScheduler {
             this.patchState = 'enabled';
             this.baseline = full.result.ok
               ? {
+                  documentId: job.documentId,
                   source: job.source,
                   optionsKey: job.optionsKey,
                   revision: full.revision,
@@ -878,6 +948,10 @@ export class LocalCompileScheduler {
       }
     }
     if (this.disposed) return;
+    if (this.isCancelled(job)) {
+      this.finishRun();
+      return;
+    }
     if (superseded) {
       this.obsoleteRequestIds.add(inFlight.id);
       this.reportStale(inFlight.id, inFlight.traceId, inFlight.sourceRevision, queued.sourceRevision);
@@ -897,7 +971,7 @@ export class LocalCompileScheduler {
           result,
           duration: safeDuration(response.ok ? response.duration : 0),
           mode,
-          ...(response.ok && this.options.includeAuthorAnalysis && validAnalysis(response.analysis, job.source.length) ? { analysis: response.analysis } : {}),
+          ...(response.ok && job.includeAuthorAnalysis && validAnalysis(response.analysis, job.source.length) ? { analysis: response.analysis } : {}),
           ...(job.options === undefined ? {} : { options: job.options }),
           ...phaseFields(job),
           metrics: {
@@ -966,6 +1040,7 @@ export class LocalCompileScheduler {
     const baseline = this.baseline;
     if (
       baseline === null
+      || baseline.documentId !== job.documentId
       || baseline.optionsKey !== job.optionsKey
       || !Number.isSafeInteger(response.revision)
       || response.revision <= baseline.revision
@@ -995,6 +1070,7 @@ export class LocalCompileScheduler {
       result = applied;
     }
     this.baseline = {
+      documentId: job.documentId,
       source: job.source,
       optionsKey: job.optionsKey,
       revision: response.revision,
@@ -1032,9 +1108,9 @@ export class LocalCompileScheduler {
     if (this.disposed) return;
     if (inFlight) this.traceWorker(inFlight, diagnostic.code === 'local.worker.timeout' ? 'worker-timeout' : 'worker-error', { code: diagnostic.code, durationMs: safeDuration(now() - inFlight.startedAt) });
     if (this.disposed) return;
-    emitLocalDiagnostic(this.options.observer, diagnostic);
+    if (inFlight === null || !this.isCancelled(inFlight.job)) emitLocalDiagnostic(this.options.observer, diagnostic);
     if (this.disposed) return;
-    if (inFlight && (this.queued === null || sameJob(this.queued, inFlight.job))) {
+    if (inFlight && !this.isCancelled(inFlight.job) && (this.queued === null || sameJob(this.queued, inFlight.job))) {
       if (this.queued !== null) {
         // The waiting edit compiles to the same source and options; the failed
         // request remains the current generation for its fallback run.
@@ -1072,7 +1148,7 @@ export class LocalCompileScheduler {
     if (this.disposed) return;
     this.drain();
     if (this.disposed) return;
-    this.setPending(this.timer !== null || this.inFlight !== null || this.queued !== null);
+    this.setPending(this.timer !== null || this.queued !== null || (this.inFlight !== null && !this.isCancelled(this.inFlight.job)));
   }
 
   private deliver(job: CompileJob, outcome: LocalCompileOutcome): void {
@@ -1091,7 +1167,7 @@ export class LocalCompileScheduler {
       emitLocalDiagnostic(this.options.observer, diagnostic);
     }
     if (!this.isCurrentJob(job)) return;
-    this.options.onResult({ ...outcome, result });
+    this.options.onResult({ ...outcome, result, ...(job.documentId === undefined ? {} : { documentId: job.documentId }) });
   }
 
   private traceWorker(

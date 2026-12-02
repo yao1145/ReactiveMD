@@ -101,6 +101,20 @@ interface Snapshot {
 }
 type Tracked = ReturnType<typeof compileLocalTracked>;
 
+/** Merge the already ordered Markdown and context blocks in source order. */
+function orderedBlocks(blocks: readonly Block[], context: readonly Block[]): readonly Block[] {
+  if (!context.length) return blocks;
+  if (!blocks.length) return context;
+  const ordered: Block[] = [];
+  let index = 0;
+  for (const block of blocks) {
+    while (index < context.length && context[index].from < block.from) ordered.push(context[index++]);
+    ordered.push(block);
+  }
+  while (index < context.length) ordered.push(context[index++]);
+  return ordered;
+}
+
 function allNodes(nodes: LocalNode[]): LocalNode[] {
   const result: LocalNode[] = [], stack = [...nodes].reverse();
   while (stack.length) {
@@ -122,7 +136,10 @@ function copyNodes(nodes: LocalNode[], delta: number, rename?: Map<string, strin
 }
 function dependencies(nodes: LocalNode[], document: LocalDocument, rename?: Map<string, string>): Dependencies {
   const result: Dependencies = Object.create(null);
-  for (const node of allNodes(nodes)) result[rename?.get(node.id) ?? node.id] = document.dependencies?.[node.id] ?? null;
+  for (const node of allNodes(nodes)) {
+    const values = document.dependencies?.[node.id] ?? null;
+    result[rename?.get(node.id) ?? node.id] = values && !Object.isFrozen(values) ? Object.freeze([...values]) : values;
+  }
   return result;
 }
 const NO_RAW_NAMES: ReadonlySet<string> = new Set();
@@ -287,14 +304,17 @@ export interface LocalIncrementalStats {
 
 export class LocalCompileSession {
   private disposed = false;  private snapshot: Snapshot | null = null;
-  private deferred: {source: string; key: string; tracked: Tracked; options?:LocalCompileOptions} | null = null;
+  private deferred: {source: string; key: string; tracked: Tracked; blocks: number; options?:LocalCompileOptions} | null = null;
   private readonly parseSession=new LocalParseSession();
   private readonly semantic=new LocalSemanticCache();
   private readonly services:LocalCompilerServices={parser:this.parseSession,semantic:this.semantic};
   private rawNamesCache:{key:string;names:ReadonlySet<string>}|null=null;
+  private latest:LocalCompileResult|null=null;
+  // Keep the last persistent result as the identity baseline for shared callers.
   private shared:LocalCompileResult|null=null;
-  private sharedKey:string|undefined;
-  private sharedMode:boolean|undefined;
+  private resultKey:string|undefined;
+  private recoveryMode:boolean|undefined;
+  private latestNodeCount:number|undefined;
   /**
    * One streaming snapshot is enough for preview consumption: the scheduler
    * throttles updates and an identical snapshot must not be recompiled. It is
@@ -307,7 +327,7 @@ export class LocalCompileSession {
   private lastStats: LocalIncrementalStats = { mode: 'full', totalBlocks: 0, compiledBlocks: 0, reusedBlocks: 0, compiledCharacters: 0 };
   get stats(): Readonly<LocalIncrementalStats> { return { ...this.lastStats, cacheBuilds: this.cacheBuilds }; }
   compile(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult {
-    const result=this.compileShared(source,options,phase),start=performance.now();
+    const result=this.compileResult(source,options,phase,!!options?.observer?.onTrace,false),start=performance.now();
     const published=plainCompiledData(result);
     this.lastStats={...this.lastStats,stages:{...this.lastStats.stages,publicSnapshotMs:performance.now()-start}};
     return published;
@@ -318,6 +338,10 @@ export class LocalCompileSession {
    * the call keeps the historical final-compilation result shape.
    */
   compileShared(source:string,options?:LocalCompileOptions,phase?:LocalSourcePhase, collectPerformance = !!options?.observer?.onTrace):LocalCompileResult {
+    return this.compileResult(source, options, phase, collectPerformance, true);
+  }
+  private compileResult(source:string, options:LocalCompileOptions | undefined, phase:LocalSourcePhase | undefined,
+    collectPerformance:boolean, shareResults:boolean):LocalCompileResult {
     if(this.disposed)throw new Error('Local compile session is disposed');
     // A phase argument is an explicit contract: an unsupported value fails
     // instead of silently falling back to the interactive final semantics.
@@ -328,12 +352,9 @@ export class LocalCompileSession {
     // must not inherit a stabilized partial snapshot, deferred index or shared
     // result graph from an intermediate snapshot.
     if(effective==='streaming')return this.compileStreaming(source,options,collectPerformance);
-    if(effective==='final')return this.compileFinal(source,optionPhase==='streaming' ? {...options,sourcePhase:'final'} : options,collectPerformance);
-    return this.compileFinalOrLegacy(source,options,collectPerformance);
-  }
-  /** Explicit final phase: the normal path plus the resolved compile status. */
-  private compileFinal(source:string,options:LocalCompileOptions | undefined, collectPerformance:boolean):LocalCompileResult {
-    const result=this.compileFinalOrLegacy(source,options,collectPerformance);
+    const adjustedOptions=effective==='final'&&optionPhase==='streaming' ? {...options,sourcePhase:'final' as const} : options;
+    const result=this.compileFinalOrLegacy(source,adjustedOptions,collectPerformance,shareResults);
+    if(effective!=='final')return result;
     // Node and document identity stay untouched; only the result wrapper is new.
     return result.ok
       ?{...result,status:hasRecoveries(result)?'recovered' as const:'valid' as const}
@@ -359,42 +380,63 @@ export class LocalCompileSession {
     return tracked.result;
   }
   /** The historical compile path, shared by legacy and explicit-final callers. */
-  private compileFinalOrLegacy(source:string,options:LocalCompileOptions | undefined, collectPerformance:boolean):LocalCompileResult {
+  private compileFinalOrLegacy(source:string,options:LocalCompileOptions | undefined, collectPerformance:boolean, shareResults:boolean):LocalCompileResult {
     this.epoch++;
     const key=localCompileOptionsKey(options);
     // A mode switch must never be answered from a result produced under the
     // other strategy, even if another key component happens to collide.
     const mode=isRecoveryMode(options);
-    if(key!==this.sharedKey||mode!==this.sharedMode){this.shared=null;this.sharedKey=key;this.sharedMode=mode;}
-    const result=this.compileCore(source,options,collectPerformance),start=performance.now(),previous=this.shared;
-    const persistent=shareCompiledData(previous??undefined,result).value;
-    this.shared=persistent;
-    this.lastStats={...this.lastStats,sharedNodes:countSharedNodes(previous,persistent),parse:this.parseSession.stats,
+    if(key!==this.resultKey||mode!==this.recoveryMode){
+      this.latest=null;this.shared=null;this.resultKey=key;this.recoveryMode=mode;
+    }
+    const result=this.compileCore(source,options,key,mode,collectPerformance);
+    const start=performance.now(),previous=shareResults?this.shared:this.latest;
+    // Public callers copy the owned result directly. Only shared callers need a
+    // persistent ordinary graph that can serve as a transport identity baseline.
+    const published=shareResults&&result!==previous?shareCompiledData(previous??undefined,result).value:result;
+    let sharedNodes: number;
+    if (previous === published && this.latest === published) {
+      sharedNodes = this.latestNodeCount ??= countSharedNodes(previous, published);
+    } else {
+      this.latestNodeCount = undefined;
+      sharedNodes = countSharedNodes(previous, published);
+    }
+    this.latest=published;
+    if(shareResults)this.shared=published;
+    this.lastStats={...this.lastStats,sharedNodes,parse:this.parseSession.stats,
       semantic:this.lastStats.semantic??this.semantic.stats,
-      stages:{...this.lastStats.stages,sharedPublicationMs:performance.now()-start}};
-    return persistent;
+      ...(shareResults?{stages:{...this.lastStats.stages,sharedPublicationMs:performance.now()-start}}:{})};
+    return published;
   }
-  private compileCore(source: string, options: LocalCompileOptions | undefined, collectPerformance: boolean): LocalCompileResult {
-    if (this.disposed) throw new Error('Local compile session is disposed');
+  private compileCore(source: string, options: LocalCompileOptions | undefined, key: string,
+    recoveryMode: boolean, collectPerformance: boolean): LocalCompileResult {
     this.cacheBuilds = 0;
-    const key = localCompileOptionsKey(options), check = readLocalCompileOptions(options);
+    const check = readLocalCompileOptions(options);
+    const pending = this.deferred;
+    const cached = pending ?? this.snapshot;
+    // Both index states originate from a validated reference compile. Reuse its
+    // published graph before scanning or rebuilding the exact same source.
+    if (!recoveryMode && check.ok && cached && cached.key === key && cached.source === source
+      && this.latest?.ok && this.latest.document.source === source) {
+      const totalBlocks = typeof cached.blocks === 'number' ? cached.blocks : cached.blocks.length;
+      this.lastStats = {mode: 'cached', totalBlocks, compiledBlocks: 0, reusedBlocks: totalBlocks, compiledCharacters: 0};
+      return this.latest;
+    }
     // Raw-body containers are opaque units, not Markdown fragments. Their
     // names follow the validated schema list for this option identity.
     const rawNames = this.rawNames(key, options);
     // Loose mode reuses no block index: repaired boundaries, withdrawn nodes
     // and synthetic nodes must come from one complete reference compile so the
     // recovered result keeps exactly the strict pass's budgets and ranges.
-    const recoveryMode = isRecoveryMode(options);
     const macros = typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH && hasMacroSourceDirective(source);
     const referenceOnly = recoveryMode || macros;
     let reason = macros ? 'macro-scope' : recoveryMode ? 'recovery-reference' : 'initial';
     let defer = false;
-    const pending = this.deferred;
     this.deferred = null;
     if (!referenceOnly && pending && pending.key === key && check.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH) {
       if (source === pending.source) {
         this.deferred = pending;
-        this.lastStats = {mode: 'cached', totalBlocks: this.lastStats.totalBlocks, compiledBlocks: 0, reusedBlocks: this.lastStats.totalBlocks, compiledCharacters: 0};
+        this.lastStats = {mode: 'cached', totalBlocks: pending.blocks, compiledBlocks: 0, reusedBlocks: pending.blocks, compiledCharacters: 0};
         return pending.tracked.result;
       }
       // Keep only the latest successful full result during context churn.
@@ -441,7 +483,7 @@ export class LocalCompileSession {
             /* reported later by the compiler */
           }
         }
-        this.deferred = {source, key, tracked, options: trustedOptions};
+        this.deferred = {source, key, tracked, blocks: this.lastStats.totalBlocks, options: trustedOptions};
       } else {
         try { this.snapshot = this.seed(source, key, tracked, options, undefined, rawNames); }
         catch { this.snapshot = null; }
@@ -724,7 +766,7 @@ export class LocalCompileSession {
     if (cost > budget) return null;
     if (context.some(block => block.nodes.some(node => node.type === 'component' && node.name === 'else'))
       && old.metadata.componentDefinitions?.some(definition => definition.id === 'reactive-md/else')) {
-      const roots = [...blocks, ...context].sort((a, b) => a.from - b.from).flatMap(block => block.nodes);
+      const roots = orderedBlocks(blocks, context).flatMap(block => block.nodes);
       // The isolated compiler moves component roots into a prefix, so it
       // cannot check the Markdown siblings inserted between those roots.
       if (roots.some((node, index) => node.type === 'component' && node.name === 'else'
@@ -749,7 +791,7 @@ export class LocalCompileSession {
   private sameBoundaries(source: string, blocks: Block[], context: Block[], recompiled: ReadonlySet<Block>,
     edit: ReturnType<typeof change>, options: LocalCompileOptions | undefined): boolean {
     const contextBlocks = new Set(context);
-    const all = [...blocks, ...context].sort((a,b) => a.from - b.from);
+    const all = orderedBlocks(blocks, context);
     const dirty = (k: number) => recompiled.has(all[k]) || recompiled.has(all[k+1])
       || (edit.from <= all[k+1].from && edit.newTo >= all[k].to);
     for (let k = 0; k + 1 < all.length; k++) {
@@ -789,41 +831,51 @@ export class LocalCompileSession {
     return true;
   }
   private publish(snapshot: Snapshot): LocalCompileResult {
-    const doc = plainCompiledData(snapshot.metadata);
+    const started = performance.now();
+    const shiftUnits = [...snapshot.context];
+    for (const block of snapshot.blocks) if (block.opaque) shiftUnits.push(block);
+    const needsShift = shiftUnits.some(block => block.from !== block.origin);
+    const doc = needsShift ? plainCompiledData(snapshot.metadata) : {...snapshot.metadata};
     doc.source = snapshot.source;
-    const all = [...snapshot.blocks, ...snapshot.context].sort((a,b) => a.from - b.from);
-    const oldById=new Map(this.shared?.ok?this.shared.document.nodes.map(n=>[n.id,n]):[]);
-    doc.nodes = all.flatMap(b => {
-      const delta=b.from-b.origin;
-      if(b.publication?.delta===delta)return b.publication.nodes;
-      const before=b.publication?.nodes??b.nodes.map(n=>oldById.get(n.id)).filter((n):n is LocalNode=>!!n);
-      const nodes=shareCompiledData(before,copyNodes(b.nodes,delta)).value;
-      b.publication={delta,nodes};
-      return nodes;
-    });
-    const deps: Dependencies = {};
-    for (const block of all) for (const [id, values] of Object.entries(block.dependencies)) {
-      Object.defineProperty(deps, id, {value: values === null ? null : Object.freeze([...values]), enumerable: true});
+    doc.nodes = [];
+    const previousNodes = this.latest?.ok ? this.latest.document.nodes : undefined;
+    let oldById: Map<string, LocalNode> | undefined;
+    const deps: Dependencies = Object.create(null);
+    for (const block of orderedBlocks(snapshot.blocks, snapshot.context)) {
+      const delta = block.from - block.origin;
+      if (block.publication?.delta !== delta) {
+        let before = block.publication?.nodes;
+        if (!before && previousNodes && block.nodes.length) {
+          oldById ??= new Map(previousNodes.map(node => [node.id, node]));
+          before = block.nodes.map(node => oldById!.get(node.id)).filter((node): node is LocalNode => !!node);
+        }
+        const nodes = shareCompiledData(before, copyNodes(block.nodes, delta)).value;
+        block.publication = {delta, nodes};
+      }
+      for (const node of block.publication.nodes) doc.nodes.push(node);
+      Object.assign(deps, block.dependencies);
     }
     doc.dependencies = Object.freeze(deps);
-    const shiftUnits = [...snapshot.context, ...snapshot.blocks.filter(b => b.opaque)];
-    const shift = (range: SourceRange): SourceRange => {
-      const block = shiftUnits.find(b => range.start >= b.origin && range.end <= b.origin + b.text.length);
-      const delta = block ? block.from - block.origin : 0;
-      return {start: range.start + delta, end: range.end + delta};
-    };
-    if (doc.versionDeclaration) doc.versionDeclaration.range = shift(doc.versionDeclaration.range);
-    if (doc.themeRange) doc.themeRange = shift(doc.themeRange);
-    for (const value of Object.values(doc.computations ?? {})) value.range = shift(value.range);
-    for (const value of doc.validations ?? []) value.range = shift(value.range);
-    for (const value of Object.values(doc.externals ?? {})) value.range = shift(value.range);
-    for (const constraints of Object.values(doc.dynamicConstraints ?? {})) {
-      for (const constraint of Object.values(constraints)) {
-        constraint.offset = shift({ start: constraint.offset, end: constraint.offset }).start;
+    if (needsShift) {
+      const shift = (range: SourceRange): SourceRange => {
+        const block = shiftUnits.find(b => range.start >= b.origin && range.end <= b.origin + b.text.length);
+        const delta = block ? block.from - block.origin : 0;
+        return {start: range.start + delta, end: range.end + delta};
+      };
+      if (doc.versionDeclaration) doc.versionDeclaration.range = shift(doc.versionDeclaration.range);
+      if (doc.themeRange) doc.themeRange = shift(doc.themeRange);
+      for (const value of Object.values(doc.computations ?? {})) value.range = shift(value.range);
+      for (const value of doc.validations ?? []) value.range = shift(value.range);
+      for (const value of Object.values(doc.externals ?? {})) value.range = shift(value.range);
+      for (const constraints of Object.values(doc.dynamicConstraints ?? {})) {
+        for (const constraint of Object.values(constraints)) {
+          constraint.offset = shift({ start: constraint.offset, end: constraint.offset }).start;
+        }
       }
     }
     doc.requiresRuntime = localDocumentRequiresRuntime(doc);
     doc.usedComponents = collectUsedComponents(doc.nodes);
+    this.lastStats = {...this.lastStats, stages: {...this.lastStats.stages, documentAssemblyMs: performance.now() - started}};
     return {ok: true, document: doc, diagnostics: []};
   }
   get hasPendingPreparation():boolean{return !this.disposed&&this.deferred!==null;}
@@ -878,7 +930,7 @@ export class LocalCompileSession {
   private rawNamesFor(options: LocalCompileOptions | undefined): ReadonlySet<string> {
     return this.rawNames(localCompileOptionsKey(options), options);
   }
-  clear(): void { this.epoch++;this.snapshot = null; this.deferred = null; this.serial = 0; this.cacheBuilds = 0;this.shared=null;this.sharedKey=undefined;this.sharedMode=undefined;this.streamingCache=null;this.rawNamesCache=null;this.parseSession.clear();this.semantic.clear(); }
+  clear(): void { this.epoch++;this.snapshot = null; this.deferred = null; this.serial = 0; this.cacheBuilds = 0;this.latest=null;this.shared=null;this.resultKey=undefined;this.recoveryMode=undefined;this.latestNodeCount=undefined;this.streamingCache=null;this.rawNamesCache=null;this.parseSession.clear();this.semantic.clear(); }
   dispose(): void { this.clear(); this.parseSession.dispose();this.disposed = true; }
 }
 

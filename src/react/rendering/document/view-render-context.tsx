@@ -233,6 +233,8 @@ export interface RenderEnv {
   mode: LocalRenderMode;
   /** Binding keys per node subtree; an empty index makes every block a wildcard. */
   dependencies: DependencyLookup;
+  /** Indexed notifications for an interactive document's top-level blocks. */
+  blockSubscriptions?: import('./view-subscriptions').LocalBlockSubscriptions;
   /** Whole-document footnote numbering and reference ids for this instance. */
   footnotes: LocalFootnoteIndex;
   /** When present, rendered targets carry source metadata and clicks report. */

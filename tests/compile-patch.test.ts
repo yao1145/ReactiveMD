@@ -173,6 +173,35 @@ describe('result patches', () => {
     expect(applied.document.nodes[0]).not.toBe(base.document.nodes[0]);
   });
 
+  it('retains stationary rows and encodes shifted rows alongside an edited row', () => {
+    const source = 'one\ntwo\nthree\nfour';
+    const rows = [
+      makeNode('one', 0, 'one'),
+      makeNode('two', 4, 'two'),
+      makeNode('three', 8, 'three'),
+      makeNode('four', 14, 'four'),
+    ];
+    const list: LocalNode = { type: 'list', id: 'list', range: { start: 0, end: source.length }, children: rows };
+    const base = deepFreeze(makeResult(source, [list]));
+    const nextSource = 'one\ntwo!\nthree\nfour';
+    const next = makeResult(nextSource, [{
+      ...list,
+      range: { start: 0, end: nextSource.length },
+      children: [rows[0], makeNode('two', 4, 'two!'), shiftNode(rows[2], 1), shiftNode(rows[3], 1)],
+    }]);
+
+    const patch = encodeLocalResultPatch(base, next)!;
+    const records = patch.document.nodes ?? [];
+    expect(records).not.toContainEqual(expect.objectContaining({ id: 'one' }));
+    expect(records.filter(entry => entry.subtree)).toEqual([
+      { id: 'three', shift: 1, subtree: true },
+      { id: 'four', shift: 1, subtree: true },
+    ]);
+    const applied = applyOrThrow(base, patch);
+    expect(applied).toEqual(next);
+    expect(applied.document.nodes[0].children?.[0]).toBe(rows[0]);
+  });
+
   it('differs record metadata and keeps unchanged entries shared', () => {
     const base = makeResult('x', [makeNode('a', 0, 'x')], {
       initialState: { first: 'one', keep: 'same' },

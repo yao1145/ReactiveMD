@@ -1,7 +1,8 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {createLocalCompileSession} from '../src/local/compilation/session/incremental';
 import {compileLocal} from '../src/local/compilation/compiler';
 import type {LocalCompileResult,LocalNode} from '../src/local/types';
+import * as sharedData from '../src/local/transport/shared-data';
 
 /** Incremental blocks carry renamed node ids; compare everything else exactly. */
 function canonical(result:LocalCompileResult):unknown {
@@ -45,6 +46,37 @@ describe('persistent editing sessions',()=>{
     expect(session.compileShared(source(3))).toEqual(compileLocal(source(3)));
     expect(session.stats.sharedNodes).toBeGreaterThan(0);session.dispose();
   });
+  it('copies public edits without publishing another Worker revision', () => {
+    const session = createLocalCompileSession();
+    const publish = vi.spyOn(sharedData, 'shareCompiledData');
+    const before = source(2);
+    const after = before.replace('Last paragraph', 'Edited final paragraph');
+    try {
+      const firstShared = session.compileShared(before);
+      publish.mockClear();
+      const first = session.compile(after);
+      expect(session.stats.mode).toBe('incremental');
+      expect(publish.mock.calls.every(([, input]) => Array.isArray(input))).toBe(true);
+
+      const second = session.compile(after);
+      expect(session.stats.mode).toBe('cached');
+      expect(second).toEqual(first);
+      if (!first.ok || !second.ok || !firstShared.ok) throw new Error('Expected compiled documents');
+      expect(Object.getPrototypeOf(second.document.dependencies)).toBe(Object.prototype);
+      expect(Object.isFrozen(second.document.dependencies)).toBe(true);
+      first.document.nodes[1].children![0].value = 'corrupted';
+      expect(second.document.nodes[1].children![0].value).toBe('First paragraph');
+
+      const secondShared = session.compileShared(after);
+      if (!secondShared.ok) throw new Error('Expected a compiled Worker revision');
+      expect(secondShared).toEqual(second);
+      expect(secondShared.document.nodes[1]).toBe(firstShared.document.nodes[1]);
+      expect(secondShared.document.nodes[1]).not.toBe(second.document.nodes[1]);
+    } finally {
+      publish.mockRestore();
+      session.dispose();
+    }
+  });
   it('prepares an index during idle work without changing the visible result',async()=>{
     const session=createLocalCompileSession();session.compileShared(source(2));session.compileShared(source(3));
     expect(session.hasPendingPreparation).toBe(true);
@@ -54,6 +86,33 @@ describe('persistent editing sessions',()=>{
     expect(session.compileShared(source(3))).toBe(before);
     session.compileShared(source(3).replace('Last paragraph','Last paragraph edited'));
     expect(session.stats).toMatchObject({mode:'incremental',compiledBlocks:1,cacheBuilds:0});session.dispose();
+  });
+  it('returns the published graph for repeated revisions without publishing it again', () => {
+    const session = createLocalCompileSession();
+    const publish = vi.spyOn(sharedData, 'shareCompiledData');
+    try {
+      const first = session.compileShared(source(2));
+      publish.mockClear();
+      expect(session.compileShared(source(2))).toBe(first);
+      expect(publish).not.toHaveBeenCalled();
+      expect(session.stats).toMatchObject({ mode: 'cached', totalBlocks: 3, reusedBlocks: 3, sharedNodes: 8 });
+
+      const deferred = session.compileShared(source(3));
+      const totalBlocks = session.stats.totalBlocks;
+      expect(session.hasPendingPreparation).toBe(true);
+      session.compileShared('# Streaming', undefined, 'streaming');
+      publish.mockClear();
+      expect(session.compileShared(source(3))).toBe(deferred);
+      expect(publish).not.toHaveBeenCalled();
+      expect(session.stats).toMatchObject({ mode: 'cached', totalBlocks, reusedBlocks: totalBlocks });
+
+      const failure = session.compileShared(source(3), {limits: {maxSyntaxNodes: 1}});
+      expect(failure.ok).toBe(false);
+      expect(session.stats.mode).toBe('full');
+    } finally {
+      publish.mockRestore();
+      session.dispose();
+    }
   });
   it('revokes older preparation after edits, cancellation and disposal',async()=>{
     for(const action of ['edit','cancel','clear','dispose']) {

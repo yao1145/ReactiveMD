@@ -231,85 +231,56 @@ function nodeFields(node: LocalNode): Record<string, unknown> {
   return fields;
 }
 
-function sameFields(left: LocalNode, right: LocalNode): boolean {
-  const leftKeys = Object.keys(left).filter((key) => key !== 'children');
-  const rightKeys = Object.keys(right).filter((key) => key !== 'children');
-  if (leftKeys.length !== rightKeys.length) return false;
-  for (const key of leftKeys) {
+function sameFields(left: LocalNode, right: LocalNode, skipRange = false): boolean {
+  let remaining = 0;
+  for (const key of Object.keys(right)) {
+    if (key !== 'children' && (!skipRange || key !== 'range')) remaining++;
+  }
+  for (const key of Object.keys(left)) {
+    if (key === 'children' || (skipRange && key === 'range')) continue;
     if (!Object.hasOwn(right, key)) return false;
     if (!localDataEqual((left as unknown as Record<string, unknown>)[key], (right as unknown as Record<string, unknown>)[key])) {
       return false;
     }
+    remaining--;
   }
-  return true;
-}
-
-function childIds(node: LocalNode): string[] | undefined {
-  return node.children === undefined ? undefined : node.children.map((child) => child.id);
+  return remaining === 0;
 }
 
 function sameChildIds(left: LocalNode, right: LocalNode): boolean {
-  const a = childIds(left);
-  const b = childIds(right);
+  const a = left.children;
+  const b = right.children;
   if (a === undefined || b === undefined) return a === b;
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index += 1) {
-    if (a[index] !== b[index]) return false;
+    if (a[index].id !== b[index].id) return false;
   }
   return true;
-}
-
-function subtreeUnchanged(next: LocalNode, base: LocalNode): boolean {
-  if (!sameFields(next, base) || !sameChildIds(next, base)) return false;
-  if (!next.children || !base.children) return true;
-  for (let index = 0; index < next.children.length; index += 1) {
-    if (!subtreeUnchanged(next.children[index], base.children[index])) return false;
-  }
-  return true;
-}
-
-/** Uniform range shift for a whole subtree, or null when anything else differs. */
-function subtreeShift(next: LocalNode, base: LocalNode): number | null {
-  const nextKeys = Object.keys(next).filter((key) => key !== 'children' && key !== 'range');
-  const baseKeys = Object.keys(base).filter((key) => key !== 'children' && key !== 'range');
-  if (nextKeys.length !== baseKeys.length) return null;
-  for (const key of nextKeys) {
-    if (!Object.hasOwn(base, key)) return null;
-    if (!localDataEqual((next as unknown as Record<string, unknown>)[key], (base as unknown as Record<string, unknown>)[key])) {
-      return null;
-    }
-  }
-  if (!isRange(next.range) || !isRange(base.range)) return null;
-  const delta = next.range.start - base.range.start;
-  if (next.range.end !== base.range.end + delta) return null;
-  const a = childIds(next);
-  const b = childIds(base);
-  if (a === undefined || b === undefined) {
-    if (a !== b) return null;
-  } else {
-    if (a.length !== b.length) return null;
-    for (let index = 0; index < a.length; index += 1) {
-      if (a[index] !== b[index]) return null;
-      if (subtreeShift(next.children![index], base.children![index]) !== delta) return null;
-    }
-  }
-  return delta;
 }
 
 /** Uniform shift of the range only, when every other field is identical. */
 function rangeShift(next: LocalNode, base: LocalNode): number | null {
-  const nextKeys = Object.keys(next).filter((key) => key !== 'children' && key !== 'range');
-  const baseKeys = Object.keys(base).filter((key) => key !== 'children' && key !== 'range');
-  if (nextKeys.length !== baseKeys.length) return null;
-  for (const key of nextKeys) {
-    if (!Object.hasOwn(base, key)) return null;
-    if (!localDataEqual((next as unknown as Record<string, unknown>)[key], (base as unknown as Record<string, unknown>)[key])) {
-      return null;
-    }
-  }
   if (!isRange(next.range) || !isRange(base.range)) return null;
   const delta = next.range.start - base.range.start;
-  return next.range.end === base.range.end + delta ? delta : null;
+  return next.range.end === base.range.end + delta && sameFields(next, base, true)
+    && (delta !== 0 || localDataEqual(next.range, base.range)) ? delta : null;
+}
+
+function childrenMatchShift(next: LocalNode, base: LocalNode, delta: number): boolean {
+  const a = next.children;
+  const b = base.children;
+  if (a === undefined || b === undefined) return a === b;
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index++) {
+    const child = a[index];
+    const prior = b[index];
+    if (child === prior) {
+      if (delta !== 0) return false;
+    } else if (rangeShift(child, prior) !== delta || !childrenMatchShift(child, prior, delta)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function indexNodes(nodes: readonly LocalNode[]): Map<string, LocalNode> {
@@ -331,14 +302,14 @@ function collectNodePatches(
   baseIndex: Map<string, LocalNode>,
   out: LocalNodePatch[],
 ): void {
-  if (base !== undefined && subtreeUnchanged(node, base)) return;
+  if (node === base) return;
   if (base === undefined) {
     // A new node cannot share any object with the baseline; send its subtree.
     out.push({ id: node.id, node });
     return;
   }
-  const delta = subtreeShift(node, base);
-  if (delta !== null) {
+  const delta = rangeShift(node, base);
+  if (delta !== null && childrenMatchShift(node, base, delta)) {
     if (delta !== 0) out.push({ id: node.id, shift: delta, subtree: true });
     return;
   }
@@ -348,11 +319,9 @@ function collectNodePatches(
     children?: readonly string[] | null;
     shift?: number;
   } = { id: node.id };
-  if (!sameFields(node, base)) {
-    const shift = rangeShift(node, base);
-    if (shift !== null && shift !== 0) record.shift = shift;
-    else record.data = nodeFields(node) as unknown as Omit<LocalNode, 'children'>;
-  }
+  if (delta === null && !sameFields(node, base)) {
+    record.data = nodeFields(node) as unknown as Omit<LocalNode, 'children'>;
+  } else if (delta !== null && delta !== 0) record.shift = delta;
   if (!sameChildIds(node, base)) {
     record.children = node.children === undefined ? null : node.children.map((child) => child.id);
   }
@@ -646,11 +615,12 @@ function encodeResultPatch(base: LocalCompileResult,next: LocalCompileResult):Lo
 }
 
 function shiftSubtree(node: LocalNode, delta: number): LocalNode {
-  const fields = nodeFields(node);
-  if (!isRange(fields.range)) invalidPatch();
-  fields.range = { start: (fields.range as SourceRange).start + delta, end: (fields.range as SourceRange).end + delta };
+  const range = node.range;
+  if (!isRange(range)) invalidPatch();
+  const fields = { ...node, range: { start: range.start + delta, end: range.end + delta } };
   if (node.children) fields.children = node.children.map((child) => shiftSubtree(child, delta));
-  return fields as unknown as LocalNode;
+  else if (Object.hasOwn(fields, 'children')) delete fields.children;
+  return fields;
 }
 
 function isNodeLike(value: unknown): value is LocalNode {
