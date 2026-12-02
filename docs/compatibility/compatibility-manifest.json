@@ -22,14 +22,14 @@
       "engine": {
         "package": "reactive-md",
         "version": "0.10.0",
-        "tarball": "vendor/reactive-md-0.10.0-e52bd5531b92.tgz",
-        "sha256": "e52bd5531b926e318b3a350f3f476a96052f93c3a0ea231e44913f835c301cd4"
+        "tarball": "vendor/reactive-md-0.10.0-3601de2a2ef8.tgz",
+        "sha256": "3601de2a2ef8031993762a6d967e04274c1a8a141f148efba672cd0bed0024d7"
       },
       "editor": {
         "package": "reactive-md-editor",
         "version": "0.3.0",
-        "tarball": "vendor/reactive-md-editor-0.3.0-8156e023bbbe.tgz",
-        "sha256": "8156e023bbbe666cc7dfb7181eedb60c74cdc8173bb0d23ddc0725309bb0ced5"
+        "tarball": "vendor/reactive-md-editor-0.3.0-552d27ee9955.tgz",
+        "sha256": "552d27ee9955a317974582b7e8c0ea5d9fc5cdaf2d4435432f4d4b98195a8dc7"
       }
     }
   },
