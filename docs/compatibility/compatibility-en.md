@@ -19,7 +19,7 @@ Reactive MD is currently a 0.x preview. This page covers package versions, synta
 | Unstyled React entry | `reactive-md/react/unstyled` | React renderer without a stylesheet dependency |
 | Core entry | `reactive-md` | Compilation, expressions and runtime, without loading React |
 | React entry | `reactive-md/react` | `LocalReactiveDocument`, `LocalDocumentView` |
-| Editor entry | `reactive-md-editor` | `ReactiveMarkdownEditor` and its types in the separate `0.2.1` package for the `^0.9.2` engine series; requires React 19. Engine 0.8 and later no longer export `reactive-md/editor` |
+| Editor entry | `reactive-md-editor` | `ReactiveMarkdownEditor` and its types in the separate `0.3.0` package for the `^0.10.0` engine series; requires React 19. Engine 0.8 and later no longer export `reactive-md/editor` |
 | Renderer style entry | `reactive-md/styles.css` | Document and component styles, explicitly imported by the host |
 | Screen style entry | `reactive-md/screen.css` | Alias of `reactive-md/styles.css` |
 | Print style entry | `reactive-md/print.css` | Optional document print layout and page margins |
@@ -30,8 +30,8 @@ The manifest records the engine source version in `engine.checkoutVersion` when 
 
 | Editor | Engine peer | Paired engine |
 | --- | --- | --- |
-| `0.2.1` | `^0.9.2` | `0.9.3` |
-| `0.2.1` | `^0.9.2` | `0.9.2` (previous verified pair) |
+| `0.3.0` | `^0.10.0` | `0.10.0` |
+| `0.2.1` | `^0.9.2` | `0.9.3` (previous verified pair) |
 
 Run `npm run compatibility:verify` from the engine repository before a paired release. Publish the engine artifact listed in the manifest first. Compare its npm integrity value with the candidate pinned by the editor, then publish the editor.
 

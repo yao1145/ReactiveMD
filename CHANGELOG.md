@@ -30,6 +30,11 @@ Local-draft-4 with required migration, `<else>` branches, keyed Markdown dataset
 - Reflect required source attributes in authoring.
 - Deduplicate the KaTeX core through an npm override and remove the repeated license notices.
 - Close draft-4 review regressions in callable helper names, range represented-value limits, sub-millisecond `dateAdd` inputs, `<else>` insertion pairs and branch selection keyed by the paired else node.
+- Apply host and theme font aliases to `<text>` in runtime-free documents, so `reactive-md/react/static` and `reactive-md/react/static/server` render the same font family as the interactive view.
+- Reset ordered macro slots together in interactive exports: when a slot tied to a private macro binding resets to its authored default, related slots such as a range slider's other endpoint reset with it, while public bindings keep the exported values.
+- Resolve `lookup()` datasets in generated `data-table` cells and `chart` rows instead of reporting them as unknown dependencies.
+- Point unknown dataset diagnostics at the authored dataset name in attributes, interpolations and named values.
+- Report macro output binding conflicts at the conflicting `<use>` call instead of the macro definition.
 
 ## 0.9.3 (2026-11-27, latest channel)
 

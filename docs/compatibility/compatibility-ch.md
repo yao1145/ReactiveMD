@@ -19,7 +19,7 @@ Reactive MD 目前是 0.x 预览版。本页说明包版本、语法版本、可
 | 无样式 React 入口 | `reactive-md/react/unstyled` | 不依赖样式表的 React 渲染器 |
 | 核心入口 | `reactive-md` | 编译、表达式与运行时，不加载 React |
 | React 入口 | `reactive-md/react` | `LocalReactiveDocument`、`LocalDocumentView` |
-| 编辑器入口 | `reactive-md-editor` | 独立 `0.2.1` 包中的 `ReactiveMarkdownEditor` 及其类型，面向 `^0.9.2` 引擎系列；需要 React 19。引擎 0.8 及之后的版本不再导出 `reactive-md/editor` |
+| 编辑器入口 | `reactive-md-editor` | 独立 `0.3.0` 包中的 `ReactiveMarkdownEditor` 及其类型，面向 `^0.10.0` 引擎系列；需要 React 19。引擎 0.8 及之后的版本不再导出 `reactive-md/editor` |
 | 渲染器样式入口 | `reactive-md/styles.css` | 文档与组块样式，由宿主显式引入 |
 | 屏幕样式入口 | `reactive-md/screen.css` | `reactive-md/styles.css` 的别名 |
 | 打印样式入口 | `reactive-md/print.css` | 可选的文档打印布局与页边距 |
@@ -30,8 +30,8 @@ Reactive MD 目前是 0.x 预览版。本页说明包版本、语法版本、可
 
 | 编辑器 | 引擎 peer | 配对引擎 |
 | --- | --- | --- |
-| `0.2.1` | `^0.9.2` | `0.9.3` |
-| `0.2.1` | `^0.9.2` | `0.9.2`（上一组验收组合） |
+| `0.3.0` | `^0.10.0` | `0.10.0` |
+| `0.2.1` | `^0.9.2` | `0.9.3`（上一组验收组合） |
 
 成对发布前，从引擎仓库运行 `npm run compatibility:verify`。按清单中的产物先发布引擎，再比对 npm 上的引擎完整性值和编辑器锁定的候选包，随后发布编辑器。
 

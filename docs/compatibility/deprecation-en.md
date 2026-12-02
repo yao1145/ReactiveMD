@@ -14,7 +14,7 @@ Security vulnerabilities, data corruption and mandatory upstream platform change
 
 ## Current host migrations
 
-Editor `0.2.1` requires engine `0.9.2` or a later `0.9.x` release through its `^0.9.2` peer. Upgrade the packages together or keep editor `0.2.0` with engine `0.9.0` or `0.9.1`. This pairing change is documented for the current release. Existing editor entry points and component imports remain available.
+Editor `0.3.0` requires `reactive-md@^0.10.0` through its peer range. Editor `0.2.1` remains on the `0.9.x` engine series: its `^0.9.2` peer does not accept `0.10.0`, so moving to engine `0.10.0` requires editor `0.3.0`. Upgrade the packages together. Existing editor entry points and component imports remain available.
 
 `LocalComponentPropValue` is the deprecated phase-one scalar alias. New extensions can use `LocalComponentValue` and narrow it where a scalar is required. The notice period for the alias starts with its first recorded release under this policy.
 

@@ -42,4 +42,4 @@ npm install reactive-md@0.10.0
 
 ## 兼容性
 
-本版本发布 `local-draft-4`，属于破坏性语法变更。请迁移 draft-3 源码，并在迁移后重新导出状态文件，以更新源码摘要；状态协议仍为 `reactive-md-state/v1`。SDK 契约 `0.7.0`、`component-protocol-3` 与 `reactive-md-theme-1` 不变。已发布的 `reactive-md-editor@0.2.1` 声明 `reactive-md@^0.9.2`，在下一个编辑器版本发布前请与 `0.9.3` 配对使用。PDF 导出仍为预览功能，版式、分页与打印诊断可能调整。Demo 候选按其仓库流程更新。
+本版本发布 `local-draft-4`，属于破坏性语法变更。请迁移 draft-3 源码，并在迁移后重新导出状态文件，以更新源码摘要；状态协议仍为 `reactive-md-state/v1`。SDK 契约 `0.7.0`、`component-protocol-3` 与 `reactive-md-theme-1` 不变。本版本与 `reactive-md-editor@0.3.0` 配对，该版本声明 `reactive-md@^0.10.0`，请一起发布。`reactive-md-editor@0.2.1` 的 `^0.9.2` peer 不接受 `0.10.0`，仍留在 `0.9.x` 引擎系列。PDF 导出仍为预览功能，版式、分页与打印诊断可能调整。Demo 候选按其仓库流程更新。

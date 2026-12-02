@@ -357,7 +357,7 @@ export function Article({ source }: { source: string }) {
 
 ## Edit source with React
 
-The reusable source editor lives in the separate `reactive-md-editor` package (`0.2.1`, requiring the `reactive-md@^0.9.2` engine peer), with its own stylesheet. Install it alongside the engine. In 0.7 it shipped as `reactive-md/editor`; it has been a separate package since 0.8. The component is controlled and requires React 19:
+The reusable source editor lives in the separate `reactive-md-editor` package (`0.3.0`, requiring the `reactive-md@^0.10.0` engine peer), with its own stylesheet. Install it alongside the engine. In 0.7 it shipped as `reactive-md/editor`; it has been a separate package since 0.8. The component is controlled and requires React 19:
 
 ```tsx
 import { useState } from 'react';
