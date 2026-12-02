@@ -3,17 +3,16 @@
   "schema": "reactive-md-compatibility/v1",
   "engine": {
     "name": "reactive-md",
-    "version": "0.9.3",
-    "checkoutVersion": "0.10.0"
+    "version": "0.10.0"
   },
   "editor": {
     "name": "reactive-md-editor",
-    "version": "0.2.1",
-    "enginePeer": "^0.9.2",
+    "version": "0.3.0",
+    "enginePeer": "^0.10.0",
     "repository": "ReactiveMD-Editor"
   },
   "previous": {
-    "engine": "0.9.2",
+    "engine": "0.9.3",
     "editor": "0.2.1",
     "enginePeer": "^0.9.2"
   },
@@ -22,15 +21,15 @@
     "candidates": {
       "engine": {
         "package": "reactive-md",
-        "version": "0.9.3",
-        "tarball": "vendor/reactive-md-0.9.3-a3e2b2024c31.tgz",
-        "sha256": "a3e2b2024c31a4b1bb36560a99a5669a9722aceb28636d82dcaefe473132c393"
+        "version": "0.10.0",
+        "tarball": "vendor/reactive-md-0.10.0-e52bd5531b92.tgz",
+        "sha256": "e52bd5531b926e318b3a350f3f476a96052f93c3a0ea231e44913f835c301cd4"
       },
       "editor": {
         "package": "reactive-md-editor",
-        "version": "0.2.1",
-        "tarball": "vendor/reactive-md-editor-0.2.1-674809b53667.tgz",
-        "sha256": "674809b536676d61002f1c05be6a92d2dd832b8155ade78a7cf56aa0df07e1b3"
+        "version": "0.3.0",
+        "tarball": "vendor/reactive-md-editor-0.3.0-8156e023bbbe.tgz",
+        "sha256": "8156e023bbbe666cc7dfb7181eedb60c74cdc8173bb0d23ddc0725309bb0ced5"
       }
     }
   },
@@ -41,7 +40,7 @@
     "theme": "reactive-md-theme-1"
   },
   "verified": {
-    "date": "2026-11-23",
+    "date": "2026-12-02",
     "node": "24.22.2",
     "browsers": [
       "Google Chrome",
@@ -65,10 +64,10 @@
     }
   },
   "install": {
-    "command": "npm install reactive-md@0.9.3 reactive-md-editor@0.2.1 react@^19.0.0 react-dom@^19.0.0",
+    "command": "npm install reactive-md@0.10.0 reactive-md-editor@0.3.0 react@^19.0.0 react-dom@^19.0.0",
     "packages": {
-      "reactive-md": "0.9.3",
-      "reactive-md-editor": "0.2.1",
+      "reactive-md": "0.10.0",
+      "reactive-md-editor": "0.3.0",
       "react": "^19.0.0",
       "react-dom": "^19.0.0"
     },
