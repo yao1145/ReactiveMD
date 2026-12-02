@@ -84,8 +84,20 @@ export function createTagScanner({
         i++; while (i < raw.length && /\s/.test(raw[i])) i++;
         const quote = raw[i++];
         if (quote !== '"' && quote !== "'") { error('local.attribute', { key: 'local.attribute.value-quoted', params: { name } }, offset + Math.max(0, i - 1), undefined); break; }
-        const end = raw.indexOf(quote, i);
+        let end = raw.indexOf(quote, i);
         if (end < 0) { error('local.attribute', { key: 'local.attribute.closing-quote', params: { name } }, offset + Math.max(0, i - 1), undefined); break; }
+        // A quote inside an opening interpolation would end the attribute
+        // early: `value="{{ ["a", "b"] }}"`. Recover to the real closing quote
+        // so the expression and following attributes still parse.
+        const open = raw.indexOf('{{', i);
+        if (open >= 0 && open < end && raw.slice(i, open).trim() === '') {
+          const stop = scanInterpolationEnd(raw, open, raw.length);
+          const closing = stop > end ? raw.indexOf(quote, stop) : -1;
+          if (closing >= 0) {
+            error('local.attribute', { key: 'local.attribute.interpolation-quote', params: { name } }, offset + end, offset + end + 1);
+            end = closing;
+          }
+        }
         value = decode(raw.slice(i, end)); i = end + 1;
       } else {
         // A bare boolean attribute leaves the separating whitespace for the

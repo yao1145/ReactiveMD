@@ -352,3 +352,42 @@ describe('footnote AST', () => {
     expect(flat(parsed.nodes).some(n => n.type === 'footnoteReference' || n.type === 'footnoteDefinition')).toBe(false);
   });
 });
+
+describe('quotes inside attribute interpolations', () => {
+  it('reports the quote that ends an interpolated attribute early and recovers the value', () => {
+    const source = '<computed name="costs" value="{{ ["hello", "now"] }}">';
+    const result = compileLocal(source);
+    expect(result.ok).toBe(false);
+    const quote = source.indexOf('["hello"') + 1;
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'local.attribute',
+        messageKey: 'local.attribute.interpolation-quote',
+        range: { start: quote, end: quote + 1 },
+        line: 1,
+        column: quote + 1,
+      }),
+    ]);
+  });
+
+  it('keeps following attributes after recovery', () => {
+    const source = '<number label="{{ "cost" }}" min="1" max="9">';
+    const parsed = parseLocal(source);
+    expect(parsed.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'local.attribute',
+        messageKey: 'local.attribute.interpolation-quote',
+        params: { name: 'label' },
+      }),
+    ]);
+    const number = flat(parsed.nodes).find(n => n.type === 'component' && n.name === 'number')!;
+    expect(number.attrs).toMatchObject({ label: '{{ "cost" }}', min: '1', max: '9' });
+  });
+
+  it('accepts the other quote style and entities without diagnostics', () => {
+    for (const value of ["{{ ['hello', 'now'] }}", '{{ [&quot;hello&quot;, &quot;now&quot;] }}']) {
+      expect(compileLocal(`<computed name="costs" value="${value}">`).diagnostics).toEqual([]);
+    }
+    expect(compileLocal('{{ ["hello", "now"][0] }}').diagnostics).toEqual([]);
+  });
+});
