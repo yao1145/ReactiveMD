@@ -18,6 +18,7 @@ import type {
   LocalComponentValue,
 } from './component-api';
 import { formatComponentNumber } from './component-api';
+import { LocalRenderIssue } from './rendering/document/render-issue';
 
 /* ---------------------------------------------------- public re-exports */
 
@@ -503,25 +504,26 @@ export function PrintValue({ value, block = false }: { value: ReactNode; block?:
 export function FieldError({ message, id }: { message: string | null; id?: string }) {
   if (!message) return null;
   return (
-    <span id={id} className="field-error" role="alert">
-      {message}
-    </span>
+    <LocalRenderIssue message={message}>
+      <span id={id} className="field-error" role="alert">{message}</span>
+    </LocalRenderIssue>
   );
 }
 
 export function LocalError({ message }: { message?: string }) {
+  const detail = message ?? 'Cannot compute';
   return (
-    <span className="local-error" role="alert">
-      {message ?? 'Cannot compute'}
-    </span>
+    <LocalRenderIssue message={detail}>
+      <span className="local-error" role="alert">{detail}</span>
+    </LocalRenderIssue>
   );
 }
 
 export function ToneProblem({ message }: { message: string }) {
   return (
-    <span className="local-error local-tone-error" role="status">
-      {message}
-    </span>
+    <LocalRenderIssue message={message}>
+      <span className="local-error local-tone-error" role="status">{message}</span>
+    </LocalRenderIssue>
   );
 }
 

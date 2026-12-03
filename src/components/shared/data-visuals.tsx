@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { LocalComponentContext, LocalComponentTableCell } from '../../react/component-api';
+import { LocalRenderIssue } from '../../react/rendering/document/render-issue';
 import { formatNumber, numberAttr, rawAttr, textAttr, useComponentView, useResetToken, useWriter } from '../../react/component-utils';
 import { TableSurface } from './table-surface';
 import { VisualFrame } from './visual-frame';
@@ -158,9 +159,9 @@ export function TableView(context: LocalComponentContext) {
                         <span className="local-visual-sr-only">{t('Selected row', '已选择行')}</span>
                       ) : null}
                       {cell?.error ? (
-                        <span className="local-visual-cell-error" title={cell.error}>
-                          {t('Cannot compute', '无法计算')}
-                        </span>
+                        <LocalRenderIssue message={cell.error}>
+                          <span className="local-visual-cell-error" title={cell.error}>{t('Cannot compute', '无法计算')}</span>
+                        </LocalRenderIssue>
                       ) : (
                         cell?.render()
                       )}
@@ -250,9 +251,9 @@ export function TableView(context: LocalComponentContext) {
                       className={numericColumns[column] ? 'is-numeric' : undefined}
                     >
                       {cell?.error ? (
-                        <span className="local-visual-cell-error" title={cell.error}>
-                          {t('Cannot compute', '无法计算')}
-                        </span>
+                        <LocalRenderIssue message={cell.error}>
+                          <span className="local-visual-cell-error" title={cell.error}>{t('Cannot compute', '无法计算')}</span>
+                        </LocalRenderIssue>
                       ) : (
                         cell?.render()
                       )}

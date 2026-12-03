@@ -29,6 +29,7 @@ import { createLocalCompileSession, type LocalCompileSession } from '../../../lo
 import { resolveLocalTheme } from '../../../themes/document-theme';
 import { localize } from '../../localization';
 import { formatLocalDiagnostic } from '../../../local/configuration/diagnostics';
+import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../../contracts/limits';
 
 const DEFAULT_NETWORK_SCOPE = Symbol('implicit document identity');
 
@@ -128,6 +129,7 @@ export function LocalReactiveDocumentCore({
     ? declaredPhase
     : declaredPhase === undefined ? 'final' : declaredPhase as LocalSourcePhase;
   const streaming = phase === 'streaming';
+  const tolerant = streaming || (phase === 'final' && effectiveCompileOptions?.strict === false);
   // The latest external values seed a newly created runtime; later changes go
   // through the view's update effect without recompiling or resetting state.
   const externalRef = useRef(externalValues);
@@ -495,6 +497,16 @@ export function LocalReactiveDocumentCore({
   }, [runtime]);
 
   if (!result.ok || !runtime) {
+    if (tolerant && !result.diagnostics.some(diagnostic =>
+      diagnostic.severity === 'error' && diagnostic.code.startsWith('local.version.'))) {
+      return (
+        <article className="md-document local-document local-static" data-render-mode="static">
+          <pre className="local-fallback local-fallback-block" data-local-fallback="">
+            {typeof source === 'string' ? source.slice(0, MAX_LOCAL_DOCUMENT_LENGTH) : ''}
+          </pre>
+        </article>
+      );
+    }
     return (
       <div
         className={`md-document local-document local-inactive${mode === 'static' ? ' local-static' : ''}`}
@@ -562,6 +574,7 @@ export function LocalReactiveDocumentCore({
       // inert and skips network sessions and component side effects. Final
       // snapshots resume the host's mode and static-first behavior.
       mode={streaming ? 'static' : mode}
+      recoverRenderErrors={tolerant}
       staticFirst={streaming ? false : staticFirst}
       imageResolver={imageResolver}
       hostData={hostData}

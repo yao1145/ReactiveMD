@@ -483,6 +483,7 @@ export function conditionalBranchReads(
 
 export interface PropFailureSink {
   readonly environment: LocalComponentAdapterEnvironment;
+  readonly onFailure?: (diagnostic: Diagnostic) => void;
   /** Minimal adapter-side identity; not an AST handle. */
   readonly node: {
     readonly id: string;
@@ -642,6 +643,10 @@ export function resolveComponentProps(
     }
     output[name] = null;
     if (!failure) continue;
+    if (failure.onFailure) {
+      failure.onFailure(propFailureDiagnostic(failure, name, read.error));
+      continue;
+    }
     if (state) {
       const base = `${failure.node.id}\u0000${name}`;
       const signature = `${raw ?? ''}\u0000${
@@ -674,6 +679,8 @@ function projectionFor(
   visible: boolean,
   cache: Map<LocalNode, LocalComponentContent>,
   when?: LenientPropRead | (() => LenientPropRead),
+  onPropFailure?: (diagnostic: Diagnostic) => void,
+  onOptionLabelFailure?: (diagnostic: Diagnostic) => void,
 ): LocalComponentContent {
   const cached = cache.get(node);
   if (cached) return cached;
@@ -683,6 +690,7 @@ function projectionFor(
     ? Object.freeze(resolveComponentProps(definition, node.attrs, environment.runtime, {
         environment,
         node,
+        onFailure: onPropFailure,
       }, when ?? (isConditionalBranch(node, 'else', environment.definitionFor) ? skippedCondition : undefined)))
     : Object.freeze({});
   const childNodes = node.children ?? [];
@@ -693,7 +701,8 @@ function projectionFor(
       : isConditionalBranch(child, 'if', environment.definitionFor)
         ? () => readWhen(child, environment.definitionFor('if')!, environment.runtime)
         : undefined;
-    return projectionFor(child, environment, visible, cache, childWhen);
+    return projectionFor(child, environment, visible, cache, childWhen, undefined,
+      child.name === 'option' ? onPropFailure : onOptionLabelFailure);
   });
   let value: LocalComponentValue = null;
   if (isComponent) {
@@ -705,8 +714,15 @@ function projectionFor(
   } else if (node.type === 'interpolation') {
     try {
       value = publicComponentValue(environment.runtime.evaluate(node.value ?? ''));
-    } catch {
-      value = null;
+    } catch (error) {
+      if (onOptionLabelFailure) {
+        onOptionLabelFailure({
+          code: 'local.runtime.render',
+          message: error instanceof Error ? error.message : String(error),
+          severity: 'error', phase: 'runtime', recoverable: true, range: node.range,
+          ...(environment.positionOf?.(node.range.start) ?? { line: 1, column: 1 }),
+        });
+      }
     }
   }
   const content: LocalComponentContent = {
@@ -1188,10 +1204,11 @@ export function createLocalComponentContext(
   node: LocalNode,
   environment: LocalComponentAdapterEnvironment,
   condition?: LenientPropRead,
+  onPropFailure?: (diagnostic: Diagnostic) => void,
 ): LocalComponentContext {
   const definition = environment.definitionFor(node.name ?? '');
   const cache = new Map<LocalNode, LocalComponentContent>();
-  const content = projectionFor(node, environment, environment.visible, cache, condition);
+  const content = projectionFor(node, environment, environment.visible, cache, condition, onPropFailure);
   const runtime = contentRuntime(environment.runtime, environment.mode, environment.report);
   const runtimeServices = environment.services ?? runtimeServicesFor(environment.runtime);
   const componentId = definition?.id ?? node.name ?? node.type;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { LocalRenderIssue } from '../../react/rendering/document/render-issue';
 import {
   readComponentExpressionDependency,
   type LocalComponentContext,
@@ -245,18 +246,20 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
   }, [visiblePage, page]);
 
   if (!parsed.ok) {
+    const message = dataTableFailureMessage(view.t, parsed.failure);
     return (
-      <div {...authorRoot()} className="local-error local-data-table-error" role="alert">
-        {dataTableFailureMessage(view.t, parsed.failure)}
-      </div>
+      <LocalRenderIssue message={message}>
+        <div {...authorRoot()} className="local-error local-data-table-error" role="alert">{message}</div>
+      </LocalRenderIssue>
     );
   }
   if (!result || !result.ok || model === null || pageView === null) {
     const failure = result && !result.ok ? result.failure : 'rows';
+    const message = dataTableFailureMessage(view.t, failure);
     return (
-      <div {...authorRoot()} className="local-error local-data-table-error" role="alert">
-        {dataTableFailureMessage(view.t, failure)}
-      </div>
+      <LocalRenderIssue message={message}>
+        <div {...authorRoot()} className="local-error local-data-table-error" role="alert">{message}</div>
+      </LocalRenderIssue>
     );
   }
 
@@ -409,9 +412,9 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
                       {cell.ok ? (
                         cell.text
                       ) : (
-                        <span className="local-error local-data-table-cell-error">
-                          {view.t('Cannot compute', '无法计算')}
-                        </span>
+                        <LocalRenderIssue message={view.t('Cannot compute', '无法计算')}>
+                          <span className="local-error local-data-table-cell-error">{view.t('Cannot compute', '无法计算')}</span>
+                        </LocalRenderIssue>
                       )}
                     </td>
                   ))}
@@ -426,7 +429,9 @@ export function DataTableView(context: LocalComponentContext): ReactNode {
               {selectable ? <th scope="row" data-align="center">{summaryLabel}</th> : null}
               {summaries.map((value, index) => {
                 const contents = value === ''
-                  ? <span className="local-error">{view.t('Cannot compute', '无法计算')}</span>
+                  ? <LocalRenderIssue message={view.t('Cannot compute', '无法计算')}>
+                      <span className="local-error">{view.t('Cannot compute', '无法计算')}</span>
+                    </LocalRenderIssue>
                   : value;
                 return index === 0 && !selectable ? (
                   <th key={index} scope="row" data-align={columnAlign(0)}>

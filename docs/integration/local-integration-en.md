@@ -145,7 +145,7 @@ Results for calls that supply an explicit phase add `status`; streaming results 
 | `streaming` | `partial` | `ok: true`; returns the document that can be shown safely. Issues that later source can repair go to `transientDiagnostics`, and regions that cannot be interpreted safely stay literal. |
 | `streaming` + deterministic error | `failed` | `ok: false`; only deterministic errors remain in `diagnostics`: options, source type or length, syntax version, budgets, native-HTML/security policy, configuration, registry and capability failures, plus internal parse failures (`local.parse.*`). |
 | `final` | `valid` | Complete compilation succeeded without structural recovery. |
-| `final` + `strict: false` recovery | `recovered` | Returns the document, `recoveries` and one warning per recovery. |
+| `final` + `strict: false` recovery | `recovered` | Returns the document, `recoveries` and the diagnostics for source shown literally. |
 | `final` | `failed` | Keeps the final compilation error rules; errors are not marked transient. |
 
 Transient diagnostics keep their original `code`, `message` and source range and appear only in `transientDiagnostics`; loose-mode recovery warnings keep their final diagnostic rules and are never copied into the transient list. Consumers should use `status` and the explicit fields instead of inferring the phase from diagnostic text. A streaming success may temporarily contain unclosed structures or unevaluated expressions; on `final`, clear the host's transient state and use the final `diagnostics`. Deterministic errors still fail immediately and are not repairable placeholders.
@@ -215,13 +215,15 @@ export function StreamedArticle({ source, phase }: {
         onDiagnostics={setDiagnostics}
       />
       {transient.length > 0 && <p>{transient.length} provisional issues</p>}
-      {phase === 'final' && diagnostics.length > 0 && <p>Compilation failed; see diagnostics.</p>}
+      {diagnostics.length > 0 && <p>{diagnostics.length} diagnostics</p>}
     </>
   );
 }
 ```
 
-While streaming, `LocalReactiveDocument` renders with `mode="static"`: controls are read-only, network sessions are not established, and submissions, resets and other component side effects do not start. It still reuses the same compile session and runtime, and ordinary source updates retain compatible reader values and input drafts through the existing migration rules; a phase change does not rebuild the runtime or reset state. `final` restores the host's `mode`, `staticFirst` and full interaction. `onDiagnostics` carries non-transient diagnostics for the current snapshot; provisional issues never enter that channel. `onTransientDiagnostics` reports provisional issues only; if the host received any, finalization calls it once more with an empty array, and a later streaming snapshot without provisional issues retracts the same way. Deterministic failures still show the existing error notice.
+While streaming, `LocalReactiveDocument` renders with `mode="static"` and defers component side effects. Finalization restores the host's render mode and preserves compatible runtime values. Both streaming and `strict: false` final previews show the original text for source and rendering errors. A complete invalid syntax declaration shows the document error panel. If compilation cannot produce a usable document, such as when a budget is exceeded, the preview shows the source as text.
+
+`onTransientDiagnostics` carries provisional compile diagnostics and clears them when the source is fixed or finalized. `onDiagnostics` carries the other compile and render diagnostics. After loose finalization, the final diagnostics retain errors for the regions shown literally. Hosts that render a precompiled document with `LocalDocumentView` can set `recoverRenderErrors` to use the same rendering fallback and diagnostic callback.
 
 The host must write each new snapshot to `source` and switch `sourcePhase` back to `final` when generation ends. On cancellation, document switches or unmount, stop submitting and discard old results; the engine validates revisions and phases only and does not manage generation rounds.
 

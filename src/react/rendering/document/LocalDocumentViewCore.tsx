@@ -55,7 +55,7 @@ import {
 } from 'react';
 import { localHtmlSandbox, sanitizeLocalHtmlDocument } from '../../../local/html/html';
 import { intersectCapabilityPolicy } from '../../../local/configuration/capability-policy';
-import { DEFAULT_MAX_LOCAL_SYNTAX_NODES } from '../../../contracts/limits';
+import { DEFAULT_MAX_LOCAL_SYNTAX_NODES, MAX_LOCAL_DIAGNOSTICS } from '../../../contracts/limits';
 import { assertExtensionProps } from './view-render-context';
 import { beginLocalComponentRender, isConditionalBranch } from '../../component-api';
 import { getLocalComponentRegistry } from '../../../assemblies/default-registry';
@@ -64,6 +64,7 @@ import {
   themesSignature,
   useDependencyIndex,
   useProjectedMemo,
+  composeDiagnostics,
 } from './view-revision';
 import {
   projectAnchors,
@@ -89,6 +90,7 @@ import { scopeAuthorStyles } from '../../../local/css/author-css';
 import { RenderLifecycle } from '../../render-lifecycle';
 import type { LocalReactTraceContext } from '../../component-loader';
 import { OverflowTextTooltip } from '../../overflow-text-tooltip';
+import type { RegisterRenderIssue } from './render-issue';
 
 /* ------------------------------------------------------------------ props */
 
@@ -109,6 +111,8 @@ export type LocalImageResolver = (url: string) => string | null;
 export interface LocalDocumentViewProps {
   document: LocalDocument;
   runtime: LocalRuntime;
+  /** Show the source of a node whose preview cannot be rendered and report its diagnostic. */
+  recoverRenderErrors?: boolean;
   /** Preserve React slots at unchanged sibling positions across append-only source updates. */
   stableComponentKeys?: boolean;
   trace?: LocalReactTraceContext;
@@ -348,6 +352,7 @@ function LocalDocumentViewLocal({
   colorScheme = 'auto',
   mode = 'interactive',
   staticFirst = false,
+  recoverRenderErrors = false,
   imageResolver,
   hostData,
   hostRenderer,
@@ -434,9 +439,44 @@ function LocalDocumentViewLocal({
   const reportRef = useRef(onDiagnostics);
   reportRef.current = onDiagnostics;
   const rootRef = useRef<HTMLElement>(null);
-  const report = useCallback((diagnostics: Diagnostic[]) => {
-    reportRef.current?.(diagnostics);
+  const viewDiagnostics = useRef<Diagnostic[]>([]);
+  const renderIssues = useRef(new Map<symbol, Diagnostic>());
+  const reportQueued = useRef(false);
+  const reportActive = useRef(false);
+  useLayoutEffect(() => {
+    reportActive.current = true;
+    return () => { reportActive.current = false; };
   }, []);
+  const publishDiagnostics = useCallback(() => {
+    reportRef.current?.(renderIssues.current.size
+      ? composeDiagnostics(viewDiagnostics.current, [...renderIssues.current.values()])
+      : viewDiagnostics.current);
+  }, []);
+  const report = useCallback((diagnostics: Diagnostic[]) => {
+    viewDiagnostics.current = diagnostics;
+    publishDiagnostics();
+  }, [publishDiagnostics]);
+  const queueReport = useCallback(() => {
+    if (reportQueued.current) return;
+    reportQueued.current = true;
+    queueMicrotask(() => {
+      reportQueued.current = false;
+      if (reportActive.current) publishDiagnostics();
+    });
+  }, [publishDiagnostics]);
+  const registerRenderIssue = useCallback<RegisterRenderIssue>(diagnostic => {
+    if (renderIssues.current.size >= MAX_LOCAL_DIAGNOSTICS) return () => {};
+    const key = Symbol();
+    renderIssues.current.set(key, diagnostic);
+    queueReport();
+    return () => {
+      renderIssues.current.delete(key);
+      queueReport();
+    };
+  }, [queueReport]);
+  useEffect(() => {
+    if (renderIssues.current.size) queueReport();
+  }, [document, renderedMode, queueReport]);
   const dispatchAuthorAction = useAuthorScript(document, runtime, authorJavaScript, authorScriptPaused, report);
   useLayoutEffect(() => {
     if (viewSession) return bindLocalNetworkExternals(runtime, viewSession, report);
@@ -684,8 +724,9 @@ function LocalDocumentViewLocal({
       sourceNavigation,
       validation,
       report,
+      registerRenderIssue: recoverRenderErrors ? registerRenderIssue : undefined,
     }),
-    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, blockSubscriptions, footnotes, sourceNavigation, validation, report],
+    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, blockSubscriptions, footnotes, sourceNavigation, validation, report, recoverRenderErrors, registerRenderIssue],
   );
 
   // Revision-independent deps keep this closure and the provider value stable
@@ -742,7 +783,7 @@ function LocalDocumentViewLocal({
         {sourceRules && <style data-rmd-author-css="" dangerouslySetInnerHTML={{ __html: sourceRules }} />}
         <LocalFontAliasesContext.Provider value={fontAliases}>
         <LocalViewContext.Provider value={contextValue}>
-          {extensionDiagnostics.length > 0 ? (
+          {!recoverRenderErrors && extensionDiagnostics.length > 0 ? (
             <div
               className="local-extension-error"
               role="alert"

@@ -3,7 +3,7 @@ import { parser, GFM } from '@lezer/markdown';
 import { compileLocalTracked, type LocalCompilerServices } from '../compiler';
 import { localDocumentRequiresRuntime } from '../runtime-requirement';
 import { collectUsedComponents } from '../component-usage';
-import { compileLocalStreamingTracked } from '../streaming';
+import { compileLocalRecoveringTracked, compileLocalStreamingTracked } from '../streaming';
 import { LocalSemanticCache } from './semantic-cache';
 import type { SemanticCacheStats } from '../compiler-services';
 import {LocalParseSession} from '../../parsing/parse-session';
@@ -467,7 +467,9 @@ export class LocalCompileSession {
       defer = true;
     } else if (previous && !referenceOnly) reason = 'options-or-limits';
     this.snapshot = null;
-    const tracked = compileLocalTracked(source, options, this.services, undefined, collectPerformance);
+    const tracked: Tracked = recoveryMode
+      ? compileLocalRecoveringTracked(source, options, this.services, collectPerformance)
+      : compileLocalTracked(source, options, this.services, undefined, collectPerformance);
     this.lastStats = {mode: 'full', totalBlocks: tracked.parsed?.nodes.length ?? 0, compiledBlocks: tracked.parsed?.nodes.length ?? 0, reusedBlocks: 0, compiledCharacters: typeof source === 'string' ? source.length : 0, fallbackReason: reason,semantic:tracked.semantic,stages:tracked.timings};
     if (!referenceOnly && tracked.result.ok && !tracked.result.document.capabilities && tracked.result.diagnostics.length === 0 && !hasRecoveries(tracked.result) && check.ok && key !== 'invalid') {
       if (defer) {

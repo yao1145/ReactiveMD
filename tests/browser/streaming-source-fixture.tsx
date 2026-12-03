@@ -31,6 +31,7 @@ interface FixtureState {
   phase: Phase;
   documentId: string;
   visible: boolean;
+  strict?: boolean;
 }
 
 interface Probe {
@@ -58,6 +59,7 @@ declare global {
       queueStale(): void;
       replace(): void;
       unmount(): void;
+      setSource(source: string, phase: Phase, strict?: boolean): void;
     };
     streamingProbe: Probe;
   }
@@ -167,6 +169,10 @@ function App() {
       generation.current += 1;
       apply({ visible: false });
     },
+    setSource(source, phase, strict): void {
+      generation.current += 1;
+      apply({ source, phase, strict });
+    },
   };
 
   return (
@@ -187,6 +193,7 @@ function App() {
           <LocalReactiveDocument
             source={state.source}
             sourcePhase={state.phase}
+            compileOptions={state.strict === undefined ? undefined : { strict: state.strict }}
             documentId={state.documentId}
             stableComponentKeys
             trace={{ observer, traceId: `stream-${state.documentId}`, documentId: state.documentId, sourceRevision: generation.current }}

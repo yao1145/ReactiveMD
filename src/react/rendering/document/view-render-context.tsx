@@ -32,6 +32,7 @@ import type { LocalReactConfig, LocalReactExtensionRenderer, LocalReactRenderEnv
 import { splitHtmlDetailsChildren } from '../../../local/html/html-details';
 import { PrintValue } from '../../component-utils';
 import type { LocalReactTraceContext } from '../../component-loader';
+import { LocalRenderIssue, type RegisterRenderIssue } from './render-issue';
 
 export interface LocalViewContext extends LocalRenderContext {
   definitions: ReadonlyMap<string, LocalComponentDefinition>;
@@ -124,10 +125,11 @@ function useResetToken(runtime: LocalRuntime, node: LocalNode, onReset: () => vo
 /* ---------------------------------------------------------------- display */
 export function LocalError({ message }: { message?: string }) {
   const t = useLocalize();
+  const detail = message ?? t('Cannot compute', '无法计算');
   return (
-    <span className="local-error" role="alert">
-      {message ?? t('Cannot compute', '无法计算')}
-    </span>
+    <LocalRenderIssue message={detail}>
+      <span className="local-error" role="alert">{detail}</span>
+    </LocalRenderIssue>
   );
 }
 
@@ -243,6 +245,7 @@ export interface RenderEnv {
   validation: LocalValidationState;
   /** Runtime diagnostics from host renderers and rejected writes. */
   report?: (diagnostics: Diagnostic[]) => void;
+  registerRenderIssue?: RegisterRenderIssue;
 }
 
 export interface LocalStaticExternalSlot {

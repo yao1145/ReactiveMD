@@ -413,6 +413,17 @@ export function createRegionScanner({
         const stop = htmlCommentEnd(source, i, end);
         const comment = source.slice(i, stop);
         if (!footnoteMode && /^<!--\s*reactive-md(?=[\s:]|-->|$)/i.test(comment)) {
+          if ((streaming || !strict) && !comment.endsWith('-->')) {
+            const range = { start: i, end: stop };
+            warning('local.version.malformed', { key: 'local.version.malformed' }, i, stop);
+            if (!strict) recoveries.push({
+              code: 'local.version.malformed', causeRange: range, affectedRange: range,
+              action: 'literal-fallback', boundary: 'eof',
+            });
+            tokens.push({ ...range, block: beginsLine(i), node: node('fallback', i, stop, { value: comment }) });
+            i = stop;
+            continue;
+          }
           headers.versionHeaders += 1;
           const lineStart = sourceContext.lineStartAt(i);
           const nextLine = source.indexOf('\n', stop);

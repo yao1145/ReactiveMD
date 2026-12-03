@@ -145,7 +145,7 @@ type LocalSourcePhase = 'streaming' | 'final';
 | `streaming` | `partial` | `ok: true`，返回当前可安全呈现的文档；可由后续源码修复的问题进入 `transientDiagnostics`，不可安全解释的区域以原文显示。 |
 | `streaming` + 确定性错误 | `failed` | `ok: false`；只有确定性错误留在 `diagnostics`：选项、源码类型或长度、语法版本、预算、原生 HTML/安全策略、配置、注册表与能力失败，以及内部解析失败（`local.parse.*`）。 |
 | `final` | `valid` | 完整编译成功，且未执行结构恢复。 |
-| `final` + `strict: false` 恢复 | `recovered` | 返回文档、`recoveries` 和每个恢复对应的 warning。 |
+| `final` + `strict: false` 恢复 | `recovered` | 返回文档、`recoveries` 和按原文显示区域的诊断。 |
 | `final` | `failed` | 沿用最终编译错误规则，不把错误标为暂态。 |
 
 暂态诊断保留原来的 `code`、`message` 和源码范围，只出现在 `transientDiagnostics` 中；宽松模式的恢复 warning 仍按最终诊断规则产生，不会被复制到暂态列表。消费端应依据 `status` 和字段判断阶段，不要从诊断文本推断是否还在生成。流式成功结果可以暂时带有未闭合结构或未求值表达式；收到 `final` 后应清空宿主的暂态诊断状态，并以最终 `diagnostics` 为准。确定性错误仍会立即失败，不能当作可等待补全的暂态问题。
@@ -215,13 +215,15 @@ export function StreamedArticle({ source, phase }: {
         onDiagnostics={setDiagnostics}
       />
       {transient.length > 0 && <p>{transient.length} 个暂态问题</p>}
-      {phase === 'final' && diagnostics.length > 0 && <p>编译失败，请查看诊断。</p>}
+      {diagnostics.length > 0 && <p>{diagnostics.length} 条诊断</p>}
     </>
   );
 }
 ```
 
-流式期间 `LocalReactiveDocument` 使用 `mode="static"` 渲染：控件只读，网络会话不建立，提交、重置和其他组件副作用 effect 不启动。它仍复用同一编译会话和运行时，普通源码更新按现有迁移规则保留兼容的读者参数和输入草稿；阶段切换不会重建运行时或重置状态。`final` 恢复宿主传入的 `mode`、`staticFirst` 和正式交互。`onDiagnostics` 承载当前快照的非暂态诊断，暂态问题不会进入该通道。`onTransientDiagnostics` 只报告暂态问题；如果宿主曾收到暂态诊断，最终时会再收到一次空数组用于清除，后续没有暂态问题的流式快照也会同样撤回。确定性失败仍按现有规则显示错误提示。
+流式期间 `LocalReactiveDocument` 以 `mode="static"` 渲染，并暂缓组件副作用。生成结束后恢复宿主的渲染模式，保留兼容的运行时值。流式预览和 `strict: false` 的最终预览都将出错区域按原文显示。完整的语法版本声明有误时显示整页错误。超出预算等情况使编译无法产出可渲染文档时，预览显示原文。
+
+`onTransientDiagnostics` 报告暂态编译诊断，在源码补全或生成结束时清除。`onDiagnostics` 报告其余编译和渲染诊断。宽松模式下，最终诊断保留回退区域的报错。直接用 `LocalDocumentView` 渲染已编译文档的宿主可设置 `recoverRenderErrors`，启用同样的渲染回退和诊断回调。
 
 宿主必须自行把新快照写入 `source`，并在生成结束时把 `sourcePhase` 切回 `final`。取消生成、切换文档或卸载时停止提交并丢弃旧结果；引擎只校验修订和阶段，不管理生成轮次。
 

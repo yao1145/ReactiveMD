@@ -6,6 +6,7 @@ import type {
   LocalCompileOptions,
   LocalCompileResult,
   LocalNode,
+  LocalRecovery,
   SourceRange,
 } from '../types';
 
@@ -47,7 +48,8 @@ function isDefiniteDiagnostic(diagnostic: Diagnostic, source: string): boolean {
     || code === 'local.macro.conflict'
     || code === 'local.macro.recursion'
     || family('local.version')
-    || family('local.html')
+    || code.startsWith('local.html.')
+    || family('local.embedding')
     || family('local.parse')
     || family('local.security')
     || family('local.config')
@@ -56,27 +58,18 @@ function isDefiniteDiagnostic(diagnostic: Diagnostic, source: string): boolean {
 }
 
 /**
- * Split one failed compile's diagnostics. `local.html` is the Markdown
- * converter's raw-HTML error; a mismatched or stray closing tag produces it
- * next to the structural diagnostic that covers the exact same fragment. Such
- * a pair describes one damaged region that later source can repair, so it is
- * provisional. An unpaired raw-HTML error stays definite.
+ * Raw HTML left by the Markdown converter can include an unfinished
+ * component tag. Recover the source span while keeping explicit HTML policy
+ * failures fatal to compilation.
  */
 function partitionDiagnostics(
   diagnostics: readonly Diagnostic[],
   source: string,
 ): { definite: Diagnostic[]; transient: Diagnostic[] } {
-  const transient = diagnostics.filter(diagnostic => !isDefiniteDiagnostic(diagnostic, source));
   const definite: Diagnostic[] = [];
+  const transient: Diagnostic[] = [];
   for (const diagnostic of diagnostics) {
-    if (!isDefiniteDiagnostic(diagnostic, source)) continue;
-    const paired = diagnostic.code === 'local.html' && transient.some(item =>
-      item.range.start === diagnostic.range.start && item.range.end === diagnostic.range.end);
-    if (paired) {
-      transient.push(diagnostic);
-      continue;
-    }
-    definite.push(diagnostic);
+    (isDefiniteDiagnostic(diagnostic, source) ? definite : transient).push(diagnostic);
   }
   return { definite, transient };
 }
@@ -113,8 +106,10 @@ function diagnosticsForPartial(
   groups: readonly (readonly Diagnostic[])[],
   allDiagnostics: Diagnostic[],
 ): { diagnostics: Diagnostic[]; transientDiagnostics: Diagnostic[] } {
-  const diagnostics = allDiagnostics.filter(diagnostic => diagnostic.code !== 'local.author.unclosed');
-  const unfinished = allDiagnostics.filter(diagnostic => diagnostic.code === 'local.author.unclosed');
+  const isUnfinished = ({ code }: Diagnostic): boolean =>
+    code === 'local.author.unclosed' || code === 'local.version.malformed';
+  const diagnostics = allDiagnostics.filter(diagnostic => !isUnfinished(diagnostic));
+  const unfinished = allDiagnostics.filter(isUnfinished);
   const reported = new Set(diagnostics.map(diagnosticIdentity));
   return {
     diagnostics,
@@ -220,6 +215,7 @@ function addTimings(total: Record<string, number>, timings: Record<string, numbe
  * option values stay untouched so the option reader reports them.
  */
 function streamingParserOptions(options: LocalCompileOptions | undefined): LocalCompileOptions | undefined {
+  if (options === undefined) return { sourcePhase: 'streaming' };
   const raw: unknown = options;
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return options;
   const declared = (raw as { sourcePhase?: unknown }).sourcePhase;
@@ -240,10 +236,17 @@ export function compileLocalStreamingTracked(
   services?: LocalCompilerServices,
   collectPerformance = false,
 ): LocalStreamingTrackedCompile {
-  // The parser must know the phase so an unfinished raw body renders to the
-  // end of the snapshot instead of planning a final unclosed-tag failure.
-  // Malformed option payloads keep their original shape for validation.
-  const parserOptions = streamingParserOptions(options);
+  return compileLocalRecoveringTracked(source, streamingParserOptions(options), services, collectPerformance, true);
+}
+
+/** Stabilize a loose final preview with the same literal recovery as a stream. */
+export function compileLocalRecoveringTracked(
+  source: string,
+  options: LocalCompileOptions | undefined,
+  services: LocalCompilerServices | undefined,
+  collectPerformance: boolean,
+  streaming = false,
+): LocalStreamingTrackedCompile {
   let literalRanges: SourceRange[] = [];
   const collected: Diagnostic[][] = [];
   const timings: Record<string, number> = {};
@@ -252,16 +255,15 @@ export function compileLocalStreamingTracked(
 
   for (let attempt = 1; attempt <= LOCAL_STREAMING_MAX_ATTEMPTS; attempt += 1) {
     attempts = attempt;
-    tracked = compileLocalTracked(source, parserOptions, services, literalRanges, collectPerformance);
+    tracked = compileLocalTracked(source, options, services, literalRanges, collectPerformance);
     addTimings(timings, tracked.timings);
     const result = tracked.result;
 
     if (result.ok) {
-      const partial = diagnosticsForPartial(collected, result.diagnostics);
       return {
-        result: { ...result, status: 'partial', ...partial },
+        result: recoveredResult(result, collected, literalRanges, streaming),
         ...(tracked.parsed ? { parsed: tracked.parsed } : {}),
-        transientDiagnostics: partial.transientDiagnostics,
+        transientDiagnostics: streaming ? diagnosticsForPartial(collected, result.diagnostics).transientDiagnostics : [],
         literalRanges: [...literalRanges],
         attempts,
         timings,
@@ -272,13 +274,13 @@ export function compileLocalStreamingTracked(
     if (definite.length > 0) {
       const mergedTransient = mergeDiagnostics([...collected, transient]);
       return {
-        result: {
+        result: streaming ? {
           ok: false,
           diagnostics: definite,
           ...(result.recoveries ? { recoveries: [...result.recoveries] } : {}),
           status: 'failed',
           transientDiagnostics: mergedTransient,
-        },
+        } : { ...result, diagnostics: mergeDiagnostics([...collected, result.diagnostics]) },
         ...(tracked.parsed ? { parsed: tracked.parsed } : {}),
         transientDiagnostics: mergedTransient,
         literalRanges: [...literalRanges],
@@ -311,15 +313,14 @@ export function compileLocalStreamingTracked(
   if (typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH
     && !coversSource(literalRanges, source.length)) {
     const whole = [{ start: 0, end: source.length }];
-    const fullLiteral = compileLocalTracked(source, parserOptions, services, whole, collectPerformance);
+    const fullLiteral = compileLocalTracked(source, options, services, whole, collectPerformance);
     addTimings(timings, fullLiteral.timings);
     attempts += 1;
     if (fullLiteral.result.ok) {
-      const partial = diagnosticsForPartial(collected, fullLiteral.result.diagnostics);
       return {
-        result: { ...fullLiteral.result, status: 'partial', ...partial },
+        result: recoveredResult(fullLiteral.result, collected, whole, streaming),
         ...(fullLiteral.parsed ? { parsed: fullLiteral.parsed } : {}),
-        transientDiagnostics: partial.transientDiagnostics,
+        transientDiagnostics: streaming ? diagnosticsForPartial(collected, fullLiteral.result.diagnostics).transientDiagnostics : [],
         literalRanges: whole,
         attempts,
         timings,
@@ -329,13 +330,13 @@ export function compileLocalStreamingTracked(
     const mergedTransient = mergeDiagnostics([...collected, transient]);
     if (definite.length > 0) {
       return {
-        result: {
+        result: streaming ? {
           ok: false,
           diagnostics: definite,
           ...(fullLiteral.result.recoveries ? { recoveries: [...fullLiteral.result.recoveries] } : {}),
           status: 'failed',
           transientDiagnostics: mergedTransient,
-        },
+        } : { ...fullLiteral.result, diagnostics: mergeDiagnostics([...collected, fullLiteral.result.diagnostics]) },
         ...(fullLiteral.parsed ? { parsed: fullLiteral.parsed } : {}),
         transientDiagnostics: mergedTransient,
         literalRanges: whole,
@@ -365,8 +366,7 @@ export function compileLocalStreamingTracked(
       ok: false,
       diagnostics: failureDiagnostics,
       ...(last?.result.recoveries ? { recoveries: [...last.result.recoveries] } : {}),
-      status: 'failed',
-      transientDiagnostics: mergedTransient,
+      ...(streaming ? { status: 'failed', transientDiagnostics: mergedTransient } : {}),
     },
     ...(last?.parsed ? { parsed: last.parsed } : {}),
     transientDiagnostics: mergedTransient,
@@ -374,4 +374,25 @@ export function compileLocalStreamingTracked(
     attempts,
     timings,
   };
+}
+
+function recoveredResult(
+  result: Extract<LocalCompileResult, { ok: true }>,
+  collected: readonly (readonly Diagnostic[])[],
+  ranges: readonly SourceRange[],
+  streaming: boolean,
+): Extract<LocalCompileResult, { ok: true }> {
+  if (streaming) return { ...result, status: 'partial', ...diagnosticsForPartial(collected, result.diagnostics) };
+  if (collected.length === 0) return result;
+  const diagnostics = mergeDiagnostics([...collected, result.diagnostics]);
+  const recoveries: LocalRecovery[] = [...result.recoveries ?? []];
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.severity !== 'error') continue;
+    const range = ranges.find(item => item.start <= diagnostic.range.start && item.end >= diagnostic.range.start);
+    if (range) recoveries.push({
+      code: diagnostic.code, causeRange: diagnostic.range, affectedRange: range,
+      action: 'literal-fallback', boundary: 'fragment',
+    });
+  }
+  return { ...result, diagnostics, recoveries };
 }

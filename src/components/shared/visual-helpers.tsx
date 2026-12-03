@@ -2,6 +2,7 @@ import { Children, cloneElement, isValidElement, type ComponentProps, type React
 import { VisualFrame } from './visual-frame';
 import type { LocalComponentContext, LocalComponentTableCell, LocalComponentTableProjection } from '../../react/component-api';
 import { textAttr, useAuthorComponentRoot, useComponentView, useValidationField } from '../../react/component-utils';
+import { LocalRenderIssue } from '../../react/rendering/document/render-issue';
 
 export const SERIES_COLORS = [
   'var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)',
@@ -63,11 +64,8 @@ export function rowSelectionKey(
 }
 
 export function VisualMessage({ message, kind = 'status' }: { message: string; kind?: 'status' | 'alert' }) {
-  return (
-    <p className={`local-visual-message local-visual-${kind}`} role={kind}>
-      {message}
-    </p>
-  );
+  const content = <p className={`local-visual-message local-visual-${kind}`} role={kind}>{message}</p>;
+  return kind === 'alert' ? <LocalRenderIssue message={message}>{content}</LocalRenderIssue> : content;
 }
 
 export function Notes({ notes }: { notes: string[] }) {

@@ -130,7 +130,32 @@ try {
   await expect(page.locator('#transient-calls')).toHaveText('4');
   console.log('PASS a new documentId and source replace the runtime without leaking the old value');
 
-  // 6. Unmount releases the document and leaves the callback probes untouched.
+  // Both recovery modes show source text and keep runtime diagnostics through
+  // the phase transition. A subsequent healthy revision clears those reports.
+  await page.evaluate(() => window.streamingHarness.setSource('<!-- reactive-md: local-draft-4', 'streaming', false));
+  await expect(article.locator('[data-local-fallback]')).toContainText('<!-- reactive-md: local-draft-4');
+  await expect(page.locator('#transient-last')).toContainText('local.version.malformed');
+  await expect(documentRoot.locator('[role=alert]')).toHaveCount(0);
+  await page.evaluate(() => window.streamingHarness.setSource('# Kept\n\n{{ 1 / 0 }}\n\n{{ missing }}', 'streaming', false));
+  await expect(article.locator('[data-local-fallback]').first()).toHaveText('{{ 1 / 0 }}');
+  await expect(page.locator('#diagnostics-last')).toContainText('local.runtime.render');
+  await expect(page.locator('#transient-last')).toContainText('local.binding.unknown');
+  await page.evaluate(() => window.streamingHarness.setSource('# Kept\n\n{{ 1 / 0 }}\n\n{{ missing }}', 'final', false));
+  await expect(article.locator('[data-local-fallback]').first()).toHaveText('{{ 1 / 0 }}');
+  await expect(article.locator('h1')).toHaveText('Kept');
+  await expect(documentRoot.locator('[role=alert]')).toHaveCount(0);
+  await expect(page.locator('#diagnostics-last')).toContainText('local.runtime.render');
+  await expect(page.locator('#diagnostics-last')).toContainText('local.binding.unknown');
+  await expect(page.locator('#transient-last')).toHaveText('none');
+  await page.evaluate(() => window.streamingHarness.setSource('# Kept\n\n{{ 4 / 2 }}', 'final', false));
+  await expect(article.locator('.local-interpolation')).toHaveText('2');
+  await expect(page.locator('#diagnostics-last')).toHaveText('none');
+  await page.evaluate(() => window.streamingHarness.setSource('<!-- reactive-md: local-draft-99 -->', 'streaming', false));
+  await expect(documentRoot.locator('.local-inactive')).toBeVisible();
+  await expect(page.locator('#diagnostics-last')).toContainText('local.version.unsupported');
+  console.log('PASS tolerant preview preserves source text and diagnostics across finalization');
+
+  // Unmount releases the document and leaves the callback probes untouched.
   const beforeUnmount = await probe();
   await page.evaluate(() => window.streamingHarness.unmount());
   await expect(documentRoot.locator('article')).toHaveCount(0);

@@ -36,6 +36,7 @@ import { StaticHostData } from './StaticHostData';
 import { splitHtmlDetailsChildren } from '../../../local/html/html-details';
 import { LocalBranchContext } from '../../component-utils';
 import { conditionalBranchReads, isConditionalBranch, type LenientPropRead } from '../../component-api';
+import { LocalRenderIssue, LocalRenderIssueScope } from './render-issue';
 
 function headingTag(depth: number | undefined): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' {
   const level = Math.min(6, Math.max(1, depth ?? 1));
@@ -332,6 +333,20 @@ function renderFallback(env: ProjectionEnv, node: LocalNode, key: string, block:
   );
 }
 
+function withRenderIssueScope(env: ProjectionEnv, node: LocalNode, key: string, block: boolean, children: ReactNode): ReactNode {
+  if (!('runtime' in env)) return children;
+  return (
+    <LocalRenderIssueScope.Provider key={key} value={env.registerRenderIssue ? {
+      source: env.runtime.document.source,
+      range: node.macroUseRange ?? node.range,
+      block,
+      register: env.registerRenderIssue,
+    } : null}>
+      {children}
+    </LocalRenderIssueScope.Provider>
+  );
+}
+
 /** Render block-parsed children as inline content for labels and options. */
 export function renderInlineNodes(env: ProjectionEnv, nodes: LocalNode[] | undefined, visible: boolean): ReactNode {
   if (!nodes || nodes.length === 0) return null;
@@ -420,8 +435,10 @@ function renderHostComponent(
   visible: boolean,
 ): ReactNode {
   const name = node.name ?? '';
-  const unavailable = (reason: 'renderer' | 'data' | 'error' | 'loading', sdk = false): ReactNode => (
-    <span
+  const unavailable = (reason: 'renderer' | 'data' | 'error' | 'loading', sdk = false): ReactNode => {
+    const message = reason === 'loading' ? env.t('Loading host content…', '正在加载宿主内容…')
+      : env.t(`Host component <${name}> is unavailable here.`, `宿主组件 <${name}> 在此不可用。`);
+    const content = <span
       key={key}
       className={`local-host-component local-host-unavailable${sdk ? ' local-sdk-unavailable' : ''}`}
       data-local-host-component={name}
@@ -429,10 +446,10 @@ function renderHostComponent(
       data-rmd-host-data={reason === 'loading' ? 'loading' : undefined}
       role={reason === 'loading' ? 'status' : 'note'}
     >
-      {reason === 'loading' ? env.t('Loading host content…', '正在加载宿主内容…')
-        : env.t(`Host component <${name}> is unavailable here.`, `宿主组件 <${name}> 在此不可用。`)}
-    </span>
-  );
+      {message}
+    </span>;
+    return reason === 'loading' ? content : <LocalRenderIssue key={key} message={message}>{content}</LocalRenderIssue>;
+  };
 
   // SDK components own their props and bindings, so the legacy requirement for
   // `kind`/`ref` host data never applies to them. Visibility travels into the
@@ -473,7 +490,7 @@ function renderHostComponent(
   const render = (data: unknown): ReactNode => {
     try {
       const content = renderer(node, data, legacyHostContext(env, node, visible));
-      if (staticView) {
+      if (staticView || env.registerRenderIssue) {
         return <LocalErrorBoundary key={key} revision={env.trace?.sourceRevision ?? 0}
           resetKey={data} fallback={unavailable('error')}>{content}</LocalErrorBoundary>;
       }
@@ -592,11 +609,11 @@ function renderNode(
       }
       return renderStaticComponent(env, node, key, visible);
     }
-    return (
+    return withRenderIssueScope(env, node, key, block, (
       <LocalErrorBoundary key={key} revision={runtimeRevision(env.runtime)}>
         {renderComponent(env, node, visible, condition)}
       </LocalErrorBoundary>
-    );
+    ));
   }
 
   switch (node.type) {
@@ -860,8 +877,9 @@ function renderNode(
             {text}
           </span>
         );
-      } catch {
-        return <LocalError key={key} />;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : env.t('Cannot compute', '无法计算');
+        return withRenderIssueScope(env, node, key, false, <LocalRenderIssue key={key} message={message}><LocalError /></LocalRenderIssue>);
       }
     }
 
@@ -922,18 +940,18 @@ function renderNode(
       return null;
 
     case 'hostComponent':
-      return 'staticRuntime' in env && env.sdkHostNames.has(node.name ?? '')
+      return withRenderIssueScope(env, node, key, block, 'staticRuntime' in env && env.sdkHostNames.has(node.name ?? '')
         ? renderStaticComponent(env, node, key, visible)
-        : renderHostComponent(env, node, key, visible);
+        : renderHostComponent(env, node, key, visible));
 
     case 'externalSlot': {
       const name = node.name ?? '';
-      return <LocalErrorBoundary key={key} revision={env.trace?.sourceRevision ?? 0}>
+      return withRenderIssueScope(env, node, key, block, <LocalErrorBoundary key={key} revision={env.trace?.sourceRevision ?? 0}>
         <StaticExternalSlot slot={{ name, locale: env.locale, range: node.range }} trace={env.trace} report={env.report}
           position={env.report ? () => sourcePosition(env, node.range.start) : undefined}
           render={'renderExternalSlot' in env ? env.renderExternalSlot : undefined}
           resolver={'resolveExternalSlot' in env ? env.resolveExternalSlot : undefined} />
-      </LocalErrorBoundary>;
+      </LocalErrorBoundary>);
     }
 
     default:
@@ -1032,11 +1050,13 @@ function renderComponent(
     }
   }
   return (
+    <LocalRenderIssue message={env.t(`Unknown component "${name}"`, `未知组件“${name}”`)}>
     <span className="component-error">
       {env.t('Unknown component "', '未知组件“')}
       {name || env.t('(missing name)', '（缺少名称）')}
       {env.t('"', '”')}
     </span>
+    </LocalRenderIssue>
   );
 }
 

@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -16,6 +17,7 @@ import { useHydrated } from './use-hydrated';
 import { VisualFrame } from './visual-frame';
 import { SERIES_COLORS, formatAxisNumber, niceTicks, cellText, columnIsNumeric, selectionKeyIndex, rowSelectionKey, VisualMessage, Notes, VisualShell, type Localize } from './visual-helpers';
 import { useAuthorComponentRoot } from '../../react/component-utils';
+import { LocalRenderIssue, LocalRenderIssueScope } from '../../react/rendering/document/render-issue';
 import {
   MAX_LOCAL_PLOT_CURVES,
   MAX_LOCAL_PLOT_POINTS,
@@ -1505,6 +1507,7 @@ function parametricSegments(
 }
 
 export function PlotView(context: LocalComponentContext) {
+  const recoverRenderErrors = useContext(LocalRenderIssueScope) !== null;
   const view = useComponentView(context);
   const { content, mode, locale, t } = view;
   const staticMode = mode === 'static';
@@ -1599,6 +1602,12 @@ export function PlotView(context: LocalComponentContext) {
     .flatMap((curve) => [...curve.points, ...curve.segments.flat()])
     .filter((point): point is PlotPoint & { y: number } =>
       point.y !== null && Number.isFinite(point.y) && Number.isFinite(point.x));
+  if (recoverRenderErrors) {
+    const failure = curves.find(curve => curve.error !== null)?.error;
+    if (failure || finitePoints.length === 0) {
+      return <LocalRenderIssue message={failure || t('No plottable values in the current range', '当前范围内没有可绘制的值')} />;
+    }
+  }
   const hasFittedCurves = curves.some((curve) => curve.kind !== 'explicit');
   const hasExplicitCurves = curves.some((curve) => curve.kind === 'explicit');
   const xDomain = hasFittedCurves

@@ -2,6 +2,7 @@ import {
   Component,
   createElement,
   useCallback,
+  useContext,
   useEffect,
   useSyncExternalStore,
   type ReactNode,
@@ -10,6 +11,7 @@ import type { Diagnostic, LocalNode, LocalRuntime, SourceRange } from '../local/
 import { localDiagnosticTemplate } from '../local/configuration/diagnostics';
 import { LocalComponentLoader, type LocalReactComponentResolver, type LocalReactSynchronousComponentResolver, type LocalReactTraceContext } from './component-loader';
 import { RenderLifecycle } from './render-lifecycle';
+import { LocalRenderIssue, LocalRenderIssueScope } from './rendering/document/render-issue';
 export type { LocalReactComponentResolver, LocalReactSynchronousComponentResolver, LocalReactTraceContext } from './component-loader';
 import type {
   LocalHostComponentContext,
@@ -405,7 +407,8 @@ class LocalReactBoundary extends Component<LocalReactBoundaryProps, { failed: bo
 
   render(): ReactNode {
     if (this.state.failed) {
-      return createElement(
+      const message = `Component <${this.props.name}> is unavailable here.`;
+      return <LocalRenderIssue message={message}>{createElement(
         'span',
         {
           className: 'local-host-component local-host-unavailable local-sdk-unavailable',
@@ -418,8 +421,8 @@ class LocalReactBoundary extends Component<LocalReactBoundaryProps, { failed: bo
           'data-rmd-source-component': this.props.name,
           role: 'note',
         },
-        `Component <${this.props.name}> is unavailable here.`,
-      );
+        message,
+      )}</LocalRenderIssue>;
     }
     return this.props.children;
   }
@@ -434,6 +437,7 @@ function LocalExtensionView({
   node: LocalNode;
   environment: LocalReactRenderEnvironment;
 }) {
+  const recoverRenderErrors = useContext(LocalRenderIssueScope) !== null;
   const builtin = implementation.definition.id.startsWith('reactive-md/');
   const capability = environment.mode === 'static' ? 'static' : 'interactive';
   // A static-only component is still renderable inside an interactive
@@ -462,6 +466,7 @@ function LocalExtensionView({
     renderChildren: (nodes, visible) => environment.renderChildren(nodes, visible),
     renderInline: (nodes, visible) => environment.renderInline(nodes, visible),
     renderToText: (nodes) => environment.renderToText(nodes),
+    positionOf: environment.positionOf,
     report: environment.report,
     targetId: environment.targetId,
     anchorId: environment.anchorId,
@@ -470,7 +475,10 @@ function LocalExtensionView({
     urlPolicy: environment.urlPolicy,
     imageResolver: environment.imageResolver,
   };
-  const context: LocalComponentContext = createLocalComponentContext(node, adapter, environment.branchCondition);
+  const failures: Diagnostic[] = [];
+  const context: LocalComponentContext = createLocalComponentContext(node, adapter, environment.branchCondition,
+    recoverRenderErrors ? diagnostic => failures.push(diagnostic) : undefined);
+  if (failures.length) return <LocalRenderIssue message={failures[0].message} diagnostics={failures} />;
   const ComponentImpl = environment.mode === 'static' && implementation.renderStatic
     ? implementation.renderStatic
     : implementation.render;
@@ -540,9 +548,10 @@ function LocalDeferredComponent({ loader, index, definition, node, environment }
   }, [document, definition, code, message, state.status, trace?.sourceRevision, environment, node]);
   if (state.status === 'ready') return renderExtensionNode(index, node, environment, state.component);
   const retry = environment.locale === 'zh' ? '重试' : 'Retry';
-  return <span className="local-component-loading" data-rmd-component-load={state.status} role="status">
+  const placeholder = <span className="local-component-loading" data-rmd-component-load={state.status} role="status">
     {message}{!loading && <button type="button" onClick={() => loader.retry(definition, trace)}>{retry}</button>}
   </span>;
+  return loading ? placeholder : <LocalRenderIssue message={message}>{placeholder}</LocalRenderIssue>;
 }
 
 /**

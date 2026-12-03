@@ -70,7 +70,7 @@ describe('LocalReactiveDocument streaming source phase', () => {
     expect(final).toContain('local-interpolation">200');
   });
 
-  it('keeps the error panel for a deterministic streaming failure', () => {
+  it('keeps source visible when compile limits prevent a streaming preview', () => {
     const html = renderToStaticMarkup(
       <LocalReactiveDocument
         source={PARTIAL}
@@ -78,9 +78,38 @@ describe('LocalReactiveDocument streaming source phase', () => {
         compileOptions={{ limits: { maxSyntaxNodes: 0 } }}
       />,
     );
-    // Invalid options cannot be repaired by later source, so they stay fatal.
+    expect(html).toContain('data-local-fallback');
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it.each(['streaming', 'final'] as const)('shows recoverable source literally in %s', (sourcePhase) => {
+    const compileOptions = { strict: false };
+    const quiz = '<select bind="choice" label="Pick">\n<option';
+    for (const [source, expected] of [
+      ['<!-- reactive-md: local-draft-4', '&lt;!-- reactive-md: local-draft-4'],
+      [quiz, '&lt;option'],
+      ['# Keep this\n\n{{ missing }}', '{{ missing }}'],
+      ['# Keep this\n\n{{ 1 / 0 }}', '{{ 1 / 0 }}'],
+      ['<alert tone="{{ \'xyz\' }}">Body</alert>', '&lt;alert tone='],
+      ['<data-table label="Table" rows="{{ [1,1] }}" key="{{ item }}">\n<column label="Col" value="{{ item }}">\n</data-table>', '&lt;data-table'],
+      ['<select bind="chosen" label="Choose" initial="yes">\n<option value="yes">{{ 1 / 0 }}</option>\n</select>', '&lt;select'],
+      ['<plot>\n$$ y = 1 / 0 $$\n</plot>', '$$ y = 1 / 0 $$'],
+    ]) {
+      const html = renderToStaticMarkup(<LocalReactiveDocument source={source} sourcePhase={sourcePhase} compileOptions={compileOptions} />);
+      expect(html).toContain('data-local-fallback');
+      expect(html).toContain(expected);
+      expect(html).not.toContain('role="alert"');
+      expect(html).not.toContain('Cannot compute');
+      if (source.startsWith('# Keep this')) expect(html).toMatch(/<h1[^>]*>/);
+    }
+  });
+
+  it.each(['streaming', 'final'] as const)('shows the fatal panel for a complete invalid version in %s', (sourcePhase) => {
+    const html = renderToStaticMarkup(
+      <LocalReactiveDocument source="<!-- reactive-md: local-draft-99 -->" sourcePhase={sourcePhase} compileOptions={{ strict: false }} />,
+    );
+    expect(html).toContain('local-inactive');
     expect(html).toContain('role="alert"');
-    expect(html).toContain('syntax errors');
     expect(html).not.toContain('data-local-fallback');
   });
 
