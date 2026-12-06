@@ -54,6 +54,7 @@ import {
 } from '../evaluation/validation';
 import { migrateRuntimeState } from './runtime-migration';
 import { readChoiceDomain, reconcileChoice } from './runtime-choices';
+import { sameControlRevision } from '../compilation/control-revision';
 
 function cloneDiagnostic(diagnostic: Diagnostic): Diagnostic {
   return {
@@ -104,10 +105,16 @@ export interface LocalRuntimeDocumentUpdate {
 
 interface RuntimeController {
   update(next: LocalDocument, notify: boolean): LocalRuntimeDocumentUpdate;
+  getNode(id: string): LocalNode | undefined;
   restore(values: Readonly<Record<string, LocalValue>>): Diagnostic[];
   notify(): void;
   getResetRevision(): number;
   bindNetworkExternals(session: NetworkSession, report?: (diagnostics: Diagnostic[]) => void): () => void;
+}
+
+/** Read the current canonical node for view metadata; never exposes runtime state. */
+export function localRuntimeNode(runtime: LocalRuntime, id: string): LocalNode | undefined {
+  return runtimeControllers.get(runtime)?.getNode(id);
 }
 
 const runtimeControllers = new WeakMap<LocalRuntime, RuntimeController>();
@@ -624,6 +631,21 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     if (next === core.document) {
       return freezeUpdate({ ok: true, changed: false, revision, retained: [], dropped: [], diagnostics: [] });
     }
+    if (sameControlRevision(core.document, next)) {
+      const previous = core.document.nodes;
+      for (let index = 0; index < next.nodes.length; index++) {
+        const node = next.nodes[index];
+        if (node === previous[index]) continue;
+        core.nodeIndex.set(node.id, node);
+        const binding = core.bindingByNode.get(node.id)!;
+        core.controls.get(binding)![0] = node;
+      }
+      core = { ...core, document: next };
+      revision += 1;
+      if (snapshot) snapshot = { revision, state: snapshot.state };
+      if (notify) for (const listener of listeners) listener();
+      return freezeUpdate({ ok: true, changed: true, revision, retained: core.publicNames, dropped: [], diagnostics: [] });
+    }
     if (runtimeDocumentProblem(next)) {
       return freezeUpdate({ ok: false, changed: false, revision, retained: [], dropped: [], diagnostics: [] });
     }
@@ -983,6 +1005,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
 
   runtimeControllers.set(runtime, {
     update,
+    getNode: id => core.nodeIndex.get(id),
     restore: values => writeParameters(values, true),
     getResetRevision: () => resetRevision,
     bindNetworkExternals,

@@ -249,7 +249,7 @@ export function composeDiagnostics(...groups: Diagnostic[][]): Diagnostic[] {
 
 /* ------------------------------------------------------------ state hooks */
 interface ProjectionCache<P, T> {
-  document: LocalDocument;
+  identity: object;
   projection: P;
   value: T;
 }
@@ -265,15 +265,16 @@ export function useProjectedMemo<P, T>(
   project: (document: LocalDocument) => P,
   equal: (previous: P, next: P) => boolean,
   compute: () => T,
+  identity: object = document,
 ): T {
   const cache = useRef<ProjectionCache<P, T> | null>(null);
   let entry = cache.current;
-  if (!entry || entry.document !== document) {
+  if (!entry || entry.identity !== identity) {
     const projection = project(document);
     if (entry && equal(entry.projection, projection)) {
-      entry = { document, projection, value: entry.value };
+      entry = { identity, projection, value: entry.value };
     } else {
-      entry = { document, projection, value: compute() };
+      entry = { identity, projection, value: compute() };
     }
     cache.current = entry;
   }
@@ -307,7 +308,10 @@ export function useDependencyIndex(
     };
     cache.current = entry;
   }
-  if (entry.document !== document || entry.installed !== installed) {
+  if (entry.installed === installed && document.dependencies !== undefined
+    && entry.document?.dependencies === document.dependencies) {
+    entry.document = document;
+  } else if (entry.document !== document || entry.installed !== installed) {
     let index: DependencyIndex;
     try {
       index = collectNodeDependencies(document, installed);

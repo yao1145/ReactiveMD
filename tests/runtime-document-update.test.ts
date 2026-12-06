@@ -35,6 +35,43 @@ function withRuntime(document: LocalDocument, run: (runtime: LocalRuntime) => vo
 }
 
 describe('in-place runtime document updates', () => {
+  it('patches standalone numeric control labels and retains state and canonical source ranges', () => {
+    const session = createLocalCompileSession();
+    const source = `${amount}\n<slider bind="other" label="Other" initial="3">`;
+    const first = session.compileShared(source);
+    if (!first.ok) throw new Error('Invalid control fixture');
+    try {
+      withRuntime(first.document, (runtime) => {
+        const from = first.document.nodes[0];
+        expect(runtime.set(from, 7)).toEqual([]);
+        const initial = runtime.snapshot();
+        for (const label of ['Number', 'A longer number', '数值']) {
+          const nextSource = source.replace('Amount', label);
+          const next = session.compileShared(nextSource);
+          expect(next).toEqual(compileLocal(nextSource));
+          if (!next.ok) throw new Error('Invalid label fixture');
+          expect(session.stats.compiledBlocks).toBe(1);
+          expect(next.document.bindings).toBe(first.document.bindings);
+          expect(updateLocalRuntime(runtime, next.document).retained).toEqual(['amount', 'other']);
+          expect(runtime.get(from)).toBe(7);
+          expect(runtime.snapshot().state).toBe(initial.state);
+          const range = runtime.set(first.document.nodes[1], 10_000)[0].range;
+          expect(range.start).toBe(next.document.nodes[1].range.start);
+        }
+        const changedInitial = source.replace('initial="2"', 'initial="6"');
+        const next = session.compileShared(changedInitial);
+        expect(next).toEqual(compileLocal(changedInitial));
+        if (!next.ok) throw new Error('Invalid initial fixture');
+        expect(updateLocalRuntime(runtime, next.document).ok).toBe(true);
+        expect(runtime.get(from)).toBe(6);
+        const invalid = source.replace('Amount', '');
+        expect(session.compileShared(invalid)).toEqual(compileLocal(invalid));
+      });
+    } finally {
+      session.dispose();
+    }
+  });
+
   it('keeps snapshots immutable across unread writes, resets and document adoption', () => {
     const first = compile(amount);
     withRuntime(first, (runtime) => {

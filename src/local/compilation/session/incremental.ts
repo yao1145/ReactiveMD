@@ -13,6 +13,8 @@ import { conditionalBranchIssue } from '../../parsing/conditional-branches';
 import {shareCompiledData,countSharedNodes} from '../../transport/shared-data';
 import {reuseFlatRows} from './row-reuse';
 import { countRootNodes, editProseLine } from './prose-edit';
+import { editControlLabel, flatNumericControls } from './control-label-edit';
+import { inheritControlRevision, isControlRevision, markControlRevision } from '../control-revision';
 import type {InlinePlan,InlinePlanLookup} from '../../parsing/fast-markdown';
 import { plainCompiledData } from '../../transport/compiled-data';
 import {
@@ -22,6 +24,7 @@ import {
 } from '../../../assemblies/default-options';
 import { readLocalConfig } from '../../../assemblies/default-config';
 import { getLocalComponent } from '../../../assemblies/default-schema';
+import { getLocalComponentDefinition } from '../../../assemblies/default-registry';
 import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../../contracts/limits';
 import type { LocalCompileOptions, LocalCompileResult, LocalDocument, LocalNode, LocalSourcePhase, SourceRange } from '../../types';
 
@@ -393,27 +396,34 @@ export class LocalCompileSession {
     const base = this.latest;
     const prose = this.prose;
     const proseStarted = collectPerformance ? performance.now() : 0;
-    let proseEdit: ReturnType<typeof editProseLine>;
-    if (check.ok && prose && base?.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH
+    const controls = base?.ok && isControlRevision(base.document);
+    let localEdit: ReturnType<typeof editProseLine>;
+    if (check.ok && (prose || controls) && base?.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH
       && source !== base.document.source) {
       try {
         const edit = sourceChange(base.document.source, source);
-        proseEdit = editProseLine(base, source, edit, prose.lastContextEnd, prose.counts,
-          text => this.parseSession.parseValidated(text, check, key));
+        if (controls) {
+          localEdit = editControlLabel(base, source, edit);
+          if (localEdit) inheritControlRevision(base.document, localEdit.result.document);
+        } else if (prose) {
+          localEdit = editProseLine(base, source, edit, prose.lastContextEnd, prose.counts,
+            text => this.parseSession.parseValidated(text, check, key));
+        }
       } catch { /* Use the reference error boundary if an advisory parse fails. */ }
     }
     let result: LocalCompileResult;
-    if (proseEdit && prose) {
+    const localBlockCount = controls && base?.ok ? base.document.nodes.length : prose?.totalBlocks;
+    if (localEdit && localBlockCount !== undefined) {
       this.cacheBuilds = 0;
       this.semantic.begin(key);
-      this.lastStats = { mode: 'incremental', totalBlocks: prose.totalBlocks, compiledBlocks: 1,
-        reusedBlocks: prose.totalBlocks - 1, compiledCharacters: proseEdit.characters,
+      this.lastStats = { mode: 'incremental', totalBlocks: localBlockCount, compiledBlocks: 1,
+        reusedBlocks: localBlockCount - 1, compiledCharacters: localEdit.characters,
         ...(collectPerformance ? { stages: { rebuildMs: performance.now() - proseStarted } } : {}) };
-      result = proseEdit.result;
-    } else if (check.ok && prose && base?.ok && source === base.document.source) {
+      result = localEdit.result;
+    } else if (check.ok && localBlockCount !== undefined && base?.ok && source === base.document.source) {
       this.cacheBuilds = 0;
-      this.lastStats = { mode: 'cached', totalBlocks: prose.totalBlocks, compiledBlocks: 0,
-        reusedBlocks: prose.totalBlocks, compiledCharacters: 0 };
+      this.lastStats = { mode: 'cached', totalBlocks: localBlockCount, compiledBlocks: 0,
+        reusedBlocks: localBlockCount, compiledCharacters: 0 };
       result = base;
     } else {
       result = this.compileCore(source, options, key, mode, collectPerformance, check);
@@ -433,14 +443,16 @@ export class LocalCompileSession {
     const start=performance.now(),previous=shareResults?this.shared:this.latest;
     // Public callers copy the owned result directly. Only shared callers need a
     // persistent ordinary graph that can serve as a transport identity baseline.
-    const published=shareResults&&result!==previous&&!(proseEdit&&base===previous)
+    const published=shareResults&&result!==previous&&!(localEdit&&base===previous)
       ?shareCompiledData(previous??undefined,result).value:result;
+    if (result.ok && published.ok && result !== published) inheritControlRevision(result.document, published.document);
     let sharedNodes: number;
     if (previous === published && this.latest === published) {
-      sharedNodes = this.latestNodeCount ??= this.prose?.counts.at(-1) ?? countSharedNodes(previous, published);
+      sharedNodes = this.latestNodeCount ??= controls && base?.ok ? base.document.nodes.length
+        : this.prose?.counts.at(-1) ?? countSharedNodes(previous, published);
     } else {
       this.latestNodeCount = undefined;
-      sharedNodes = proseEdit&&base===previous ? proseEdit.sharedNodes : countSharedNodes(previous, published);
+      sharedNodes = localEdit&&base===previous ? localEdit.sharedNodes : countSharedNodes(previous, published);
     }
     this.latest=published;
     if(shareResults)this.shared=published;
@@ -512,6 +524,13 @@ export class LocalCompileSession {
       : compileLocalTracked(source, options, this.services, undefined, collectPerformance);
     this.lastStats = {mode: 'full', totalBlocks: tracked.parsed?.nodes.length ?? 0, compiledBlocks: tracked.parsed?.nodes.length ?? 0, reusedBlocks: 0, compiledCharacters: typeof source === 'string' ? source.length : 0, fallbackReason: reason,semantic:tracked.semantic,stages:tracked.timings};
     if (!macros && !boundedWork && tracked.result.ok && !tracked.result.document.capabilities && tracked.result.diagnostics.length === 0 && !hasRecoveries(tracked.result) && check.ok && key !== 'invalid') {
+      if ((tracked.parsed?.work?.parseWork ?? Infinity) + 8 * MAX_LOCAL_DOCUMENT_LENGTH <= check.maxParseWork
+        && check.componentByName.get('slider') === getLocalComponentDefinition('slider')
+        && check.componentByName.get('number') === getLocalComponentDefinition('number')
+        && flatNumericControls(tracked.result)) {
+        markControlRevision(tracked.result.document);
+        return tracked.result;
+      }
       if (defer) {
         const deferredOptions = options === undefined ? undefined : plainCompiledData(options);
         // Keep the validated, frozen config so per-block compile keys do not

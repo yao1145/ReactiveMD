@@ -1,6 +1,8 @@
 import type { Diagnostic, LocalCompileResult, LocalDocument, LocalNode, LocalRecovery, SourceRange } from '../types';
 import { sourceChange } from '../source/source-change';
 import { plainCompiledData } from './compiled-data';
+import { editControlLabel, flatNumericControls } from '../compilation/session/control-label-edit';
+import { inheritControlRevision, isControlRevision, markControlRevision } from '../compilation/control-revision';
 
 /**
  * Wire protocol for incremental compile results.
@@ -614,6 +616,51 @@ function shiftSubtree(node: LocalNode, delta: number): LocalNode {
   if (node.children) fields.children = node.children.map((child) => shiftSubtree(child, delta));
   else if (Object.hasOwn(fields, 'children')) delete fields.children;
   return fields;
+}
+
+/** Apply the standard wire patch while retaining the control presentation proof. */
+export function applySharedLocalResultPatch(base: LocalCompileResult, patch: LocalResultPatch): LocalCompileResult | null {
+  try {
+    if (base.ok && base.diagnostics.length === 0 && base.recoveries === undefined
+      && patch.kind === 'result-patch' && patch.protocol === LOCAL_RESULT_PATCH_PROTOCOL
+      && patch.diagnostics === undefined && patch.recoveries === undefined) {
+      const { source, nodes, roots, values, records, removed } = patch.document;
+      if (source && Array.isArray(nodes) && nodes.length
+        && roots === undefined && values === undefined && records === undefined && removed === undefined
+        && (isControlRevision(base.document) || flatNumericControls(base))) {
+        const edited = applySourceEdit(base.document.source, source);
+        if (edited !== null) {
+          const { from, to, insert } = source;
+          const delta = insert.length - (to - from);
+          const change = editControlLabel(base, edited, { from, oldTo: to, newTo: from + insert.length, delta });
+          if (change) {
+            const changed = change.result.document.nodes[change.index];
+            const expectedShifts = delta ? base.document.nodes.length - change.index - 1 : 0;
+            const first = nodes[0];
+            if (nodes.length === expectedShifts + 1 && first?.id === changed.id
+              && first.node === undefined && first.children === undefined && first.shift === undefined
+              && first.subtree === undefined && localDataEqual(first.data, nodeFields(changed))) {
+              let valid = true;
+              for (let index = 1; index < nodes.length; index++) {
+                const entry = nodes[index];
+                if (entry?.id === base.document.nodes[change.index + index].id && entry.shift === delta
+                  && entry.subtree === true && entry.node === undefined && entry.data === undefined
+                  && entry.children === undefined) continue;
+                valid = false;
+                break;
+              }
+              if (valid) {
+                if (!isControlRevision(base.document)) markControlRevision(base.document);
+                inheritControlRevision(base.document, change.result.document);
+                return change.result;
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch { /* Malformed input takes the regular patch validation path. */ }
+  return applyLocalResultPatch(base, patch);
 }
 
 function isNodeLike(value: unknown): value is LocalNode {

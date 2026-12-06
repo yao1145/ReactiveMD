@@ -14,15 +14,16 @@ import {
   type RenderEnv,
   type StaticRenderEnv,
 } from './view-render-context';
-import type { LocalNode, LocalRuntime, LocalValue } from '../../../local/types';
+import type { LocalDocument, LocalNode, LocalRuntime, LocalValue } from '../../../local/types';
 import { localHtmlAlign, localHtmlLinkRel } from '../../../contracts/html-names';
-import { createElement, Fragment, memo, useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { createElement, Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { tableNumericColumns } from '../table/table-numeric-columns';
 import { HTML_TABLE_NAMES } from '../../../local/html/html-table';
 import { VisualFrame } from '../../../components/shared/visual-frame';
 import { TableSurface } from '../table/data-table';
 import { blockInputsEqual, runtimeRevision } from './view-revision';
 import { collectSubtreeResetTokens, type NodeDependencies } from '../../../local/compilation/dependencies';
+import { controlRevisionIdentity, isControlRevision } from '../../../local/compilation/control-revision';
 import { footnoteLabelText, type LocalFootnoteEntry } from '../../../local/parsing/footnotes';
 import type { LocalHostComponentContext, LocalHostPropValue } from '../render-types';
 import { LocalReactExtensionMissingError } from '../../sdk-core';
@@ -196,8 +197,16 @@ function renderProseChildren(env: ProjectionEnv, nodes: LocalNode[] | undefined,
 }
 
 /** Keep the same outer block when a document edit changes subscription eligibility. */
-const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & { dependencies?: NodeDependencies }) {
-  const { env, node, dependencies = null, subscribeInline } = props;
+const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & {
+  dependencies?: NodeDependencies;
+  presentation?: ControlPresentation;
+}) {
+  const { env, node: authoredNode, dependencies = null, subscribeInline, presentation } = props;
+  const subscribePresentation = useCallback((listener: () => void) => presentation?.subscribe(authoredNode.id, listener) ?? emptySubscription(),
+    [presentation, authoredNode.id]);
+  const readPresentation = useCallback(() => presentation?.nodes.get(authoredNode.id) ?? authoredNode,
+    [presentation, authoredNode]);
+  const node = useSyncExternalStore(subscribePresentation, readPresentation, readPresentation);
   const subscriptions = subscribeInline ? undefined : env.blockSubscriptions;
   const subscribe = useCallback(
     (listener: () => void) => subscriptions?.subscribe(dependencies, listener) ?? emptySubscription(),
@@ -205,24 +214,87 @@ const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & { d
   );
   const getSnapshot = subscriptions?.getSnapshot ?? emptySnapshot;
   const snapshot = useSyncExternalStore(subscriptions ? subscribe : emptySubscription, getSnapshot, getSnapshot);
-  if (!subscriptions) return <LocalBlock {...props} depValues={subscribeInline ? emptyValues : props.depValues} />;
+  if (!subscriptions) return <LocalBlock {...props} node={node} depValues={subscribeInline ? emptyValues : props.depValues} />;
 
   let resetTokens: ReadonlyMap<string, number> | undefined;
   try { resetTokens = subscriptions.getResetTokens(); } catch { /* Use a wildcard when the runtime is unavailable. */ }
   const depValues = dependencies === null || snapshot === null || !resetTokens
     ? null : dependencies.map(key => snapshot.state[key]);
-  return <LocalBlock {...props} depValues={depValues} resetToken={resetTokens?.get(node.id) ?? 0} />;
+  return <LocalBlock {...props} node={node} depValues={depValues} resetToken={resetTokens?.get(node.id) ?? 0} />;
 }, (previous, next) => {
   if (!previous.env.blockSubscriptions && !next.env.blockSubscriptions) {
     return blockPropsEqual(previous, next);
   }
   return previous.env === next.env
     && previous.node === next.node
+    && previous.presentation === next.presentation
     && previous.index === next.index
     && previous.visible === next.visible
     && previous.subscribeInline === next.subscribeInline
     && previous.dependencies === next.dependencies;
 });
+
+function renderSubscribedRoot(env: RenderEnv, node: LocalNode, index: number, visible: boolean, presentation?: ControlPresentation) {
+  return <LocalRootBlock
+    key={nodeKey(env, node, index)}
+    node={node}
+    index={index}
+    visible={visible}
+    env={env}
+    dependencies={env.dependencies.get(node.id)}
+    subscribeInline={canSubscribeInline(env, node)}
+    presentation={presentation}
+    depValues={null}
+    resetToken={0}
+  />;
+}
+
+type ControlPresentation = ReturnType<typeof createControlPresentation>;
+
+function createControlPresentation() {
+  const nodes = new Map<string, LocalNode>();
+  const listeners = new Map<string, () => void>();
+  let committed: LocalDocument | undefined;
+  return {
+    nodes,
+    subscribe(id: string, listener: () => void) {
+      listeners.set(id, listener);
+      return () => { if (listeners.get(id) === listener) listeners.delete(id); };
+    },
+    commit(document: LocalDocument) {
+      const before = committed;
+      committed = document;
+      if (!before) return;
+      for (let index = 0; index < document.nodes.length; index++) {
+        const node = document.nodes[index];
+        if (node.attrs === before.nodes[index].attrs) continue;
+        nodes.set(node.id, node);
+        listeners.get(node.id)?.();
+      }
+    },
+  };
+}
+
+/** Keep root elements mounted while notifying only controls whose labels changed. */
+export function useDocumentRootBlocks(env: RenderEnv, document: LocalDocument): ReactNode {
+  const identity = env.blockSubscriptions && !env.trace && isControlRevision(document)
+    ? controlRevisionIdentity(document) : null;
+  const presentation = useMemo(() => identity && createControlPresentation(), [identity]);
+  const cache = useRef<{ env: RenderEnv; presentation: ControlPresentation; elements: ReactNode[] } | null>(null);
+  useLayoutEffect(() => { presentation?.commit(document); }, [presentation, document]);
+  if (!presentation) {
+    cache.current = null;
+    return renderNodes(env, document.nodes, true, true, true);
+  }
+  const previous = cache.current;
+  if (previous?.env !== env || previous.presentation !== presentation) {
+    cache.current = {
+      env, presentation,
+      elements: document.nodes.map((node, index) => renderSubscribedRoot(env, node, index, true, presentation)),
+    };
+  }
+  return cache.current!.elements;
+}
 
 function LocalBranchProvider({ elseId, selection, children }: {
   elseId: string;
@@ -280,19 +352,7 @@ export function renderNodes(
   // Inline content gets no boundary: it is recreated inside its owning block.
   if (!block) return nodes.map((node, index) => renderNode(env, node, index, visible, false));
   if (root && env.blockSubscriptions) {
-    return nodes.map((node, index) => (
-      <LocalRootBlock
-        key={nodeKey(env, node, index)}
-        node={node}
-        index={index}
-        visible={visible}
-        env={env}
-        dependencies={env.dependencies.get(node.id)}
-        subscribeInline={canSubscribeInline(env, node)}
-        depValues={null}
-        resetToken={0}
-      />
-    ));
+    return nodes.map((node, index) => renderSubscribedRoot(env, node, index, visible));
   }
   // Read the snapshot once per call; an unreadable snapshot makes every block
   // in this batch a wildcard, exactly like an undecidable dependency entry.

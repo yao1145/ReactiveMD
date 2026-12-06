@@ -237,6 +237,8 @@ export interface RenderEnv {
   dependencies: DependencyLookup;
   /** Cached reset state supplied by the interactive document view. */
   readResetTokens?: () => ReadonlyMap<string, number>;
+  /** Resolve the current location of a retained root control. */
+  readSourceNode?: (id: string) => LocalNode | undefined;
   /** Indexed notifications for an interactive document's top-level blocks. */
   blockSubscriptions?: import('./view-subscriptions').LocalBlockSubscriptions;
   /** Whole-document footnote numbering and reference ids for this instance. */
@@ -295,6 +297,9 @@ export function sourceProps(
   node: LocalNode,
   componentName?: string,
 ): Record<string, string> {
+  if ('runtime' in env && env.sourceNavigation) {
+    node = env.readSourceNode?.(node.id) ?? node;
+  }
   return sourceAttributes('sourceNavigation' in env && env.sourceNavigation !== undefined, node, componentName);
 }
 

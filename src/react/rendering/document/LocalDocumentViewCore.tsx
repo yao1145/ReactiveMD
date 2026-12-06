@@ -76,14 +76,15 @@ import {
 } from './view-revision';
 import { createHeadingAnchors } from '../../../local/parsing/heading-anchors';
 import { collectLocalFootnotes } from '../../../local/parsing/footnotes';
-import { bindLocalNetworkExternals, localRuntimeResetRevision } from '../../../local/runtime/runtime';
+import { bindLocalNetworkExternals, localRuntimeNode, localRuntimeResetRevision } from '../../../local/runtime/runtime';
 import type { LocalComponentDefinition } from '../../../sdk/types';
 import { validateLocalDocumentConfig } from '../../../assemblies/default-config';
 import { validateLocalComponentContracts } from '../../../export/requirements';
 import { useResolvedColorScheme } from './use-color-scheme';
 import { useStableValidation } from './validation-state';
 import { LocalViewContext, type RenderEnv } from './view-render-context';
-import { EndnotesView, renderNodes } from './render-nodes';
+import { EndnotesView, renderNodes, useDocumentRootBlocks } from './render-nodes';
+import { controlRevisionIdentity, isControlRevision, sameControlRevision } from '../../../local/compilation/control-revision';
 import { createLocalBlockSubscriptions } from './view-subscriptions';
 import { useAuthorScript } from './use-author-script';
 import { scopeAuthorStyles } from '../../../local/css/author-css';
@@ -416,6 +417,7 @@ function LocalDocumentViewLocal({
     try { return getLocalComponentRegistry(effectiveReactConfig.config); }
     catch { return []; }
   }, [effectiveReactConfig]);
+  const projectionIdentity = controlRevisionIdentity(document);
   // Anchor ids, footnote numbering and dependency analysis are projections of
   // the document: a prose-only edit keeps their identity, so the render
   // environment (and every memoized block) stays stable.
@@ -424,6 +426,7 @@ function LocalDocumentViewLocal({
     value => projectAnchors(value, registry),
     sameAnchorProjection,
     () => createHeadingAnchors(document, `local-heading-${instanceId}`, true, registry),
+    projectionIdentity,
   );
   // Numbering and ids are instance-scoped: two documents on one page never
   // share footnote targets, and every reference keeps a stable id.
@@ -432,6 +435,7 @@ function LocalDocumentViewLocal({
     projectFootnotes,
     sameFootnoteProjection,
     () => collectLocalFootnotes(document, instanceId),
+    projectionIdentity,
   );
   // A failing collector degrades to the wildcard index, so the view stays
   // correct (every block re-renders) instead of losing content.
@@ -529,7 +533,7 @@ function LocalDocumentViewLocal({
     document,
     installed: registry,
     externalNames: new Set(effectiveReactConfig.config.components.map(definition => definition.name)),
-  }), [document, registry, effectiveReactConfig]);
+  }), [projectionIdentity, registry, effectiveReactConfig]);
   const extensionDiagnostics = useMemo(
     () => [...extensionCheck.diagnostics, ...contractCheck],
     [extensionCheck, contractCheck],
@@ -589,6 +593,29 @@ function LocalDocumentViewLocal({
         }),
     [onSourceNavigate === undefined],
   );
+  const readSourceNode = useCallback((id: string) => isControlRevision(runtime.document) ? localRuntimeNode(runtime, id) : undefined,
+    [runtime]);
+  const committedDocument = useRef<LocalDocument | null>(null);
+  useLayoutEffect(() => {
+    const previous = committedDocument.current;
+    committedDocument.current = document;
+    const root = rootRef.current;
+    if (!sourceNavigation || !root || !previous || !sameControlRevision(previous, document)
+      || !document.nodes.some(({ range }, index) => {
+        const before = previous.nodes[index].range;
+        return range.start !== before.start || range.end !== before.end;
+      })) return;
+    // Range-only shifts do not affect the control UI. Refresh the DOM location
+    // markers after committing the edited control instead of rerendering the suffix.
+    for (let element = root.firstElementChild; element; element = element.nextElementSibling) {
+      const id = element.getAttribute('data-rmd-source-node');
+      const node = id && localRuntimeNode(runtime, id);
+      if (!node) continue;
+      const start = String(node.range.start), end = String(node.range.end);
+      if (element.getAttribute('data-rmd-source-start') !== start) element.setAttribute('data-rmd-source-start', start);
+      if (element.getAttribute('data-rmd-source-end') !== end) element.setAttribute('data-rmd-source-end', end);
+    }
+  }, [document, rootRef, runtime, sourceNavigation]);
   const handleSourceClick = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     if (!sourceNavigation) return;
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -650,7 +677,7 @@ function LocalDocumentViewLocal({
     && !document.extensions
     && !document.validations?.length
     && !footnotes.entries.length
-    && !document.nodes.some(node => isConditionalBranch(node, 'else', name => definitions.get(name)))
+    && (isControlRevision(document) || !document.nodes.some(node => isConditionalBranch(node, 'else', name => definitions.get(name))))
       ? subscriptions
       : undefined
   ), [renderedMode, runtime, hostRenderer, document, footnotes, definitions, subscriptions]);
@@ -720,6 +747,7 @@ function LocalDocumentViewLocal({
       mode: renderedMode,
       dependencies: dependencyIndex,
       readResetTokens: subscriptions.getResetTokens,
+      readSourceNode,
       blockSubscriptions,
       footnotes,
       sourceNavigation,
@@ -727,7 +755,7 @@ function LocalDocumentViewLocal({
       report,
       registerRenderIssue: recoverRenderErrors ? registerRenderIssue : undefined,
     }),
-    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, subscriptions, blockSubscriptions, footnotes, sourceNavigation, validation, report, recoverRenderErrors, registerRenderIssue],
+    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, subscriptions, blockSubscriptions, footnotes, sourceNavigation, readSourceNode, validation, report, recoverRenderErrors, registerRenderIssue],
   );
 
   // Revision-independent deps keep this closure and the provider value stable
@@ -759,6 +787,7 @@ function LocalDocumentViewLocal({
     }),
     [runtime, render, definitions, locale, report, urlPolicy, imageResolver, renderedMode, anchors, rootRef, t, validation, dependencyIndex, footnotes, sourceNavigation],
   );
+  const rootBlocks = useDocumentRootBlocks(env, document);
 
   return (
     <LocalLocaleProvider locale={locale}>
@@ -796,7 +825,7 @@ function LocalDocumentViewLocal({
               ))}
             </div>
           ) : null}
-          {renderNodes(env, document.nodes, true, true, true)}
+          {rootBlocks}
           {footnotes.entries.length > 0 ? (
             <EndnotesView
               entries={footnotes.entries}

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyLocalResultPatch,
+  applySharedLocalResultPatch,
   applySourceEdit,
   cloneLocalCompileResult,
   diffSourceEdit,
@@ -9,6 +10,8 @@ import {
   LOCAL_RESULT_PATCH_PROTOCOL,
   type LocalResultPatch,
 } from '../src/local/transport/compile-patch';
+import { sameControlRevision } from '../src/local/compilation/control-revision';
+import { compileLocal } from '../src/local/compilation/compiler';
 import type { LocalCompileResult, LocalDocument, LocalNode } from '../src/local/types';
 
 function deepFreeze<T>(value: T): T {
@@ -93,6 +96,26 @@ it('preserves an explicit phase status on patched results', () => {
   const legacyNext = makeResult('ab', [makeNode('ab', 0, 'ab')]);
   const legacy = applyOrThrow(legacyBase, encodeLocalResultPatch(legacyBase, legacyNext)!);
   expect(Object.hasOwn(legacy, 'status')).toBe(false);
+});
+
+it('recovers a presentation-only control revision from the existing wire patch', () => {
+  const source = '<slider bind="v1" label="Amount">\n<slider bind="v2" label="Other">';
+  const base = compileLocal(source);
+  const next = compileLocal(source.replace('Amount', 'Longer amount'));
+  if (!base.ok || !next.ok) throw new Error('Invalid control fixtures');
+  const patch = structuredClone(encodeLocalResultPatch(base, next)!);
+  const shared = applySharedLocalResultPatch(base, patch);
+  expect(shared).toEqual(next);
+  if (!shared?.ok) throw new Error('Could not apply control patch');
+  expect(sameControlRevision(base.document, shared.document)).toBe(true);
+  expect(shared.document.nodes[1].attrs).toBe(base.document.nodes[1].attrs);
+
+  const shifted = patch.document.nodes![1];
+  const altered = { ...patch, document: { ...patch.document, nodes: [patch.document.nodes![0], { ...shifted, shift: 1 }] } };
+  const regular = applySharedLocalResultPatch(base, altered);
+  expect(regular).toEqual(applyLocalResultPatch(base, altered));
+  if (!regular?.ok) throw new Error('Regular patch did not apply');
+  expect(sameControlRevision(base.document, regular.document)).toBe(false);
 });
 
 describe('source edit transport', () => {

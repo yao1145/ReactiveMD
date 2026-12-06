@@ -1,5 +1,6 @@
 import {
   applyLocalResultPatch,
+  applySharedLocalResultPatch,
   cloneLocalCompileResult,
   diffSourceEdit,
   LOCAL_RESULT_PATCH_PROTOCOL,
@@ -1048,7 +1049,9 @@ export class LocalCompileScheduler {
     ) {
       return null;
     }
-    const applied = applyLocalResultPatch(baseline.result, response.patch);
+    const applied = this.options.shareResults === true
+      ? applySharedLocalResultPatch(baseline.result, response.patch)
+      : applyLocalResultPatch(baseline.result, response.patch);
     if (applied === null) return null;
     // The applied source must be exactly the queued source; anything else is
     // a misaligned edit and must not enter the revision chain.
