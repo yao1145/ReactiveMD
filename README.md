@@ -77,21 +77,22 @@ Expressions are deliberately small and safe: no assignment, method calls, proper
 
 ## Performance
 
-Reactive MD is built for long documents and continuous editing. The current measurements (2026-11-20) use Node 22.17 on an Intel Core Ultra 5 125H and headless Edge 135 at 1440×1000. The machine was not frequency-pinned, so these numbers are reproducible evidence, not a guarantee.
+Reactive MD is built for long documents and continuous editing. The current measurements (2026-12-06) use Node 22.19 on an Intel Core Ultra 5 125H and headless Edge 135 at 1440×1000. The machine was not frequency-pinned, so these numbers are reproducible evidence, not a guarantee.
 
 | Workload | Result |
 | --- | --- |
-| 1,000,000-character plain document | 12.26 ms first compile, 5.15 ms steady median |
-| 600-section article | 282 ms full compile → 62 ms incremental session (1 block compiled, 1,799 reused) |
-| 500-row dynamic table | input-to-preview 286 ms → 134 ms in the latest comparison |
-| 1,000-item dynamic list, 500 consecutive edits | 0.463 MiB post-GC heap growth |
-| 600-section article through Worker + React | 193 ms round-trip |
-| 1,000 controls through Worker + React | 70 ms round-trip |
-| Parameter write / three-curve plot resample | 0.0004 ms / 0.28 ms |
+| 1,000,000-character plain document | 39.21 ms first compile, 0.01 ms cached repeat |
+| 600-section article | 249.73 ms fresh full compile → 49.08 ms incremental session (1 block compiled, 1,799 reused) |
+| 500-row dynamic table (Node Worker handler) | 66.56 ms compile, 4.85 ms patch application |
+| 1,000-item list, 500 consecutive edits | 0.203 MiB post-GC heap growth |
+| 600-section article through a module Worker | 30.60 ms round-trip |
+| 1,000 controls through a module Worker | 5.60 ms compile, 12.60 ms round-trip |
+| 100-section article, slider write to DOM commit | 15.4 ms median |
+| Parameter write / three-curve plot resample | 0.0009 ms / 0.46 ms |
 
 The compiler runs in a Worker, reuses unchanged blocks, publishes row-level patches and negotiates a flat result format for deep trees. Hard budgets stop pathological input before it can freeze the interface: 10,000 nodes by default, 1,000,000 characters and 100 component nesting levels.
 
-See [Performance measurements](docs/development/performance-overview-en.md) for the full 45-scenario matrix, regressions, memory checks and reproduction commands, and `benchmarks/performance-overview-2026-11-20.json` for the condensed data.
+See [Performance measurements](docs/development/performance-overview-en.md) for the full 45-scenario matrix, regressions, memory checks and reproduction commands, and `benchmarks/performance-overview-2026-12-06.json` for the condensed data.
 
 ## Try the demo
 

@@ -12,14 +12,19 @@ import { createServer as createViteServer } from 'vite';
 const args = process.argv.slice(2);
 let iterations = 25;
 let output = 'artifacts/benchmark-stages.json';
+let startupSamples = 0;
+let library;
 for (let index = 0; index < args.length; index += 1) {
   const option = args[index];
   const value = args[++index];
   if (option === '--iterations' && /^\d+$/.test(value ?? '')) iterations = Number(value);
   else if (option === '--output' && value) output = value;
-  else throw new Error('Usage: node scripts/benchmark-stages.mjs [--iterations 5..200] [--output path.json]');
+  else if (option === '--startup-samples' && /^\d+$/.test(value ?? '')) startupSamples = Number(value);
+  else if (option === '--library' && value) library = resolve(value);
+  else throw new Error('Usage: node scripts/benchmark-stages.mjs [--iterations 5..200] [--startup-samples 0..30] [--library dist-library] [--output path.json]');
 }
 assert.ok(iterations >= 5 && iterations <= 200, 'iterations must be between 5 and 200');
+assert.ok(startupSamples >= 0 && startupSamples <= 30, 'startup samples must be between 0 and 30');
 
 const harnessRoot = fileURLToPath(new URL('./benchmark-stages/', import.meta.url));
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -52,6 +57,11 @@ const server = await createViteServer({
   configFile: false,
   root: harnessRoot,
   plugins: [react()],
+  ...(library ? { resolve: { alias: [
+    { find: /^reactive-md$/, replacement: resolve(library, 'reactive-md.js') },
+    { find: /^reactive-md\/react$/, replacement: resolve(library, 'reactive-md-react.js') },
+    { find: /^reactive-md\/styles\.css$/, replacement: resolve(library, 'reactive-md.css') },
+  ] } } : {}),
   optimizeDeps: { exclude: ['reactive-md', 'reactive-md/react'] },
   server: { host: '127.0.0.1', port, strictPort: true, fs: { allow: [projectRoot] } },
   logLevel: 'error',
@@ -65,10 +75,26 @@ try {
     headless: true,
     channel: process.env.PLAYWRIGHT_CHANNEL ?? 'msedge',
   });
-  const page = await browser.newPage({
+  const pageOptions = {
     viewport: { width: 1440, height: 1000 },
     colorScheme: 'light',
-  });
+  };
+  const url = new URL('index.html', baseURL).href;
+  const startup = [];
+  for (let index = 0; index < startupSamples; index++) {
+    const coldPage = await browser.newPage(pageOptions);
+    try {
+      const errors = [];
+      coldPage.on('pageerror', (error) => errors.push(error.message));
+      await coldPage.goto(url, { waitUntil: 'load' });
+      await coldPage.waitForFunction(() => window.stageBench?.ready === true);
+      startup.push(await coldPage.evaluate(() => window.stageBench.startup()));
+      assert.deepEqual(errors, []);
+    } finally {
+      await coldPage.close();
+    }
+  }
+  const page = await browser.newPage(pageOptions);
   page.setDefaultTimeout(120_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -77,7 +103,7 @@ try {
   });
 
   const started = performance.now();
-  await page.goto(new URL('index.html', baseURL).href, { waitUntil: 'load' });
+  await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction(() => window.stageBench?.ready === true);
   const raw = await page.evaluate((count) => window.stageBench.run(count), iterations);
   assert.deepEqual(errors, [], `browser errors: ${errors.join('; ')}`);
@@ -124,6 +150,10 @@ try {
   }));
 
   const results = [
+    ...(startup.length ? Object.keys(startup[0]).map((phase) => ({
+      name: `startup:${phase}`,
+      ...summarize(startup.map((sample) => sample[phase])),
+    })) : []),
     {
       name: 'compile:interactive-article',
       ...summarize(raw.compileMs),
@@ -164,6 +194,15 @@ try {
       documentCharacters: raw.interaction.documentCharacters,
       plotSampling: 'included',
     },
+    {
+      name: 'render:footnote-list',
+      ...summarize(raw.footnoteList.samples.map((sample) => sample.reactMs + sample.layoutMs)),
+      unit: 'one update',
+      reactCommit: summarize(raw.footnoteList.samples.map((sample) => sample.reactMs)),
+      forcedLayout: summarize(raw.footnoteList.samples.map((sample) => sample.layoutMs)),
+      runtimeWrite: summarize(raw.footnoteList.samples.map((sample) => sample.writeMs)),
+      listItems: raw.footnoteList.items,
+    },
     ...localityResults,
     ...visualsResults,
     ...chartsResults,
@@ -175,6 +214,13 @@ try {
   const report = {
     generatedAt: new Date().toISOString(),
     packageVersion: version,
+    ...(library ? { library } : {}),
+    ...(startup.length ? {
+      startup: {
+        methodology: 'One first compile, runtime construction, synchronous React mount and forced layout in each new page. Timing begins after fixture imports and ends before painting.',
+        samples: startup,
+      },
+    } : {}),
     environment: {
       node: process.version,
       platform: platform(),

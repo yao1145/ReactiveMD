@@ -23,6 +23,7 @@ const PLOT_LIMIT = 2_000_000;
 const UPDATE_BATCH = 1000;
 const PLOT_BATCH = 20;
 const WARMUPS = 5;
+const FOOTNOTE_LIST_ITEMS = 3000;
 const LOCALITY_WRITES = [
   { bind: 'n', label: 'locality:100-sections', referencingSections: SECTIONS },
   { bind: 'm', label: 'locality:1-section', referencingSections: 1 },
@@ -72,6 +73,7 @@ interface StageBenchResult {
   plotMsPerPlot: number[];
   render: { samples: MountedSample[]; documentCharacters: number };
   interaction: { samples: MountedSample[]; documentCharacters: number };
+  footnoteList: { samples: MountedSample[]; items: number };
   locality: {
     documentCharacters: number;
     streams: { label: string; samples: MountedSample[] }[];
@@ -91,6 +93,7 @@ declare global {
     stageBench: {
       ready: boolean;
       run(iterations: number): Promise<StageBenchResult>;
+      startup(): Record<string, number>;
     };
   }
 }
@@ -284,7 +287,7 @@ function fillStageHost(): { host: HTMLElement; root: ReturnType<typeof createRoo
   return { host, root: createRoot(host) };
 }
 
-async function mountView(host: HTMLElement, doc: LocalDocument, runtime: LocalRuntime, root: ReturnType<typeof createRoot>): Promise<void> {
+function renderView(doc: LocalDocument, runtime: LocalRuntime, root: ReturnType<typeof createRoot>): void {
   flushSync(() => {
     root.render(
       <LocalDocumentView
@@ -294,9 +297,41 @@ async function mountView(host: HTMLElement, doc: LocalDocument, runtime: LocalRu
       />,
     );
   });
+}
+
+async function mountView(host: HTMLElement, doc: LocalDocument, runtime: LocalRuntime, root: ReturnType<typeof createRoot>): Promise<void> {
+  renderView(doc, runtime, root);
   await document.fonts.ready;
   await nextFrame();
   await nextFrame();
+}
+
+function startup(): Record<string, number> {
+  const source = articleSource(SECTIONS, false);
+  const started = performance.now();
+  const doc = compileDocument(source);
+  const compiled = performance.now();
+  const runtime = createLocalRuntime(doc);
+  const runtimeReady = performance.now();
+  const { host, root } = fillStageHost();
+  try {
+    renderView(doc, runtime, root);
+    const committed = performance.now();
+    void host.getBoundingClientRect();
+    const laidOut = performance.now();
+    if (host.querySelectorAll('h2').length !== SECTIONS) throw new Error('Incomplete initial view');
+    return {
+      compile: compiled - started,
+      'runtime-create': runtimeReady - compiled,
+      'react-commit': committed - runtimeReady,
+      layout: laidOut - committed,
+      total: laidOut - started,
+    };
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+    runtime.dispose();
+  }
 }
 
 async function measureMounted(
@@ -374,6 +409,11 @@ async function run(iterations: number): Promise<StageBenchResult> {
   const textDocument = compileDocument(textSource);
   const renderSamples = await measureMounted(textDocument, iterations);
   const interactionSamples = await measureMounted(plotDocument, iterations);
+  // Footnotes keep the document-level subscription. The slider changes no
+  // list item, which isolates work spent on unrelated descendants.
+  const list = Array.from({ length: FOOTNOTE_LIST_ITEMS }, (_, index) => `- Item ${index + 1}`).join('\n');
+  const footnoteDocument = compileDocument(`<slider bind="n" label="Parameter" min="0" max="100">\n\nReference[^note].\n\n${list}\n\n[^note]: Footnote content.`);
+  const footnoteSamples = await measureMounted(footnoteDocument, iterations);
   const localityDocument = compileDocument(localityCode);
   const localityStreams = await measureStreams(localityDocument, LOCALITY_WRITES, iterations);
   const visualsCode = visualsSource();
@@ -420,6 +460,7 @@ async function run(iterations: number): Promise<StageBenchResult> {
       samples: interactionSamples,
       documentCharacters: plotSource.length,
     },
+    footnoteList: { samples: footnoteSamples, items: FOOTNOTE_LIST_ITEMS },
     locality: {
       documentCharacters: localityCode.length,
       streams: localityStreams,
@@ -435,4 +476,4 @@ async function run(iterations: number): Promise<StageBenchResult> {
   };
 }
 
-window.stageBench = { ready: true, run };
+window.stageBench = { ready: true, run, startup };
