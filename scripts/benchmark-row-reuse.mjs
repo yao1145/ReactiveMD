@@ -14,7 +14,7 @@ const api=await import(pathToFileURL(modulePath).href);
 const summary=values=>{const sorted=[...values].sort((a,b)=>a-b);return {median:sorted[Math.ceil(sorted.length*.5)-1],p95:sorted[Math.ceil(sorted.length*.95)-1]};};
 const flatten=nodes=>nodes.flatMap(node=>[node,...flatten(node.children??[])]);
 const cases=['list','table','dynamic-list','dynamic-table'].flatMap(kind=>['equal','shift'].map(edit=>({kind,edit})))
-  .concat([{kind:'paragraphs',edit:'equal'},{kind:'list',edit:'rewrite'}]);
+  .concat([{kind:'paragraphs',edit:'equal'},{kind:'paragraphs',edit:'shift'},{kind:'list',edit:'rewrite'}]);
 const results=[];
 for(const {kind,edit} of cases){
   if(!filter.test(`${kind}-${edit}`))continue;
@@ -29,7 +29,20 @@ for(const {kind,edit} of cases){
     return `${dynamic?'<slider bind="n" label="N" initial="2">\n\n':''}Before\n\n${body}\n\nAfter`;
   };
   const scope={onmessage:null,postMessage(response){this.response=response;}};
-  const control=api.startLocalCompileWorker(scope,{preparationDelay:60000});
+  let compileMs=0;
+  const control=api.startLocalCompileWorker(scope,{
+    preparationDelay:60000,
+    createSession() {
+      const session=api.createLocalCompileSession();
+      const compile=session.compileShared.bind(session);
+      session.compileShared=(...args)=>{
+        const started=performance.now();
+        try { return compile(...args); }
+        finally { compileMs=performance.now()-started; }
+      };
+      return session;
+    },
+  });
   let previousSource=source(0),base;
   scope.onmessage({data:{id:1,revision:1,protocol:api.LOCAL_RESULT_PATCH_PROTOCOL,source:previousSource,options:{limits:{maxSyntaxNodes:50000}}}});
   assert.ok(scope.response.ok&&scope.response.result?.ok);
@@ -48,7 +61,7 @@ for(const {kind,edit} of cases){
       assert.ok(next?.ok);assert.equal(next.document.source,nextSource);
       if(round>warmups){
         const before=new Set(flatten(base.document.nodes));
-        measurements.push({workerMs,compileMs:response.metrics.compileMs,encodeMs:response.metrics.patchEncodeMs??0,cloneMs,applyMs,
+        measurements.push({workerMs,compileMs,encodeMs:response.metrics.patchEncodeMs??0,cloneMs,applyMs,
           bytes:Buffer.byteLength(JSON.stringify(response)),shared:flatten(next.document.nodes).filter(n=>before.has(n)).length,
           transport:cloned.patch?'patch':'full',fallback:response.metrics.patchFallback,incremental:response.incremental});
       }
@@ -62,6 +75,7 @@ for(const {kind,edit} of cases){
 await mkdir(dirname(output),{recursive:true});
 await writeFile(output,JSON.stringify({modulePath,warmups,samples,results,notes:[
   'Production bundle, in-process Worker handler: no browser rendering, scheduling delay or thread message latency.',
+  'Compile time is measured at the actual session call, before rounding in Worker metrics.',
   'Every response crosses structuredClone before application. UTF-8 JSON bytes estimate payload size, not structured-clone size.',
   'P95 is exploratory with 15 measured edits. Each case has one persistent compiler session.',
 ]},null,2)+'\n');

@@ -1,4 +1,5 @@
 import type { Diagnostic, LocalCompileResult, LocalDocument, LocalNode, LocalRecovery, SourceRange } from '../types';
+import { sourceChange } from '../source/source-change';
 import { plainCompiledData } from './compiled-data';
 
 /**
@@ -185,20 +186,8 @@ export function cloneLocalCompileResult<T>(value: T): T {
 export function diffSourceEdit(before: string, after: string): LocalSourceEdit | null {
   if (typeof before !== 'string' || typeof after !== 'string') return null;
   if (before === after) return null;
-  const limit = Math.min(before.length, after.length);
-  let from = 0;
-  while (from < limit && before.charCodeAt(from) === after.charCodeAt(from)) from += 1;
-  let beforeEnd = before.length;
-  let afterEnd = after.length;
-  while (
-    beforeEnd > from
-    && afterEnd > from
-    && before.charCodeAt(beforeEnd - 1) === after.charCodeAt(afterEnd - 1)
-  ) {
-    beforeEnd -= 1;
-    afterEnd -= 1;
-  }
-  return { from, to: beforeEnd, insert: after.slice(from, afterEnd) };
+  const { from, oldTo, newTo } = sourceChange(before, after);
+  return { from, to: oldTo, insert: after.slice(from, newTo) };
 }
 
 function readSourceEdit(value: unknown): LocalSourceEdit | null {
@@ -299,7 +288,7 @@ function indexNodes(nodes: readonly LocalNode[]): Map<string, LocalNode> {
 function collectNodePatches(
   node: LocalNode,
   base: LocalNode | undefined,
-  baseIndex: Map<string, LocalNode>,
+  findBase: (id: string) => LocalNode | undefined,
   out: LocalNodePatch[],
 ): void {
   if (node === base) return;
@@ -327,7 +316,11 @@ function collectNodePatches(
   }
   const insertionPoint = out.length;
   if (node.children) {
-    for (const child of node.children) collectNodePatches(child, baseIndex.get(child.id), baseIndex, out);
+    for (let index = 0; index < node.children.length; index++) {
+      const child = node.children[index];
+      const prior = base.children?.[index];
+      collectNodePatches(child, prior?.id === child.id ? prior : findBase(child.id), findBase, out);
+    }
   }
   if (Object.keys(record).length > 1) {
     out.splice(insertionPoint, 0, record);
@@ -559,6 +552,7 @@ function encodeResultPatch(base: LocalCompileResult,next: LocalCompileResult):Lo
       const hasBase = Object.hasOwn(baseDocument, key) && baseDocument[key] !== undefined;
       const baseValue = hasBase ? baseDocument[key] : undefined;
       const nextValue = hasNext ? nextDocument[key] : undefined;
+      if (baseValue === nextValue) continue;
       if (!hasNext) {
         if (hasBase) removed.push(key);
         continue;
@@ -581,21 +575,20 @@ function encodeResultPatch(base: LocalCompileResult,next: LocalCompileResult):Lo
 
     const baseNodes = Array.isArray(baseDocument.nodes) ? baseDocument.nodes : [];
     const nextNodes = Array.isArray(nextDocument.nodes) ? nextDocument.nodes : [];
-    const baseRoots = baseNodes.map((node) => node.id);
-    const nextRoots = nextNodes.map((node) => node.id);
-    let rootsChanged = baseRoots.length !== nextRoots.length;
-    if (!rootsChanged) {
-      for (let index = 0; index < baseRoots.length; index += 1) {
-        if (baseRoots[index] !== nextRoots[index]) {
-          rootsChanged = true;
-          break;
-        }
+    let rootsChanged = baseNodes.length !== nextNodes.length;
+    const nodePatches: LocalNodePatch[] = [];
+    let baseIndex: Map<string, LocalNode> | undefined;
+    const findBase = (id: string) => (baseIndex ??= indexNodes(baseNodes)).get(id);
+    for (let index = 0; index < nextNodes.length; index++) {
+      const node = nextNodes[index];
+      const prior = baseNodes[index];
+      if (prior?.id === node.id) collectNodePatches(node, prior, findBase, nodePatches);
+      else {
+        rootsChanged = true;
+        collectNodePatches(node, findBase(node.id), findBase, nodePatches);
       }
     }
-    const nodePatches: LocalNodePatch[] = [];
-    const baseIndex = indexNodes(baseNodes);
-    for (const node of nextNodes) collectNodePatches(node, baseIndex.get(node.id), baseIndex, nodePatches);
-    if (rootsChanged) document.roots = nextRoots;
+    if (rootsChanged) document.roots = nextNodes.map((node) => node.id);
     if (nodePatches.length > 0) document.nodes = nodePatches;
     if (removed.length > 0) document.removed = removed;
     if (Object.keys(values).length > 0) document.values = values;

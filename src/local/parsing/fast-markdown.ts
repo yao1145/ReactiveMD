@@ -6,6 +6,7 @@ interface FastNode {
   position: {start: {offset: number}; end: {offset: number}};
   children?: FastNode[];
   value?: string;
+  depth?: number;
   ordered?: boolean;
   start?: number | null;
   checked?: null;
@@ -14,6 +15,7 @@ interface FastNode {
 interface Line {from: number; to: number; text: string}
 interface Cell {from: number; to: number; left: number; right: number}
 const itemMarker = /^([-+*]|\d{1,9}[.)]) /;
+const atxHeading = /^(#{1,6}) (?=[^ #])[^#]+$/;
 
 /**
  * A fully validated scan of the simple Markdown subset. `nodeCount` and the
@@ -52,6 +54,7 @@ export interface FastMarkdownPlan {
 /** Node properties the simple subset can produce, in construction order. */
 interface NodeExtra<N> {
   value?: string;
+  depth?: number;
   ordered?: boolean;
   start?: number | null;
   checked?: null;
@@ -127,7 +130,7 @@ function readLines(source: string, context?:FastMarkdownContext): Line[] | undef
     return slot&&slot.marker===marker&&slot.end===at+(context.offset??0)+match.length?'x'.repeat(match.length):match;
   }):source;
   if (source.includes(String.fromCharCode(0xfeff))
-    || /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f\\`_\[\]<>!~&$@#]/.test(checked)
+    || /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f\\`_\[\]<>!~&$@]/.test(checked)
     || (!context?.allowBraces&&/[{}]/.test(source))
     || source.includes('://') || /www\./i.test(source)) return;
   const lines: Line[] = [];
@@ -136,7 +139,8 @@ function readLines(source: string, context?:FastMarkdownContext): Line[] | undef
     while (to < source.length && source[to] !== '\r' && source[to] !== '\n') to++;
     const text = source.slice(from, to);
     // Keep whitespace normalization and hard-break handling in remark.
-    if (text.startsWith(' ') || text.endsWith(' ')) return;
+    if (text.startsWith(' ') || text.endsWith(' ')
+      || (text.includes('#') && !atxHeading.test(text))) return;
     lines.push({from, to, text});
     from = source[to] === '\r' && source[to + 1] === '\n' ? to + 2 : to + 1;
   }
@@ -256,8 +260,14 @@ function scan<N>(source: string, lines: readonly Line[], build: ScanCreate<N>, i
   for (let i = 0; i < lines.length;) {
     const first = lines[i];
     if (!first.text) {i++; continue;}
-    const marker = itemMarker.exec(first.text);
-    if (marker) {
+    const heading = first.text[0] === '#' ? atxHeading.exec(first.text) : null;
+    const marker = heading ? null : itemMarker.exec(first.text);
+    if (heading) {
+      const content = inline(first.from + heading[1].length + 1, first.to);
+      if (content === undefined) return;
+      children.push(build('heading', first.from, first.to, {depth: heading[1].length, children: content}));
+      i++;
+    } else if (marker) {
       const items: N[] = [];
       const ordered = marker[1].length > 1;
       const style = ordered ? marker[1].at(-1) : marker[1];

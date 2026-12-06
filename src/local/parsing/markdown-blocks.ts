@@ -45,7 +45,7 @@ export function parseMarkdownBlocks(
   parseGeneral: (source: string) => any,
   context?: SourceContext,
   cache?: FastMarkdownCache,
-  structure?:MarkdownStructure,
+  structure?: MarkdownStructure | (() => MarkdownStructure | undefined),
   rowPlans?:InlinePlanLookup,
   fastContext?:FastMarkdownContext,
 ): {tree: any; stats: MarkdownBlockStats} {
@@ -66,7 +66,7 @@ export function parseMarkdownBlocks(
     };
   }
 
-  const candidates = structure?.candidates ?? [];
+  const candidates = (typeof structure === 'function' ? structure() : structure)?.candidates ?? [];
   const proposed: FastRegion[] = [];
   let floor = 0;
   for (let index = 0; index < candidates.length; index++) {
@@ -82,7 +82,7 @@ export function parseMarkdownBlocks(
   if (!regions.length) return generalResult(source, parseGeneral, lines);
 
   const masked = maskRegions(source, regions);
-  const general = parseGeneral(masked);
+  const general = /^[ \t\r\n]*$/.test(masked) ? root(masked, []) : parseGeneral(masked);
   if (!general || !Array.isArray(general.children)
     || overlapsFastRegions(general.children, regions)
     || footnoteContinuesIntoFastLine(source, general.children, regions)

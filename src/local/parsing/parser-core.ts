@@ -335,10 +335,14 @@ export function parseLocalCore(
       work.markdownCalls++;work.generalBlocks+=tree.children.length;work.generalCharacters+=text.length;
       return tree;
     }
-    let structure=structures.get(text);
-    if(structure===undefined&&scanStructure){
-      structure=scanStructure(text);structures.set(text,structure);
-    }
+    const structure = scanStructure && (() => {
+      let value = structures.get(text);
+      if (value === undefined) {
+        value = scanStructure(text);
+        structures.set(text, value);
+      }
+      return value;
+    });
     const {tree,stats}=parseMarkdownBlocks(text, generalParse, sourceContext, cache,structure,rowPlans,fastContext);
     work.markdownCalls++;
     work.fastBlocks+=stats.fastBlocks;work.generalBlocks+=stats.generalBlocks;

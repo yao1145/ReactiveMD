@@ -52,6 +52,22 @@ describe('public compiled data for React Server Components', () => {
       .toEqual(compileLocal(source, { markdownBreaks: true }));
   });
 
+  it('keeps repeated default compiles independent of changes made by a caller', () => {
+    const first = compileLocal(source);
+    if (!first.ok) throw new Error(JSON.stringify(first.diagnostics));
+    first.document.initialState.n = 99;
+    first.document.nodes[0].attrs!.label = 'Changed';
+    first.document.nodes.pop();
+    first.diagnostics.push({ code: 'test', message: 'Changed', severity: 'warning', range: { start: 0, end: 0 }, line: 1, column: 1 });
+
+    const next = compileLocal(source);
+    expect(next).toEqual(compileLocal(source, {}));
+    if (!next.ok) throw new Error(JSON.stringify(next.diagnostics));
+    expect(next.document.initialState.n).toBe(2);
+    expect(next.document.nodes[0].attrs?.label).toBe('Number');
+    expect(next.diagnostics).toEqual([]);
+  });
+
   it('normalizes native HTML and failed results as well', () => {
     expectPlainData(compileLocal('<p>Native</p>', {enableCss: true}));
     const failed = compileLocal('<slider bind="__proto__" label="Bad">');

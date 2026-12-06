@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { LocalComponentContext, LocalComponentTableCell } from '../../react/component-api';
 import { LocalRenderIssue } from '../../react/rendering/document/render-issue';
 import { formatNumber, numberAttr, rawAttr, textAttr, useComponentView, useResetToken, useWriter } from '../../react/component-utils';
@@ -45,7 +45,36 @@ export function TableView(context: LocalComponentContext) {
     ? true
     : context.props.sortable === true;
   const pageSize = Math.max(1, Math.floor(numberAttr(context, 'page-size', 10)));
-  const table = context.children.table();
+  // The renderer supplies a new context when the table's binding inputs
+  // change. Paging, filtering and selection feedback reuse the projection.
+  const table = useMemo(() => context.children.table(), [context]);
+  const numericColumns = useMemo(
+    () => table?.header.map((_cell, index) => columnIsNumeric(table, index)) ?? [],
+    [table],
+  );
+  const ordered = useMemo(() => {
+    if (!table) return [];
+    const normalizedQuery = query.trim().toLowerCase();
+    const filtered = normalizedQuery
+      ? table.rows.filter(row => row.cells.some(cell => cellText(cell, t).toLowerCase().includes(normalizedQuery)))
+      : table.rows;
+    if (!sort) return filtered;
+    const numeric = numericColumns[sort.column];
+    return [...filtered].sort((left, right) => {
+      const a = left.cells[sort.column];
+      const b = right.cells[sort.column];
+      let result: number;
+      if (numeric) {
+        const av = a?.numeric ?? Number.NEGATIVE_INFINITY;
+        const bv = b?.numeric ?? Number.NEGATIVE_INFINITY;
+        result = av === bv ? 0 : av < bv ? -1 : 1;
+      } else {
+        result = compareText(cellText(a, t), cellText(b, t));
+      }
+      if (result === 0) return left.index - right.index;
+      return sort.direction === 'asc' ? result : -result;
+    });
+  }, [table, query, sort, numericColumns, t]);
 
   if (!table || table.header.length === 0) {
     return (
@@ -81,31 +110,6 @@ export function TableView(context: LocalComponentContext) {
     const ok = write(value);
     if (!ok) setSelectionError(error ?? t('Cannot write', '无法写入'));
   };
-
-  const numericColumns = table.header.map((_cell, index) => columnIsNumeric(table, index));
-  const normalizedQuery = query.trim().toLowerCase();
-  const filtered = table.rows.filter((row) => {
-    if (!normalizedQuery) return true;
-    return row.cells.some((cell) => cellText(cell, t).toLowerCase().includes(normalizedQuery));
-  });
-  const ordered = [...filtered];
-  if (sort) {
-    const numeric = numericColumns[sort.column];
-    ordered.sort((left, right) => {
-      const a = left.cells[sort.column];
-      const b = right.cells[sort.column];
-      let result: number;
-      if (numeric) {
-        const av = a?.numeric ?? Number.NEGATIVE_INFINITY;
-        const bv = b?.numeric ?? Number.NEGATIVE_INFINITY;
-        result = av === bv ? 0 : av < bv ? -1 : 1;
-      } else {
-        result = compareText(cellText(a, t), cellText(b, t));
-      }
-      if (result === 0) return left.index - right.index;
-      return sort.direction === 'asc' ? result : -result;
-    });
-  }
 
   const totalPages = Math.max(1, Math.ceil(ordered.length / pageSize));
   const currentPage = Math.min(page, totalPages);

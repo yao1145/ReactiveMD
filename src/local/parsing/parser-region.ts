@@ -42,6 +42,7 @@ import { HTML_TABLE_NAMES } from '../html/html-table-names';
 import { closestName } from '../../contracts/schema-core';
 
 const TAG_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const PROSE_RUN = /[^\\\x60~<{$\[]+/y;
 
 const HTML_BLOCK = new Set([
   'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
@@ -319,15 +320,15 @@ export function createRegionScanner({
         i = stop;
         continue;
       }
+      let nextCode: SourceRange | undefined;
       if (!insideContainer) {
         while (codeRanges[codeIndex]?.end <= i) codeIndex++;
-        const code = codeRanges[codeIndex];
-        if (code && code.start <= i) { i = code.end; continue; }
+        nextCode = codeRanges[codeIndex];
       } else if (containerCode.length) {
         while (containerCode[containerCodeIndex]?.end <= i) containerCodeIndex++;
-        const code = containerCode[containerCodeIndex];
-        if (code && code.start <= i) { i = code.end; continue; }
+        nextCode = containerCode[containerCodeIndex];
       }
+      if (nextCode && nextCode.start <= i) { i = nextCode.end; continue; }
       // Definitions are real Markdown blocks even when the surrounding
       // component tag hides them from the document-wide Markdown pass.
       while (regionDefinitions[definitionIndex]?.end <= i) definitionIndex++;
@@ -371,6 +372,15 @@ export function createRegionScanner({
         }
         // A malformed definition keeps its source as ordinary Markdown text.
         definitionIndex += 1;
+      }
+      // Ordinary prose cannot start a token, but Markdown ranges may start
+      // within it (for example, indented code or a quoted footnote definition).
+      PROSE_RUN.lastIndex = i;
+      if (PROSE_RUN.test(source)) {
+        const definitionStart = regionDefinitions[definitionIndex]?.start ?? end;
+        i = Math.min(PROSE_RUN.lastIndex, end, nextCode?.start ?? end,
+          recovery?.start ?? end, definitionStart > i ? definitionStart : end);
+        continue;
       }
       // TeX-style delimiters precede Markdown backslash escapes. Code ranges,
       // fences and inline-code spans are still shielded by the surrounding

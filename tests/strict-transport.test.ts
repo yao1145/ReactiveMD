@@ -175,7 +175,7 @@ describe('flat full frames', () => {
 /* ------------------------------------------------------------------ */
 
 describe('loose sessions', () => {
-  it('uses the complete reference compile for every loose revision', () => {
+  it('uses the complete reference compile when a loose revision changes paragraph structure', () => {
     const session = createLocalCompileSession();
     const options: LocalCompileOptions = { strict: false };
     let source = 'first\n\nsecond **bold**';

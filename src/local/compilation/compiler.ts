@@ -13,8 +13,20 @@ import type { InlinePlanLookup } from '../parsing/fast-markdown';
 import type { SourceContext } from '../source/source-context';
 import { createLocalTraceId, emitLocalDiagnostic, emitLocalTrace } from '../observability-core';
 
+// Keep one compiler-owned snapshot for the default immutable assembly.
+// Publication still gives every call independent, mutable plain data.
+let lastDefaultCompile: Extract<LocalCompileResult, { ok: true }> | undefined;
+
 /** Compile to plain data that can cross a React Server Component boundary. */
 export function compileLocal(source: string, options?: LocalCompileOptions): LocalCompileResult {
+  if (options === undefined) {
+    if (lastDefaultCompile && lastDefaultCompile.document.source === source) {
+      return plainCompiledData(lastDefaultCompile);
+    }
+    const compiled = compileLocalInternal(source);
+    lastDefaultCompile = compiled.ok ? compiled : undefined;
+    return plainCompiledData(compiled);
+  }
   const observer = options?.observer;
   const traceId = observer?.onTrace ? createLocalTraceId() : undefined;
   const started = traceId ? (globalThis.performance?.now() ?? Date.now()) : 0;

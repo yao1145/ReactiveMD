@@ -148,6 +148,7 @@ interface LocalBlockProps {
   depValues: readonly LocalValue[] | null;
   resetToken: number;
   condition?: LenientPropRead;
+  subscribeInline?: boolean;
 }
 
 /**
@@ -156,27 +157,55 @@ interface LocalBlockProps {
  * block keeps the pre-memoization behavior of re-rendering on every revision.
  */
 function blockPropsEqual(previous: LocalBlockProps, next: LocalBlockProps): boolean {
-  return previous.condition === next.condition && blockInputsEqual(previous, next);
+  return previous.condition === next.condition
+    && previous.subscribeInline === next.subscribeInline
+    && blockInputsEqual(previous, next);
 }
 
-const LocalBlock = memo(function LocalBlock({ node, index, visible, env, condition }: LocalBlockProps) {
-  return renderNode(env, node, index, visible, true, condition);
+const LocalBlock = memo(function LocalBlock({ node, index, visible, env, condition, subscribeInline }: LocalBlockProps) {
+  return renderNode(env, node, index, visible, true, condition, subscribeInline);
 }, blockPropsEqual);
 
 const emptySubscription = () => () => {};
 const emptySnapshot = () => null;
+const emptyValues: readonly LocalValue[] = [];
+
+const PROSE_INLINE_TYPES = new Set(['text', 'strong', 'emphasis', 'delete', 'inlineCode', 'break']);
+
+function canSubscribeInline(env: RenderEnv, node: LocalNode): boolean {
+  if (node.type !== 'paragraph' && node.type !== 'heading') return false;
+  if (!node.children?.some(child => child.type === 'interpolation')) return false;
+  return node.children.every(child => child.type === 'interpolation'
+    || (PROSE_INLINE_TYPES.has(child.type) && env.dependencies.get(child.id)?.length === 0));
+}
+
+const LocalInlineInterpolation = memo(function LocalInlineInterpolation({ env, node }: { env: RenderEnv; node: LocalNode }) {
+  const subscriptions = env.blockSubscriptions!;
+  const dependencies = env.dependencies.get(node.id) ?? null;
+  const subscribe = useCallback((listener: () => void) => subscriptions.subscribe(dependencies, listener),
+    [subscriptions, dependencies]);
+  useSyncExternalStore(subscribe, subscriptions.getSnapshot, subscriptions.getSnapshot);
+  return renderInterpolation(env, node, 'interpolation');
+});
+
+function renderProseChildren(env: ProjectionEnv, nodes: LocalNode[] | undefined, visible: boolean, subscribeInline?: boolean): ReactNode {
+  if (!subscribeInline || !('runtime' in env)) return renderNodes(env, nodes, visible, false);
+  return nodes?.map((node, index) => node.type === 'interpolation'
+    ? <LocalInlineInterpolation key={nodeKey(env, node, index)} env={env} node={node} />
+    : renderNode(env, node, index, visible, false));
+}
 
 /** Keep the same outer block when a document edit changes subscription eligibility. */
 const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & { dependencies?: NodeDependencies }) {
-  const { env, node, dependencies = null } = props;
-  const subscriptions = env.blockSubscriptions;
+  const { env, node, dependencies = null, subscribeInline } = props;
+  const subscriptions = subscribeInline ? undefined : env.blockSubscriptions;
   const subscribe = useCallback(
     (listener: () => void) => subscriptions?.subscribe(dependencies, listener) ?? emptySubscription(),
     [subscriptions, dependencies],
   );
   const getSnapshot = subscriptions?.getSnapshot ?? emptySnapshot;
   const snapshot = useSyncExternalStore(subscriptions ? subscribe : emptySubscription, getSnapshot, getSnapshot);
-  if (!subscriptions) return <LocalBlock {...props} />;
+  if (!subscriptions) return <LocalBlock {...props} depValues={subscribeInline ? emptyValues : props.depValues} />;
 
   let resetTokens: ReadonlyMap<string, number> | undefined;
   try { resetTokens = subscriptions.getResetTokens(); } catch { /* Use a wildcard when the runtime is unavailable. */ }
@@ -191,6 +220,7 @@ const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & { d
     && previous.node === next.node
     && previous.index === next.index
     && previous.visible === next.visible
+    && previous.subscribeInline === next.subscribeInline
     && previous.dependencies === next.dependencies;
 });
 
@@ -258,6 +288,7 @@ export function renderNodes(
         visible={visible}
         env={env}
         dependencies={env.dependencies.get(node.id)}
+        subscribeInline={canSubscribeInline(env, node)}
         depValues={null}
         resetToken={0}
       />
@@ -588,6 +619,17 @@ function renderDeepContainerChain(env:ProjectionEnv,node:LocalNode,visible:boole
   return children;
 }
 
+function renderInterpolation(env: RenderEnv, node: LocalNode, key: string): ReactNode {
+  try {
+    const text = scalarText(env.runtime.evaluate(node.value ?? ''));
+    if (text === null) throw new Error('Cannot display an array');
+    return <span className="local-interpolation" key={key} {...sourceProps(env, node)}>{text}</span>;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : env.t('Cannot compute', '无法计算');
+    return withRenderIssueScope(env, node, key, false, <LocalRenderIssue key={key} message={message}><LocalError /></LocalRenderIssue>);
+  }
+}
+
 function renderNode(
   env: ProjectionEnv,
   node: LocalNode,
@@ -595,6 +637,7 @@ function renderNode(
   visible: boolean,
   block = true,
   condition?: LenientPropRead,
+  subscribeInline?: boolean,
 ): ReactNode {
   const key = nodeKey(env, node, index);
   const chain=renderDeepContainerChain(env,node,visible,key);
@@ -630,11 +673,11 @@ function renderNode(
           ...safeHtmlProps(env, node),
           ...sourceProps(env, node),
         },
-        renderNodes(env,node.children, visible, false),
+        renderProseChildren(env, node.children, visible, subscribeInline),
       );
 
     case 'paragraph':
-      return <p key={key} {...safeHtmlProps(env, node)} {...sourceProps(env, node)}>{renderNodes(env,node.children, visible, false)}</p>;
+      return <p key={key} {...safeHtmlProps(env, node)} {...sourceProps(env, node)}>{renderProseChildren(env, node.children, visible, subscribeInline)}</p>;
 
     case 'text':
       return <span key={key}>{node.value ?? ''}</span>;
@@ -867,21 +910,8 @@ function renderNode(
       );
     }
 
-    case 'interpolation': {
-      if (!('runtime' in env)) return null;
-      try {
-        const text = scalarText(env.runtime.evaluate(node.value ?? ''));
-        if (text === null) throw new Error('Cannot display an array');
-        return (
-          <span className="local-interpolation" key={key} {...sourceProps(env, node)}>
-            {text}
-          </span>
-        );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : env.t('Cannot compute', '无法计算');
-        return withRenderIssueScope(env, node, key, false, <LocalRenderIssue key={key} message={message}><LocalError /></LocalRenderIssue>);
-      }
-    }
+    case 'interpolation':
+      return 'runtime' in env ? renderInterpolation(env, node, key) : null;
 
     case 'math':
     case 'inlineMath': {

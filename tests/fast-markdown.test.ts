@@ -9,7 +9,7 @@ const markdown = unified().use(remarkParse).use(remarkGfm);
 function comparable(node: any): any {
   const result: any = {type: node.type};
   if (node.type !== 'root') result.position = {start: {offset: node.position.start.offset}, end: {offset: node.position.end.offset}};
-  for (const key of ['value', 'ordered', 'start', 'checked', 'align']) if (node[key] !== undefined) result[key] = node[key];
+  for (const key of ['value', 'depth', 'ordered', 'start', 'checked', 'align']) if (node[key] !== undefined) result[key] = node[key];
   if (node.children) result.children = node.children.map(comparable);
   return result;
 }
@@ -21,7 +21,7 @@ function emitPlan(source: string): any[] {
   let serial = 0;
   return plan!.emit((type, start, end, extra) => {
     const node: any = {type, id: `local-${serial++}`, range: {start, end}};
-    for (const key of ['value', 'ordered', 'start', 'checked', 'align']) {
+    for (const key of ['value', 'depth', 'ordered', 'start', 'checked', 'align']) {
       const value = extra ? (extra as any)[key] : undefined;
       if (value !== undefined) node[key] = value;
     }
@@ -43,7 +43,7 @@ function postOrder(nodes: any[], order: any[] = []): any[] {
 function planComparable(node: any): any {
   const result: any = {type: node.type};
   if (node.type !== 'root') result.position = {start: {offset: node.range.start}, end: {offset: node.range.end}};
-  for (const key of ['value', 'ordered', 'start', 'checked', 'align']) if (node[key] !== undefined) result[key] = node[key];
+  for (const key of ['value', 'depth', 'ordered', 'start', 'checked', 'align']) if (node[key] !== undefined) result[key] = node[key];
   if (node.children) result.children = node.children.map(planComparable);
   return result;
 }
@@ -115,6 +115,7 @@ describe('fast markdown plan', () => {
   it.each([
     'Just plain words.',
     'A **bold** phrase.',
+    '# Heading\n\n### A **bold** heading\n\nText',
     'Plain **bold** text.',
     'A **中文** 🙂',
     '- one\n- two',
@@ -179,7 +180,7 @@ describe('fast markdown plan', () => {
   it.each([
     '- one\n\n- two', '- one\n  - nested', '- one\ncontinued', '- [x] done', '- # heading',
     'one\n- two', 'A *emphasis* line.', 'x < y', 'a | b', '{{ n }}', '$x$',
-    '# heading', 'line  ', '    code', '- a\\*b', '- a_underscore', 'a\tvalue',
+    '# heading #', '#  heading', '####### heading', 'line  ', '    code', '- a\\*b', '- a_underscore', 'a\tvalue',
     '1.', '2)', '123456789.', 'Before\n\n1.', '- 1.',
   ])('never exposes a plan for unsupported syntax %j', source => {
     expect(planFastMarkdown(source)).toBeUndefined();

@@ -69,6 +69,8 @@ function addAll(target: Set<string>, values: readonly string[]): void {
   for (const value of values) target.add(value);
 }
 
+const NO_DEPENDENCIES: readonly string[] = Object.freeze([]);
+
 /**
  * Collects, for every node, the union of binding keys read by the node and its
  * descendants. `null` marks a subtree whose reads cannot be decided statically
@@ -218,14 +220,19 @@ export function collectNodeDependencies(
 
     // Lazy parameters have no snapshot value. Track the values that feed
     // their argument plans, including forwarded parameters in parent scopes.
-    const reads = new Set<string>();
-    const pending = [...dependencies];
-    for (const key of pending) {
-      if (reads.has(key)) continue;
-      reads.add(key);
-      if (isMacroArgument(key)) pending.push(...(document.computations?.[key]?.dependencies ?? []));
+    let entry: NodeDependencies = null;
+    if (!undecidable && !descendantUndecidable) {
+      if (dependencies.size === 0) {
+        entry = NO_DEPENDENCIES;
+      } else {
+        // Set iteration visits dependencies appended by forwarded arguments
+        // and terminates even when an argument is encountered more than once.
+        for (const key of dependencies) {
+          if (isMacroArgument(key)) addAll(dependencies, document.computations?.[key]?.dependencies ?? NO_DEPENDENCIES);
+        }
+        entry = [...dependencies].filter(key => !isMacroArgument(key));
+      }
     }
-    const entry = undecidable || descendantUndecidable ? null : [...reads].filter(key => !isMacroArgument(key));
     index.set(node.id, entry);
     values.set(node,entry);
   }
@@ -246,7 +253,8 @@ export function attachNodeDependencies(
   const index = collectNodeDependencies(document, installed);
   const record: Record<string, NodeDependencies> = Object.create(null);
   for (const [id, dependencies] of index) {
-    record[id] = dependencies === null ? null : Object.freeze([...dependencies]);
+    record[id] = dependencies === null ? null
+      : dependencies.length === 0 ? NO_DEPENDENCIES : Object.freeze([...dependencies]);
   }
   document.dependencies = Object.freeze(record);
 }

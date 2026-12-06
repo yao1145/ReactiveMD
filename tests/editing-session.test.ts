@@ -1,6 +1,8 @@
 import {describe,it,expect,vi} from 'vitest';
 import {createLocalCompileSession} from '../src/local/compilation/session/incremental';
 import {compileLocal} from '../src/local/compilation/compiler';
+import {compileLocalRecoveringTracked} from '../src/local/compilation/streaming';
+import { applyLocalResultPatch, encodeLocalResultPatch } from '../src/local/transport/compile-patch';
 import type {LocalCompileResult,LocalNode} from '../src/local/types';
 import * as sharedData from '../src/local/transport/shared-data';
 
@@ -17,6 +19,66 @@ function canonical(result:LocalCompileResult):unknown {
 }
 
 describe('persistent editing sessions',()=>{
+  it.each([true, false])('reuses paragraph metadata across successive keystrokes with strict=%s', strict => {
+    const options = { strict };
+    const session = createLocalCompileSession();
+    const source = (text: string) => `<slider bind="n" label="N" initial="2">\n\nBefore.\n\nA **bold** ${text} with {{ n * 2 }}.\n\nAfter.`;
+    const full = (text: string) => strict ? compileLocal(text, options)
+      : compileLocalRecoveringTracked(text, options, undefined, false).result;
+    try {
+      let previous = session.compileShared(source('phrase'), options);
+      for (const text of ['phrases', 'phrase', 'word', '文字', '文本']) {
+        const next = session.compileShared(source(text), options);
+        expect(canonical(next)).toEqual(canonical(full(source(text))));
+        expect(session.stats).toMatchObject({ mode: 'incremental', compiledBlocks: 1, reusedBlocks: 2 });
+        if (!previous.ok || !next.ok) throw new Error('Expected valid revisions');
+        expect(next.document.nodes[1]).toBe(previous.document.nodes[1]);
+        expect(next.document.nodes[2].id).toBe(previous.document.nodes[2].id);
+        expect(next.document.dependencies).toBe(previous.document.dependencies);
+        expect(previous.document.source).not.toBe(next.document.source);
+        const patch = encodeLocalResultPatch(previous, next);
+        if (!patch) throw new Error('Expected a Worker patch');
+        expect(patch.document.records).toBeUndefined();
+        expect(applyLocalResultPatch(previous, structuredClone(patch))).toEqual(next);
+        previous = next;
+      }
+
+      for (const text of ['{{ missing }}', 'phrase\n\nNew paragraph', 'repaired']) {
+        expect(canonical(session.compileShared(source(text), options)))
+          .toEqual(canonical(full(source(text))));
+      }
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it('rechecks the document when a word edit creates new Markdown syntax', () => {
+    const session = createLocalCompileSession();
+    try {
+      for (const line of ['wwx.example.com', 'www.example.com', 'Ordinary prose', '1. Ordinary prose', 'Ordinary prose']) {
+        const source = `Before.\n\n${line}\n\nAfter.`;
+        expect(canonical(session.compileShared(source))).toEqual(canonical(compileLocal(source)));
+      }
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it('keeps the document-wide parser work limit across small revisions', () => {
+    const session = createLocalCompileSession();
+    const source = 'alpha\n\nbeta\n\ngamma\n\ndelta\n\nepsilon';
+    const options = { limits: { maxParseWork: source.length } };
+    try {
+      expect(session.compile(source, options).ok).toBe(true);
+      const next = source.replace('gamma', 'gamma longer');
+      const result = session.compile(next, options);
+      expect(result.ok).toBe(false);
+      expect(result).toEqual(compileLocal(next, options));
+    } finally {
+      session.dispose();
+    }
+  });
+
   it('checks conditional adjacency across edited Markdown between unchanged blocks', () => {
     const session = createLocalCompileSession();
     const before = '<if when="{{ true }}">First.</if>\n\n\n\n<else>Second.</else>\n\nParagraph one.\n\nParagraph two.';

@@ -52,8 +52,7 @@ export interface LocalCompileRequest {
    * Capability flags, Markdown break handling, strict recovery mode, limits
    * and host component schemas for this compile. `hostComponents` selects the
    * host leaf tags the parser may build; `markdownBreaks` turns soft breaks
-   * into `break` nodes; `strict: false` selects the complete tolerant-recovery
-   * reference path.
+   * into `break` nodes; `strict: false` enables tolerant recovery.
    */
   options?: LocalCompileOptions;
   /**

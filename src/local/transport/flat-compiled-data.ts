@@ -7,10 +7,15 @@ type RecordData = [0,Primitive] | [1,length:number,entries:Entry[]] | [2,entries
 export interface FlatCompiledData {version:'flat-v1';records:RecordData[]}
 export const FLAT_COMPILED_DATA_PROTOCOL = 'flat-v1';
 
-/** Keep ordinary documents on the existing result/patch transport. */
-export function needsFlatCompileResult(result:LocalCompileResult):boolean {
+/** Keep ordinary documents on the patch transport. A checked baseline can skip identical roots. */
+export function needsFlatCompileResult(result:LocalCompileResult,shallowRoots?:readonly LocalNode[]):boolean {
   if(!result.ok)return false;
-  const pending:{node:LocalNode;depth:number}[]=result.document.nodes.map(node=>({node,depth:0}));
+  const pending:{node:LocalNode;depth:number}[]=[];
+  const roots=result.document.nodes;
+  for(let index=0;index<roots.length;index++) {
+    const node=roots[index];
+    if(node!==shallowRoots?.[index])pending.push({node,depth:0});
+  }
   while(pending.length){
     const {node,depth}=pending.pop()!;
     if(depth>=100)return true;

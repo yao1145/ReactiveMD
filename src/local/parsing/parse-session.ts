@@ -1,5 +1,7 @@
 import { parseLocal, type ParsedLocal } from './parser';
+import { parseLocalCore } from './parser-core';
 import { localCompileOptionsKey } from '../../assemblies/default-options';
+import type { LocalOptionCheck } from '../configuration/options-core';
 import type { LocalCompileOptions, SourceRange } from '../types';
 import type { SourceContext } from '../source/source-context';
 import type { CacheLookup, FastMarkdownPlan, InlinePlan, InlinePlanLookup } from './fast-markdown';
@@ -103,23 +105,29 @@ export class LocalParseSession implements ParseSessionCache {
     rowPlans?: InlinePlanLookup,
     literalRanges?: readonly SourceRange[],
   ): ParsedLocal {
-    if (this.disposed) throw new Error('Local parse session is disposed');
-    const key = localCompileOptionsKey(options);
-    // Options, capability flags and budgets all fold into this key. Recovery
-    // mode is tracked separately so a strategy switch never reuses plans that
-    // were produced for the other structural output.
-    const recoveryMode = isRecoveryMode(options);
-    if (key !== this.optionKey || recoveryMode !== this.recoveryMode) {
-      this.optionKey = key;
-      this.recoveryMode = recoveryMode;
-      this.reset();
-    }
+    this.selectOptions(localCompileOptionsKey(options), isRecoveryMode(options));
     // Forced literal spans change the structural output for identical text, so
     // these calls neither read nor populate the session caches.
     if (literalRanges && literalRanges.length > 0) {
       return parseLocal(source, options, context, undefined, undefined, literalRanges);
     }
     return parseLocal(source, options, context, this, rowPlans);
+  }
+
+  parseValidated(source: string, options: Extract<LocalOptionCheck, { ok: true }>, key: string): ParsedLocal {
+    this.selectOptions(key, options.strict === false);
+    return parseLocalCore(source, options, undefined, this);
+  }
+
+  private selectOptions(key: string, recoveryMode: boolean): void {
+    if (this.disposed) throw new Error('Local parse session is disposed');
+    // Recovery mode is tracked separately from the option key so a strategy
+    // switch never reuses plans for a different structural representation.
+    if (key !== this.optionKey || recoveryMode !== this.recoveryMode) {
+      this.optionKey = key;
+      this.recoveryMode = recoveryMode;
+      this.reset();
+    }
   }
 
   clear(): void {

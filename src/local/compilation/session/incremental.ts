@@ -8,14 +8,17 @@ import { LocalSemanticCache } from './semantic-cache';
 import type { SemanticCacheStats } from '../compiler-services';
 import {LocalParseSession} from '../../parsing/parse-session';
 import { hasMacroSourceDirective } from '../../parsing/source-revision';
+import { sourceChange } from '../../source/source-change';
 import { conditionalBranchIssue } from '../../parsing/conditional-branches';
 import {shareCompiledData,countSharedNodes} from '../../transport/shared-data';
 import {reuseFlatRows} from './row-reuse';
+import { countRootNodes, editProseLine } from './prose-edit';
 import type {InlinePlan,InlinePlanLookup} from '../../parsing/fast-markdown';
 import { plainCompiledData } from '../../transport/compiled-data';
 import {
   localCompileOptionsKey,
   readLocalCompileOptions,
+  type LocalOptionCheck,
 } from '../../../assemblies/default-options';
 import { readLocalConfig } from '../../../assemblies/default-config';
 import { getLocalComponent } from '../../../assemblies/default-schema';
@@ -23,11 +26,8 @@ import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../../contracts/limits';
 import type { LocalCompileOptions, LocalCompileResult, LocalDocument, LocalNode, LocalSourcePhase, SourceRange } from '../../types';
 
 /**
- * Recovery mode disables incremental block assembly. Repaired regions have
- * boundaries and synthetic nodes that a block-level reuse decision cannot
- * validate, so loose mode always runs the same complete reference compile.
- * The identity still comes from `localCompileOptionsKey`, which carries the
- * recovery strategy version for `strict: false`.
+ * Loose revisions that can affect recovery use the complete reference compile.
+ * Clean, isolated prose edits can retain the validated unrepaired result.
  */
 function isRecoveryMode(options: LocalCompileOptions | undefined): boolean {
   return typeof options === 'object' && options !== null
@@ -76,6 +76,7 @@ function optionSourcePhase(options: LocalCompileOptions | undefined): LocalSourc
 
 const markdown = parser.configure(GFM);
 const separator = '\n\n<!-- incremental-boundary -->\n\n';
+let defaultOptions: LocalOptionCheck | undefined;
 type Dependencies = Record<string, readonly string[] | null>;
 interface Block {
   from: number; to: number; origin: number; text: string;
@@ -98,6 +99,7 @@ interface Snapshot {
   source: string; key: string; tree: Tree; metadata: LocalDocument;
   blocks: Block[]; context: Block[]; contextCost: number;
   prefix: string; prefixCost: number;
+  referenceWork: number;
 }
 type Tracked = ReturnType<typeof compileLocalTracked>;
 
@@ -264,12 +266,6 @@ function sameNode(a: LocalNode, aDelta: number, b: LocalNode, bDelta: number): b
   for (const [key, value] of Object.entries(b)) if (value !== undefined && key !== 'id' && key !== 'range') fields--;
   return fields === 0;
 }
-function change(before: string, after: string) {
-  let from = 0, oldTo = before.length, newTo = after.length;
-  while (from < oldTo && from < newTo && before.charCodeAt(from) === after.charCodeAt(from)) from++;
-  while (oldTo > from && newTo > from && before.charCodeAt(oldTo - 1) === after.charCodeAt(newTo - 1)) { oldTo--; newTo--; }
-  return {from, oldTo, newTo, delta: newTo - oldTo};
-}
 /**
  * Collect the inline plans of the fast region that exactly matches `text`.
  * These plans are a pure function of the row text, so a later edit of the same
@@ -315,6 +311,7 @@ export class LocalCompileSession {
   private resultKey:string|undefined;
   private recoveryMode:boolean|undefined;
   private latestNodeCount:number|undefined;
+  private prose: { counts: Uint32Array; lastContextEnd: number; totalBlocks: number } | undefined;
   /**
    * One streaming snapshot is enough for preview consumption: the scheduler
    * throttles updates and an identical snapshot must not be recompiled. It is
@@ -388,18 +385,62 @@ export class LocalCompileSession {
     const mode=isRecoveryMode(options);
     if(key!==this.resultKey||mode!==this.recoveryMode){
       this.latest=null;this.shared=null;this.resultKey=key;this.recoveryMode=mode;
+      this.prose=undefined;
     }
-    const result=this.compileCore(source,options,key,mode,collectPerformance);
+    const check = options === undefined
+      ? defaultOptions ??= readLocalCompileOptions(undefined)
+      : readLocalCompileOptions(options);
+    const base = this.latest;
+    const prose = this.prose;
+    const proseStarted = collectPerformance ? performance.now() : 0;
+    let proseEdit: ReturnType<typeof editProseLine>;
+    if (check.ok && prose && base?.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH
+      && source !== base.document.source) {
+      try {
+        const edit = sourceChange(base.document.source, source);
+        proseEdit = editProseLine(base, source, edit, prose.lastContextEnd, prose.counts,
+          text => this.parseSession.parseValidated(text, check, key));
+      } catch { /* Use the reference error boundary if an advisory parse fails. */ }
+    }
+    let result: LocalCompileResult;
+    if (proseEdit && prose) {
+      this.cacheBuilds = 0;
+      this.semantic.begin(key);
+      this.lastStats = { mode: 'incremental', totalBlocks: prose.totalBlocks, compiledBlocks: 1,
+        reusedBlocks: prose.totalBlocks - 1, compiledCharacters: proseEdit.characters,
+        ...(collectPerformance ? { stages: { rebuildMs: performance.now() - proseStarted } } : {}) };
+      result = proseEdit.result;
+    } else if (check.ok && prose && base?.ok && source === base.document.source) {
+      this.cacheBuilds = 0;
+      this.lastStats = { mode: 'cached', totalBlocks: prose.totalBlocks, compiledBlocks: 0,
+        reusedBlocks: prose.totalBlocks, compiledCharacters: 0 };
+      result = base;
+    } else {
+      result = this.compileCore(source, options, key, mode, collectPerformance, check);
+      const snapshot = this.snapshot;
+      // Reserve work for the document scans (source, shielding, recovery,
+      // region and Markdown conversion) that a local parse does not charge.
+      this.prose = check.ok && result.ok && snapshot?.source === source
+        && snapshot.referenceWork + 8 * MAX_LOCAL_DOCUMENT_LENGTH <= check.maxParseWork
+        ? {
+          counts: countRootNodes(result.document.nodes),
+          lastContextEnd: [...snapshot.context, ...snapshot.blocks.filter(block => block.opaque)]
+            .reduce((end, block) => Math.max(end, block.to), 0),
+          totalBlocks: snapshot.blocks.length,
+        }
+        : undefined;
+    }
     const start=performance.now(),previous=shareResults?this.shared:this.latest;
     // Public callers copy the owned result directly. Only shared callers need a
     // persistent ordinary graph that can serve as a transport identity baseline.
-    const published=shareResults&&result!==previous?shareCompiledData(previous??undefined,result).value:result;
+    const published=shareResults&&result!==previous&&!(proseEdit&&base===previous)
+      ?shareCompiledData(previous??undefined,result).value:result;
     let sharedNodes: number;
     if (previous === published && this.latest === published) {
-      sharedNodes = this.latestNodeCount ??= countSharedNodes(previous, published);
+      sharedNodes = this.latestNodeCount ??= this.prose?.counts.at(-1) ?? countSharedNodes(previous, published);
     } else {
       this.latestNodeCount = undefined;
-      sharedNodes = countSharedNodes(previous, published);
+      sharedNodes = proseEdit&&base===previous ? proseEdit.sharedNodes : countSharedNodes(previous, published);
     }
     this.latest=published;
     if(shareResults)this.shared=published;
@@ -409,9 +450,8 @@ export class LocalCompileSession {
     return published;
   }
   private compileCore(source: string, options: LocalCompileOptions | undefined, key: string,
-    recoveryMode: boolean, collectPerformance: boolean): LocalCompileResult {
+    recoveryMode: boolean, collectPerformance: boolean, check: LocalOptionCheck): LocalCompileResult {
     this.cacheBuilds = 0;
-    const check = readLocalCompileOptions(options);
     const pending = this.deferred;
     const cached = pending ?? this.snapshot;
     // Both index states originate from a validated reference compile. Reuse its
@@ -425,12 +465,12 @@ export class LocalCompileSession {
     // Raw-body containers are opaque units, not Markdown fragments. Their
     // names follow the validated schema list for this option identity.
     const rawNames = this.rawNames(key, options);
-    // Loose mode reuses no block index: repaired boundaries, withdrawn nodes
-    // and synthetic nodes must come from one complete reference compile so the
-    // recovered result keeps exactly the strict pass's budgets and ranges.
+    // The general block path cannot account for the recovery pass or an
+    // explicit document-wide work limit by summing isolated parses.
     const macros = typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH && hasMacroSourceDirective(source);
-    const referenceOnly = recoveryMode || macros;
-    let reason = macros ? 'macro-scope' : recoveryMode ? 'recovery-reference' : 'initial';
+    const boundedWork = check.ok && options?.limits?.maxParseWork !== undefined;
+    const referenceOnly = recoveryMode || macros || boundedWork;
+    let reason = macros ? 'macro-scope' : recoveryMode ? 'recovery-reference' : boundedWork ? 'options-or-limits' : 'initial';
     let defer = false;
     this.deferred = null;
     if (!referenceOnly && pending && pending.key === key && check.ok && typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH) {
@@ -443,7 +483,7 @@ export class LocalCompileSession {
       // Build its block index when an ordinary edit can actually use it.
       defer = true;
       reason = 'scope-or-boundary';
-      const edit = change(pending.source, source);
+      const edit = sourceChange(pending.source, source);
       const touches = (range: SourceRange) => edit.from <= range.end && edit.oldTo >= range.start;
       const parsed = pending.tracked.parsed;
       if (parsed && !/[`\\~]/.test(pending.source.slice(edit.from, edit.oldTo) + source.slice(edit.from, edit.newTo))
@@ -471,7 +511,7 @@ export class LocalCompileSession {
       ? compileLocalRecoveringTracked(source, options, this.services, collectPerformance)
       : compileLocalTracked(source, options, this.services, undefined, collectPerformance);
     this.lastStats = {mode: 'full', totalBlocks: tracked.parsed?.nodes.length ?? 0, compiledBlocks: tracked.parsed?.nodes.length ?? 0, reusedBlocks: 0, compiledCharacters: typeof source === 'string' ? source.length : 0, fallbackReason: reason,semantic:tracked.semantic,stages:tracked.timings};
-    if (!referenceOnly && tracked.result.ok && !tracked.result.document.capabilities && tracked.result.diagnostics.length === 0 && !hasRecoveries(tracked.result) && check.ok && key !== 'invalid') {
+    if (!macros && !boundedWork && tracked.result.ok && !tracked.result.document.capabilities && tracked.result.diagnostics.length === 0 && !hasRecoveries(tracked.result) && check.ok && key !== 'invalid') {
       if (defer) {
         const deferredOptions = options === undefined ? undefined : plainCompiledData(options);
         // Keep the validated, frozen config so per-block compile keys do not
@@ -599,13 +639,14 @@ export class LocalCompileSession {
     // Stored context excludes opaque blocks: they are already in `blocks`,
     // and update() reconstructs the masking view from both lists.
     const context = masking.filter(block => !block.opaque);
-    return {source, key, tree, metadata: doc, blocks, context, contextCost, prefix, prefixCost: prefixResult?.syntaxNodes ?? 0};
+    return {source, key, tree, metadata: doc, blocks, context, contextCost, prefix, prefixCost: prefixResult?.syntaxNodes ?? 0,
+      referenceWork: tracked.parsed.work?.parseWork ?? Infinity};
   }
   private update(old: Snapshot, source: string, options: LocalCompileOptions | undefined, budget: number,
     knownRaw: ReadonlySet<string>, collectPerformance: boolean): Snapshot | null {
     if (source.includes('[^') || source.includes('\ufeff') || hasLoneCarriageReturn(source)) return null;
     const rawNames = knownRaw;
-    const edit = change(old.source, source);
+    const edit = sourceChange(old.source, source);
     // Local code shielding can extend beyond a Markdown leaf block. Changing
     // its delimiters invalidates that lexical context, even if Lezer kept a
     // neighboring block. Ordinary edits inside unchanged code remain local.
@@ -791,7 +832,7 @@ export class LocalCompileSession {
    * document, so untouched boundaries keep the result of earlier revisions.
    */
   private sameBoundaries(source: string, blocks: Block[], context: Block[], recompiled: ReadonlySet<Block>,
-    edit: ReturnType<typeof change>, options: LocalCompileOptions | undefined): boolean {
+    edit: ReturnType<typeof sourceChange>, options: LocalCompileOptions | undefined): boolean {
     const contextBlocks = new Set(context);
     const all = orderedBlocks(blocks, context);
     const dirty = (k: number) => recompiled.has(all[k]) || recompiled.has(all[k+1])
@@ -932,7 +973,7 @@ export class LocalCompileSession {
   private rawNamesFor(options: LocalCompileOptions | undefined): ReadonlySet<string> {
     return this.rawNames(localCompileOptionsKey(options), options);
   }
-  clear(): void { this.epoch++;this.snapshot = null; this.deferred = null; this.serial = 0; this.cacheBuilds = 0;this.latest=null;this.shared=null;this.resultKey=undefined;this.recoveryMode=undefined;this.latestNodeCount=undefined;this.streamingCache=null;this.rawNamesCache=null;this.parseSession.clear();this.semantic.clear(); }
+  clear(): void { this.epoch++;this.snapshot = null; this.deferred = null; this.serial = 0; this.cacheBuilds = 0;this.latest=null;this.shared=null;this.resultKey=undefined;this.recoveryMode=undefined;this.latestNodeCount=undefined;this.prose=undefined;this.streamingCache=null;this.rawNamesCache=null;this.parseSession.clear();this.semantic.clear(); }
   dispose(): void { this.clear(); this.parseSession.dispose();this.disposed = true; }
 }
 

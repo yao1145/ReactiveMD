@@ -518,7 +518,7 @@ function startCompileContext(target: LocalCompileWorkerScope, options: LocalComp
         options: state.options,
         optionsKey: state.optionsKey,
         result,
-        deep: needsFlatCompileResult(result),
+        deep: needsFlatCompileResult(result, !state.deep && baseResult.ok ? baseResult.document.nodes : undefined),
         flatResults: state.flatResults,
         ...(state.sourcePhase === undefined ? {} : { sourcePhase: state.sourcePhase }),
       };
