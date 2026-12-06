@@ -288,6 +288,9 @@ describe('completeLocalSource', () => {
     const staticAttribute = '<input bind="{{ se';
     expect(completeLocalSource(staticAttribute, staticAttribute.length)).toEqual([]);
 
+    const quotedStaticAttribute = '<input bind="seats" label="{{ "x" + ';
+    expect(completeLocalSource(quotedStaticAttribute, quotedStaticAttribute.length)).toEqual([]);
+
     const code = '```\n<input la\n```';
     expect(completeLocalSource(code, code.indexOf('<input la') + '<input la'.length)).toEqual([]);
 

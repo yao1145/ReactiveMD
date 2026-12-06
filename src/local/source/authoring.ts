@@ -13,6 +13,7 @@ import {
   isIdentifierPart,
   isIdentifierStart,
   isWhitespace,
+  quotedAttributeEnd,
   rawInterpolations,
   readTagAt,
   type IdentifierRange,
@@ -23,6 +24,7 @@ import {
 import { localLatexReferences } from '../evaluation/math/latex';
 import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
 import { HTML_TABLE_NAMES } from '../html/html-table';
+import { htmlTagEnd } from '../html/html-policy';
 import { parseLocal } from '../parsing/parser';
 
 /**
@@ -478,8 +480,8 @@ function readTagPrefix(source: string, tagStart: number, limit: number): TagPref
       if (quote === '"' || quote === "'") {
         const quoteStart = cursor;
         const valueStart = cursor + 1;
-        const close = source.indexOf(quote, valueStart);
-        if (close < 0 || close >= limit) {
+        const close = quotedAttributeEnd(source, quote, valueStart, limit);
+        if (close < 0) {
           const attribute: PrefixAttribute = {
             name: attrName,
             nameStart,
@@ -487,7 +489,7 @@ function readTagPrefix(source: string, tagStart: number, limit: number): TagPref
             nameRange: { start: nameStart, end: nameEndAttr },
             valueRange: { start: valueStart, end: limit },
             quoteStart,
-            quoteEnd: close < 0 ? limit : close,
+            quoteEnd: limit,
           };
           attrs.push(attribute);
           currentAttribute = attribute;
@@ -560,28 +562,13 @@ function findOpeningTagStart(source: string, offset: number, nodes: LocalNode[])
       cursor = start;
       continue;
     }
-    if (hasUnquotedGreater(source, start, offset)) {
+    if (htmlTagEnd(source, start, offset, true) >= 0) {
       cursor = start;
       continue;
     }
     return start;
   }
   return -1;
-}
-
-function hasUnquotedGreater(source: string, start: number, end: number): boolean {
-  let quote = '';
-  for (let index = start; index < end; index += 1) {
-    const character = source[index];
-    if (quote) {
-      if (character === quote) quote = '';
-    } else if (character === '"' || character === "'") {
-      quote = character;
-    } else if (character === '>') {
-      return true;
-    }
-  }
-  return false;
 }
 
 function interpolationContext(source: string, offset: number): RawInterpolation | null {

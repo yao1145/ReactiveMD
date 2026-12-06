@@ -1,6 +1,7 @@
 import type { LocalNode, SourceRange } from '../types';
 import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
 import { HTML_TABLE_NAMES } from '../html/html-table';
+import { scanInterpolationEnd } from '../parsing/lexical';
 import { isDatasetFunction, LocalExpressionError, MAX_EXPRESSION_LENGTH, RESERVED_NAMES } from '../evaluation/expression/values';
 import { datasetName } from '../evaluation/expression/internal-names';
 import { Parser } from '../evaluation/expression/syntax';
@@ -30,6 +31,26 @@ export interface RawTag {
 
 const TAG_START = /^<(\/?)([A-Za-z][A-Za-z0-9_-]*)(?=[\s/>])/;
 
+/**
+ * Offset of the quote closing a quoted attribute value. `{{ ... }}` is skipped
+ * so expression quotes do not end the value. Returns -1 when the quote is
+ * missing before `limit`; a ragged `{{` falls back to the next quote, matching
+ * the compiler's attribute scanner.
+ */
+export function quotedAttributeEnd(source: string, quote: string, from: number, limit: number): number {
+  let cursor = from;
+  for (;;) {
+    const close = source.indexOf(quote, cursor);
+    if (close < 0 || close >= limit) return -1;
+    const open = source.indexOf('{{', cursor);
+    if (open >= 0 && open < close) {
+      const stop = scanInterpolationEnd(source, open, limit);
+      if (stop >= 0) { cursor = stop; continue; }
+    }
+    return close;
+  }
+}
+
 export function readTagAt(source: string, start: number): RawTag | null {
   if (source[start] !== '<') return null;
   const match = TAG_START.exec(source.slice(start));
@@ -42,6 +63,12 @@ export function readTagAt(source: string, start: number): RawTag | null {
   for (; index < source.length; index += 1) {
     const character = source[index];
     if (quote) {
+      // Expression quotes inside `{{ ... }}` must not end the value early:
+      // `value="{{["a"]}}"`. A ragged opener falls back to quote scanning.
+      if (character === '{' && source[index + 1] === '{') {
+        const stop = scanInterpolationEnd(source, index, source.length);
+        if (stop >= 0) { index = stop - 1; continue; }
+      }
       if (character === quote) quote = '';
     } else if (character === '"' || character === "'") {
       quote = character;
@@ -98,8 +125,8 @@ export function readTagAt(source: string, start: number): RawTag | null {
     if (quote === '"' || quote === "'") {
       const quoteStart = cursor;
       const valueStart = cursor + 1;
-      const close = source.indexOf(quote, valueStart);
-      if (close < 0 || close > contentEnd) {
+      const close = quotedAttributeEnd(source, quote, valueStart, contentEnd);
+      if (close < 0) {
         // Well-formed active tags never reach this branch, but returning a
         // value up to `>` keeps partial documents useful to the editor.
         attrs.push({

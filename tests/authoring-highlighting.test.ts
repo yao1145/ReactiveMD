@@ -43,3 +43,31 @@ it('preserves literal shields and ordered token ranges around HTML and metadata'
     if(i)expect(tokens[i].range.start).toBeGreaterThanOrEqual(tokens[i-1].range.end);
   }
 });
+it('keeps expression quotes inside attribute values',()=>{
+  const source='<const name="yaozi" value="{{["yaozi"]}}">';
+  const compiled=compileLocal(source);expect(compiled.ok).toBe(true);
+  if(!compiled.ok)throw Error('Invalid fixture');
+  const analysis=analyzeLocalSource(source,undefined,{diagnostics:false});
+  const tokens=analysis.tokens.map(token=>({kind:token.kind,text:source.slice(token.range.start,token.range.end)}));
+  expect(tokens).toEqual([
+    {kind:'tag',text:'const'},
+    {kind:'attribute',text:'name'},
+    {kind:'binding',text:'yaozi'},
+    {kind:'attribute',text:'value'},
+    {kind:'expression',text:'{{["yaozi"]}}'},
+  ]);
+});
+it('ignores tag-like characters inside attribute interpolations',()=>{
+  const source='<const name="label" value="{{ "a>b" }}">';
+  const compiled=compileLocal(source);expect(compiled.ok).toBe(true);
+  if(!compiled.ok)throw Error('Invalid fixture');
+  const analysis=analyzeLocalSource(source,undefined,{diagnostics:false});
+  const tokens=analysis.tokens.map(token=>({kind:token.kind,text:source.slice(token.range.start,token.range.end)}));
+  expect(tokens).toEqual([
+    {kind:'tag',text:'const'},
+    {kind:'attribute',text:'name'},
+    {kind:'binding',text:'label'},
+    {kind:'attribute',text:'value'},
+    {kind:'expression',text:'{{ "a>b" }}'},
+  ]);
+});
