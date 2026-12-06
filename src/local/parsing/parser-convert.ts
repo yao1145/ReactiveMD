@@ -17,6 +17,10 @@ import type { FastMarkdownPlan } from './fast-markdown';
 import type { LocalNode } from '../types';
 import { normalizeFootnoteIdentifier } from './footnotes';
 
+const MARKER_PREFIX = '![';
+const MARKER_SUFFIX = '](rmd-internal:placeholder)';
+const MARKDOWN_WHITESPACE = /^[ \t\r\n]*$/;
+
 interface MarkdownConverterOptions {
   source: string;
   maxSyntaxNodes: number;
@@ -77,6 +81,29 @@ export function createMarkdownConverter({
       rootMarkdown = undefined;
     } else {
       if (start === 0 && end === source.length) rootMarkdown = undefined;
+      // Standalone block components separated by Markdown whitespace become
+      // one paragraph per marker, which the transform immediately unwraps.
+      if (tokens.length && indent === 0 && !options.stripBlockquote && !reservedMarkers.size) {
+        const blocks: LocalNode[] = [];
+        let offset = start;
+        let length = end - start;
+        for (const token of tokens) {
+          const child = token.node;
+          if (token.block === false || (child.type !== 'component' && child.type !== 'hostComponent')
+            || isInlineName(child.name!) || !MARKDOWN_WHITESPACE.test(source.slice(offset, token.start))) break;
+          blocks.push(child);
+          // Charge the original virtual Markdown, including the blank lines,
+          // so configured work limits and their diagnostic ranges stay stable.
+          length += 4 + MARKER_PREFIX.length + MARK_OPEN.length + String(markerSerial + blocks.length - 1).length
+            + MARK_CLOSE.length + MARKER_SUFFIX.length - (token.end - token.start);
+          offset = token.end;
+        }
+        if (blocks.length === tokens.length && MARKDOWN_WHITESPACE.test(source.slice(offset, end))) {
+          budget.charge(length + 1, 0, length);
+          markerSerial += blocks.length;
+          return blocks;
+        }
+      }
       for (const token of tokens) {
         append(source.slice(cursor, token.start), cursor, true);
         let marker: string;
@@ -91,7 +118,7 @@ export function createMarkdownConverter({
         const markerStart = mapped.length;
         // A generated Markdown image has its own source range. Restore only this
         // exact range; entity decoding and adjacent code cannot forge a node.
-        append(`![${marker}](rmd-internal:placeholder)`, token.start, false);
+        append(MARKER_PREFIX + marker + MARKER_SUFFIX, token.start, false);
         markers.set(markerStart, { marker, end: mapped.length, node: token.node });
         if (interpolation && /[*_]/.test(source[token.end] ?? '')) appendEmphasisBoundary(token.end);
         if (block) append('\n\n', token.end, false);

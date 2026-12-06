@@ -71,7 +71,7 @@ function valuesEqual(a: LocalValue | undefined, b: LocalValue | undefined): bool
   return a === b;
 }
 
-function freezeState(state: Record<string, LocalValue>): Readonly<Record<string, LocalValue>> {
+function freezeStateArrays(state: Record<string, LocalValue>): void {
   for (const [key, value] of Object.entries(state)) {
     // Already-frozen arrays keep their identity across commits, so dependency
     // slices compare equal for bindings a write did not touch.
@@ -79,7 +79,6 @@ function freezeState(state: Record<string, LocalValue>): Readonly<Record<string,
       state[key] = Object.freeze([...value]) as unknown as LocalValue;
     }
   }
-  return Object.freeze(state);
 }
 
 export interface LocalRuntimeUpdateOptions {
@@ -280,7 +279,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
   /** Controls plus the current revision's readable computation values. */
   let evaluationEnv: Record<string, LocalValue> = {};
   let snapshotState: Record<string, LocalValue> = {};
-  let snapshot: LocalSnapshot = { revision: 0, state: freezeState({}) };
+  let snapshot: LocalSnapshot | undefined;
   let disposed = false;
   let validationCache: { revision: number; diagnostics: readonly Diagnostic[] } | null = null;
   const listeners = new Set<() => void>();
@@ -406,7 +405,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
   };
 
   const publish = (): void => {
-    snapshot = { revision, state: freezeState(snapshotState) };
+    snapshot = undefined;
   };
 
   const notify = (): void => {
@@ -694,6 +693,11 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
 
     snapshot(): LocalSnapshot {
       ensure();
+      if (!snapshot) {
+        const shared = snapshotState === state;
+        if (!shared) freezeStateArrays(snapshotState);
+        snapshot = { revision, state: Object.freeze(shared ? { ...state } : snapshotState) };
+      }
       return snapshot;
     },
 
@@ -739,6 +743,24 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       }
       const nextValue = cloneValue(result.value);
       if (valuesEqual(state[key], nextValue)) return [];
+      // With no choices, computations, external inputs or slot relations,
+      // validation above is the last fallible step. Keep one private state
+      // record and materialize an immutable snapshot only when a reader asks.
+      if (!loaded.computationNames.length && !loaded.document.choiceConstraints?.length
+        && loaded.document.externals === undefined && !loaded.slotRelations.has(canonical.id)
+        && Object.hasOwn(state, key)) {
+        if (snapshotState !== state) {
+          if (state === loaded.initial) state = { ...state };
+          freezeStateArrays(state);
+        }
+        if (Array.isArray(nextValue)) Object.freeze(nextValue);
+        state[key] = nextValue;
+        evaluationEnv = snapshotState = state;
+        revision += 1;
+        publish();
+        notify();
+        return [];
+      }
       const next = { ...state, [key]: nextValue };
       if (slotRelationError(loaded, canonical.id, next)) {
         return [diagnosticFor(loaded.document, canonical, 'local.runtime.value', localDiagnosticDetails('local.runtime.value.range-order'))];

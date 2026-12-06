@@ -257,7 +257,9 @@ export function loadRuntimeCore(document: LocalDocument, expressions: Map<string
       validationRules.push({ rule, expression: compiled.expression, error: compiled.error });
     }
   }
-  const validationLineStarts = localLineStarts(typeof document.source === 'string' ? document.source : '');
+  const validationLineStarts = validationRules.length
+    ? localLineStarts(typeof document.source === 'string' ? document.source : '')
+    : [];
 
   return {
     document,

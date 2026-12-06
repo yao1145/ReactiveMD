@@ -17,6 +17,24 @@ function ordinary(source: string): {nodes:LocalNode[];order:LocalNode[]} {
   return {nodes:markdown.parse(source).children.map(transform),order};
 }
 describe('hybrid Markdown pipeline',()=>{
+  it('projects separated block controls directly with their original ranges and work budget', () => {
+    const first = '<slider bind="n" label="N">';
+    const second = '<toggle bind="enabled" label="Enabled">';
+    const source = `${first}\r\n \t\r\n${second}`;
+    const parsed = parseLocal(source);
+
+    expect(parsed.diagnostics).toEqual([]);
+    expect(parsed.work?.markdownCalls).toBe(1);
+    expect(parsed.nodes.map(({ id, name, range }) => ({ id, name, range }))).toEqual([
+      { id: 'local-0', name: 'slider', range: { start: 0, end: first.length } },
+      { id: 'local-1', name: 'toggle', range: { start: source.indexOf(second), end: source.length } },
+    ]);
+    const maxParseWork = parsed.work!.parseWork!;
+    expect(parseLocal(source, { limits: { maxParseWork } }).nodes).toEqual(parsed.nodes);
+    expect(parseLocal(source, { limits: { maxParseWork: maxParseWork - 1 } }).diagnostics[0]?.messageKey)
+      .toBe('local.budget.parse-work');
+  });
+
   it('keeps most blocks fast when only one independent block contains a link',()=>{
     const blocks=Array.from({length:80},(_,i)=>i%2?`- Item ${i} with **bold**.\n- next`:`|A|B|\n|-|-|\n|${i}|value|`);
     blocks.splice(40,0,'A [link](/path) with \\*escaped\\* text.');

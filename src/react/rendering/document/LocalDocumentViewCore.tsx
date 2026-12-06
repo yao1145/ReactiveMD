@@ -719,6 +719,7 @@ function LocalDocumentViewLocal({
       locale,
       mode: renderedMode,
       dependencies: dependencyIndex,
+      readResetTokens: subscriptions.getResetTokens,
       blockSubscriptions,
       footnotes,
       sourceNavigation,
@@ -726,7 +727,7 @@ function LocalDocumentViewLocal({
       report,
       registerRenderIssue: recoverRenderErrors ? registerRenderIssue : undefined,
     }),
-    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, blockSubscriptions, footnotes, sourceNavigation, validation, report, recoverRenderErrors, registerRenderIssue],
+    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, subscriptions, blockSubscriptions, footnotes, sourceNavigation, validation, report, recoverRenderErrors, registerRenderIssue],
   );
 
   // Revision-independent deps keep this closure and the provider value stable

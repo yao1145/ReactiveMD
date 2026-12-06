@@ -332,6 +332,14 @@ describe('collection family', () => {
       const read = runtime.getParameter('items') as string[];
       read.push('d');
       expect(runtime.getParameter('items')).toEqual(['b', 'a']);
+      const previous = runtime.snapshot();
+      const replacement = ['e'];
+      expect(runtime.set(node, replacement)).toEqual([]);
+      replacement.push('f');
+      const current = runtime.snapshot();
+      expect(current.state.items).toEqual(['e']);
+      expect(Object.isFrozen(current.state.items)).toBe(true);
+      expect(previous.state.items).toEqual(['b', 'a']);
       expect(runtime.setParameter('items', ['a', 1] as never).length).toBeGreaterThan(0);
       runtime.reset(node);
       expect(runtime.getParameter('items')).toEqual(['a', 'b']);

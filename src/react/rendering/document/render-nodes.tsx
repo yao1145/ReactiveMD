@@ -300,7 +300,7 @@ export function renderNodes(
   let resetTokens: ReadonlyMap<string, number> | null = null;
   try {
     currentState = env.runtime.snapshot().state;
-    resetTokens = env.blockSubscriptions?.getResetTokens() ?? collectSubtreeResetTokens(env.runtime);
+    resetTokens = env.readResetTokens?.() ?? collectSubtreeResetTokens(env.runtime);
   } catch {
     currentState = null;
   }

@@ -35,6 +35,36 @@ function withRuntime(document: LocalDocument, run: (runtime: LocalRuntime) => vo
 }
 
 describe('in-place runtime document updates', () => {
+  it('keeps snapshots immutable across unread writes, resets and document adoption', () => {
+    const first = compile(amount);
+    withRuntime(first, (runtime) => {
+      const node = control(first, 'amount');
+      const initial = runtime.snapshot();
+      let notifications = 0;
+      runtime.subscribe(() => { notifications++; });
+      expect(runtime.set(node, 4)).toEqual([]);
+      expect(runtime.set(node, 7)).toEqual([]);
+      expect(runtime.evaluate('amount * 2')).toBe(14);
+      expect(runtime.set(node, 7)).toEqual([]);
+      expect(runtime.set(node, 99)).toHaveLength(1);
+      const changed = runtime.snapshot();
+      expect(changed).toBe(runtime.snapshot());
+      expect(changed).toEqual({ revision: initial.revision + 2, state: { amount: 7 } });
+      expect(initial.state.amount).toBe(2);
+      expect(Object.isFrozen(changed.state)).toBe(true);
+      expect(notifications).toBe(2);
+
+      runtime.reset(node);
+      expect(runtime.snapshot().state.amount).toBe(2);
+      expect(changed.state.amount).toBe(7);
+
+      const next = compile(`${amount}\n\n<computed name="double" value="{{ amount * 2 }}">`);
+      expect(updateLocalRuntime(runtime, next).ok).toBe(true);
+      expect(runtime.set(control(next, 'amount'), 9)).toEqual([]);
+      expect(runtime.snapshot().state.double).toBe(18);
+    });
+  });
+
   it('keeps runtime identity, subscriptions and values across a prose edit', () => {
     const first = compile(`${amount}\n\nTotal: {{ amount * 2 }}`);
     withRuntime(first, (runtime) => {
