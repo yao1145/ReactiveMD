@@ -8,7 +8,7 @@ Most examples below target `reactive-md@0.6.0`. Copy the desired example directo
 
 The [extension SDK consumer](extension-sdk/README.md) targets `reactive-md@0.8.0` and verifies static and offline interactive sharing through public exports. Release preparation uses a locally built tarball; the SDK contract remains at `0.7.0`. The other older examples retain their 0.6.0 pins.
 
-To run the [streaming source](streaming) example against the current checkout, install the `reactive-md-0.10.0.tgz` built below. The example's standalone manifest pins `0.9.1` as its baseline.
+To run the [streaming source](streaming) example against the current checkout, install the `reactive-md-0.10.1.tgz` built below. The example's standalone manifest pins `0.9.1` as its baseline.
 
 ## Static embed
 
@@ -72,7 +72,7 @@ Build a tarball from the current tree in the repository root, then install it in
 npm pack
 
 cd examples/integration/streaming
-npm install ../../../reactive-md-0.10.0.tgz
+npm install ../../../reactive-md-0.10.1.tgz
 npm run dev
 ```
 
@@ -89,7 +89,7 @@ Build a tarball from the current tree in the repository root, then install it in
 npm pack
 
 cd examples/integration/chat-session
-npm install ../../../reactive-md-0.10.0.tgz
+npm install ../../../reactive-md-0.10.1.tgz
 npm start
 ```
 

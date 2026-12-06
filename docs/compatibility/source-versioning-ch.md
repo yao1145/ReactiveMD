@@ -167,4 +167,4 @@ reactive-md migrate old.reactive.md --from local-draft-1 --accept-semantic-chang
 
 迁移处理声明的元数据变化，并检查正文能否跨越修订边界。它不是旧版读取器：不解释 YAML `state`/`data`/`computed`/`actions` 配置块、directive 或其他 draft 之前的语法，也不改写正文。在 `local-draft-4` 下已经无法编译的源码会保持阻止状态，直到作者修复报告的位置。
 
-`latest` 渠道的 `0.10.0` 使用 `local-draft-4`。`0.9.3` 仍使用 `local-draft-3`；普通 draft-3 源码通过替换元数据迁移，迁移检查会标出新激活的 `<else>` 与 `<dataset>`。从 `local-draft-2` 迁移也会检查 `<external>`；从 `local-draft-1` 迁移覆盖所有更新标签。状态文件同时记录语法修订和源摘要，迁移后应重新导出状态文件。
+`latest` 渠道的 `0.10.1` 使用 `local-draft-4`。`0.9.3` 仍使用 `local-draft-3`；普通 draft-3 源码通过替换元数据迁移，迁移检查会标出新激活的 `<else>` 与 `<dataset>`。从 `local-draft-2` 迁移也会检查 `<external>`；从 `local-draft-1` 迁移覆盖所有更新标签。状态文件同时记录语法修订和源摘要，迁移后应重新导出状态文件。

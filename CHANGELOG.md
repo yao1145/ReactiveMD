@@ -2,6 +2,25 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.10.1 (2026-12-07, latest channel)
+
+Ordered dataset row and column queries, interpolation-aware attribute values, source fallbacks for tolerant preview errors, and faster compilation and editing.
+
+### Added
+
+- Add ordered dataset queries. `row(dataset, selector)` returns a row as a string list in header order, and `column(dataset, selector)` returns a column in source row order; `lookup` accepts the same numeric or string selectors, and its two-argument form returns a whole row or column. A numeric selector is a zero-based position, and a string selector matches a row key or column header. A missing whole row or column returns an empty list, and a cell lookup returns `null`. Dataset values keep the authored row and column order. The `row` and `column` selectors accept expressions, `lookup` selectors use numeric or string literals, and a bound value can index the returned list, as in `row(stations, selected)[2]`.
+
+### Changed
+
+- Scope compile jobs per document and update previews per binding. A Worker compile job applies only to the document it was scheduled for, and a view re-renders only the nodes whose bindings changed. Repeated default compilations reuse a compiler-owned snapshot, and an edit to one isolated prose line patches the previous result without rebuilding document metadata.
+- Project block controls directly and defer runtime snapshots. A single-binding write is validated against private state, a frozen snapshot is materialized on the first read of each revision, and views reuse cached subtree reset tokens across value writes.
+- Patch label-only control edits without recompiling the document. A standalone numeric control keeps its validated bindings when an edit changes only a plain-text label; the session updates ranges and marks a control revision, and React notifies only the controls whose labels changed.
+
+### Fixed
+
+- Keep quotes inside `{{ ... }}` interpolation spans within attribute values. Finding the closing quote now skips interpolation spans, so an expression such as `value="{{["yaozi"]}}"` no longer ends the attribute early, and following attributes keep parsing; the component tag end uses the same interpolation-aware scan. The authoring highlighting and completion scanners read the closing quote through the compiler's interpolation scanner.
+- Render streaming and `strict: false` preview errors as source. Regions that fail to compile or render show their original text, and their diagnostics stay in the final diagnostics; hosts that render a precompiled document can set `recoverRenderErrors` for the same fallback. A complete invalid syntax declaration still shows the document error panel, and a preview that cannot produce a usable document shows the source as text.
+
 ## 0.10.0 (2026-12-01, latest channel)
 
 Local-draft-4 with required migration, `<else>` branches, keyed Markdown datasets, expression helpers and bounded array transforms, array-driven tables and charts with dynamic choices, data-table summaries and alignment, interaction macros, and inline typography with scoped font registration.
