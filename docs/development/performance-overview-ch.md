@@ -2,7 +2,7 @@
 
 **中文** · [English](performance-overview-en.md)
 
-复测日期：2026-12-06，ReactiveMD 0.10.0。[冷启动与运行时后续优化](#冷启动与运行时后续优化)在同一机器上与 `e50fb09` 做候选对照；更完整的编译、编辑会话、Worker 和内存结果来自 `e50fb09` 矩阵。2026-10-29 的记录覆盖编辑器与 Demo 仓库中的完整 CM6 编辑器和生产 React profiling。
+复测日期：2026-12-06，ReactiveMD 0.10.0。[连续控件标签编辑](#连续控件标签编辑)在同一机器上与 `99c2b82` 做候选对照。[冷启动与运行时后续优化](#冷启动与运行时后续优化)以 `e50fb09` 为基线；更完整的编译、编辑会话、Worker 和内存结果来自 `e50fb09` 矩阵。2026-10-29 的记录覆盖编辑器与 Demo 仓库中的完整 CM6 编辑器和生产 React profiling。
 
 ## 一、每次性能优化的方向与结果
 
@@ -99,6 +99,29 @@ node scripts/benchmark-cold-runtime.mjs --baseline artifacts/perf-cold-runtime/b
 node scripts/benchmark-stages.mjs --library artifacts/perf-cold-runtime/baseline --startup-samples 15 --iterations 25 --output artifacts/perf-cold-runtime/browser-before.json
 node scripts/benchmark-stages.mjs --library dist-library --startup-samples 15 --iterations 25 --output artifacts/perf-cold-runtime/browser-after.json
 ```
+
+### 连续控件标签编辑
+
+由独立绑定的 slider 和 number 控件组成、且结构干净的文档，在只修改纯文本标签时可以复用已验证的绑定。编译器保留节点 ID 并更新受影响的源码范围。运行时保留控件值，React 只更新变化的标签。启用源码导航时，通过更新移位控件的 DOM 位置标记保持可用。结构编辑以及绑定、上下限或初值修改走常规编译与运行时更新路径。
+
+生产浏览器夹具在已挂载文档的中点编辑标签。等长编辑替换三位数字后缀。增长编辑每次修订插入一个字符，并移动后续所有范围。每个构建每个用例预热 5 次、测量 15 次编辑。Worker 用例的总时间包含传输和补丁应用。夹具在每次修订后检查新标签、控件数量、保留值、焦点和 DOM 身份。启用源码导航时，还检查最后一个控件的范围和点击定位目标。
+
+| 夹具 | 编译中位 ms | React 到 DOM 提交中位 ms | 源码导航到布局中位 ms | 源码导航到布局提速 |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 个 slider，等长标签 | 62.9 → 0.1 | 10.1 → 1.6 | 84.2 → 2.8 | 30.1× |
+| 1,000 个 slider，增长标签 | 79.1 → 0.1 | 177.7 → 1.3 | 270.4 → 2.3 | 117.6× |
+| 5,000 个 slider，等长标签 | 312.6 → 0.3 | 38.9 → 4.3 | 414.3 → 14.5 | 28.6× |
+| 5,000 个 slider，增长标签 | 364.8 → 0.7 | 866.8 → 4.4 | 1317.3 → 14.9 | 88.4× |
+| 5,000 个 slider，增长标签并启用导航 | 331.3 → 0.7 | 797.3 → 22.9 | 1210.0 → 32.4 | 37.3× |
+| 5,000 个 slider，增长标签经 Worker 并启用导航 | 349.0 → 1.0 | 904.1 → 20.6 | 1336.8 → 103.0 | 13.0× |
+
+增长标签时，编译和渲染都超过 20× 目标，包括启用源码导航的情况。等长替换在 1,000 个控件时 DOM 提交提速 6.3×，5,000 个控件时 9.0×。Worker 的 15 次测量编辑全部使用补丁完成。编译降至 1 ms，DOM 提交降至 20.6 ms，而派发到补丁应用为 72.0 ms，完整路径保持 13.0×。P95、运行时采纳和布局见[基准摘要](../../benchmarks/performance-control-edits-2026-12-06.json)。
+
+```powershell
+node scripts/benchmark-control-edits.mjs --baseline artifacts/perf-control-edits/baseline
+```
+
+基线目录是 `99c2b82` 上保存的 `dist-library`。运行对照前先把候选构建到 `dist-library`。计时从源码可编译开始，到强制布局结束；编辑器输入、防抖和绘制不在区间内。
 
 ### e50fb09 定向 A/B：同源缓存与渲染路径
 

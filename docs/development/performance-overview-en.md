@@ -2,7 +2,7 @@
 
 **English** · [中文](performance-overview-ch.md)
 
-Re-tested 2026-12-06 on ReactiveMD 0.10.0. The [cold-start and runtime follow-up](#cold-start-and-runtime-follow-up) compares the candidate with `e50fb09` on the same machine. The broader compiler, editor-session, Worker and memory results come from the `e50fb09` matrix. The 2026-10-29 records cover the full CM6 editor and production React profiling in the editor and demo repositories.
+Re-tested 2026-12-06 on ReactiveMD 0.10.0. [Continuous control-label edits](#continuous-control-label-edits) compare the candidate with `99c2b82`. The [cold-start and runtime follow-up](#cold-start-and-runtime-follow-up) uses `e50fb09` as its baseline. The broader compiler, editor-session, Worker and memory results come from the `e50fb09` matrix. The 2026-10-29 records cover the full CM6 editor and production React profiling in the editor and demo repositories.
 
 ## 1. Direction and outcome of each optimization round
 
@@ -99,6 +99,29 @@ node scripts/benchmark-cold-runtime.mjs --baseline artifacts/perf-cold-runtime/b
 node scripts/benchmark-stages.mjs --library artifacts/perf-cold-runtime/baseline --startup-samples 15 --iterations 25 --output artifacts/perf-cold-runtime/browser-before.json
 node scripts/benchmark-stages.mjs --library dist-library --startup-samples 15 --iterations 25 --output artifacts/perf-cold-runtime/browser-after.json
 ```
+
+### Continuous control-label edits
+
+A clean document of standalone, independently bound sliders and number controls can reuse its validated bindings when an edit changes only a plain-text label. The compiler keeps node IDs and updates affected source ranges. The runtime retains control values, and React updates only the labels that changed. Source navigation remains available by updating the DOM location markers for shifted controls. Structural edits and edits to bindings, limits or initial values use the regular compiler and runtime update paths.
+
+The production browser fixture edits the label at the midpoint of a mounted document. Equal-length edits replace a three-digit suffix. Growing edits insert one character per revision, shifting all later ranges. Each build uses five warmups and 15 measured edits per case. The Worker case includes transport and patch application in its total. The fixture checks the new label, control count, retained value, focus and DOM identity after each revision. With source navigation enabled, it also checks the range of the last control and the click-to-source target.
+
+| Fixture | Compile median (ms) | React through DOM commit median (ms) | Source through layout median (ms) | Source through layout speedup |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 sliders, equal-length label | 62.9 → 0.1 | 10.1 → 1.6 | 84.2 → 2.8 | 30.1× |
+| 1,000 sliders, growing label | 79.1 → 0.1 | 177.7 → 1.3 | 270.4 → 2.3 | 117.6× |
+| 5,000 sliders, equal-length label | 312.6 → 0.3 | 38.9 → 4.3 | 414.3 → 14.5 | 28.6× |
+| 5,000 sliders, growing label | 364.8 → 0.7 | 866.8 → 4.4 | 1317.3 → 14.9 | 88.4× |
+| 5,000 sliders, growing label with navigation | 331.3 → 0.7 | 797.3 → 22.9 | 1210.0 → 32.4 | 37.3× |
+| 5,000 sliders, growing label with navigation via Worker | 349.0 → 1.0 | 904.1 → 20.6 | 1336.8 → 103.0 | 13.0× |
+
+For growing labels, compilation and rendering each exceeded the 20× target, including with source navigation enabled. Equal-length replacements improved DOM commit speed by 6.3× at 1,000 controls and 9.0× at 5,000 controls. The Worker completed all 15 measured edits using patches. Its compile time fell to 1 ms and its DOM commit time to 20.6 ms, while dispatch through patch application took 72.0 ms and kept the full path at 13.0×. The [benchmark summary](../../benchmarks/performance-control-edits-2026-12-06.json) includes P95, runtime adoption and layout.
+
+```powershell
+node scripts/benchmark-control-edits.mjs --baseline artifacts/perf-control-edits/baseline
+```
+
+The baseline directory is a saved `dist-library` built at `99c2b82`. Build the candidate to `dist-library` before running the comparison. Timing starts with the ready-to-compile source and ends after forced layout. Editor input, debounce and paint are outside this interval.
 
 ### Targeted A/B for e50fb09: same-source cache and render path
 
