@@ -11,6 +11,9 @@ import {
 import { kernelDocumentMetadata } from '../configuration/kernel-value-rules';
 import {walkLocalNodes} from '../source/source-context';
 import type { LocalComponentDefinition } from '../../sdk/types';
+import type { LocalCompilerSemanticService } from './compiler-services';
+
+type DependencySemanticReaders = Pick<LocalCompilerSemanticService, 'expression' | 'latex'>;
 
 /**
  * Binding keys a node subtree reads. `null` marks nodes whose reads cannot be
@@ -79,21 +82,31 @@ const NO_DEPENDENCIES: readonly string[] = Object.freeze([]);
 export function collectNodeDependencies(
   document: LocalDocument,
   installed?: readonly LocalComponentDefinition[],
+  semantic?: DependencySemanticReaders,
 ): DependencyIndex {
   const cached = dependencyIndexCache.get(document);
   if (cached !== undefined && cached.definitions === installed) return cached.index;
 
   const persisted = document.dependencies;
-  if (persisted !== undefined) {
-    const stored = new Map<string, NodeDependencies>(Object.entries(persisted));
-    dependencyIndexCache.set(document, { definitions: installed, index: stored });
-    return stored;
+  const index = new Map<string, NodeDependencies>(persisted === undefined ? undefined : Object.entries(persisted));
+  if (persisted === undefined) {
+    walkNodeDependencies(document, installed, semantic, (id, dependencies) => index.set(id, dependencies));
   }
+  dependencyIndexCache.set(document, { definitions: installed, index });
+  return index;
+}
 
+function walkNodeDependencies(
+  document: LocalDocument,
+  installed: readonly LocalComponentDefinition[] | undefined,
+  semantic: DependencySemanticReaders | undefined,
+  emit: (id: string, dependencies: NodeDependencies) => void,
+): void {
+  const readExpression = semantic === undefined ? compileExpression : semantic.expression.bind(semantic);
+  const readLatex = semantic === undefined ? compileLatex : semantic.latex.bind(semantic);
   const definitions = installed
     ?? (Array.isArray(document.componentDefinitions) ? document.componentDefinitions : []);
 
-  const index = new Map<string, NodeDependencies>();
   const kernelMetadata = kernelDocumentMetadata(document);
   const bindingByNode = new Map<string, string[]>();
   const nodesWithBinding = new Set<string>();
@@ -115,8 +128,14 @@ export function collectNodeDependencies(
     for (const key of Object.values(slots)) target.add(key);
   };
 
-  const values=new WeakMap<LocalNode,NodeDependencies>();
-  for(const node of walkLocalNodes(document.nodes,true)){
+  const values = new WeakMap<LocalNode, NodeDependencies>();
+  for (const node of walkLocalNodes(document.nodes, true)) {
+    if (!node.children?.length && node.attrs === undefined && node.name === undefined
+      && node.type !== 'interpolation' && node.type !== 'math') {
+      emit(node.id, NO_DEPENDENCIES);
+      values.set(node, NO_DEPENDENCIES);
+      continue;
+    }
     const dependencies = new Set<string>();
     let undecidable = false;
 
@@ -138,13 +157,13 @@ export function collectNodeDependencies(
     if (!undecidable) {
       if (node.type === 'interpolation') {
         try {
-          addAll(dependencies, compileExpression(node.value ?? '').dependencies);
+          addAll(dependencies, readExpression(node.value ?? '').dependencies);
         } catch {
           undecidable = true;
         }
       } else if (node.type === 'math') {
         try {
-          const reads = compileLatex(node.value ?? '').dependencies;
+          const reads = readLatex(node.value ?? '').dependencies;
           addAll(dependencies, reads.map(name => node.macroMathScope?.[name] ?? name));
         } catch {
           undecidable = true;
@@ -165,7 +184,7 @@ export function collectNodeDependencies(
               const source = (child.value ?? '').trim();
               if (!/^y\s*=/u.test(source)) continue;
               try {
-                addAll(dependencies, compileLatex(source).dependencies);
+                addAll(dependencies, readLatex(source).dependencies);
               } catch {
                 // The renderer shows the same formula failure without state.
               }
@@ -200,7 +219,7 @@ export function collectNodeDependencies(
               const source = (child.value ?? '').trim();
               if (!/^y\s*=/u.test(source)) continue;
               try {
-                addAll(dependencies, compileLatex(source).dependencies);
+                addAll(dependencies, readLatex(source).dependencies);
               } catch {
                 // The renderer shows the same formula failure without state.
               }
@@ -233,11 +252,9 @@ export function collectNodeDependencies(
         entry = [...dependencies].filter(key => !isMacroArgument(key));
       }
     }
-    index.set(node.id, entry);
-    values.set(node,entry);
+    emit(node.id, entry);
+    values.set(node, entry);
   }
-  dependencyIndexCache.set(document, { definitions: installed, index });
-  return index;
 }
 
 /**
@@ -248,13 +265,21 @@ export function collectNodeDependencies(
 export function attachNodeDependencies(
   document: LocalDocument,
   installed?: readonly LocalComponentDefinition[],
+  semantic?: DependencySemanticReaders,
 ): void {
   if (document.dependencies !== undefined) return;
-  const index = collectNodeDependencies(document, installed);
   const record: Record<string, NodeDependencies> = Object.create(null);
-  for (const [id, dependencies] of index) {
+  const write = (id: string, dependencies: NodeDependencies): void => {
     record[id] = dependencies === null ? null
-      : dependencies.length === 0 ? NO_DEPENDENCIES : Object.freeze([...dependencies]);
+      : dependencies.length === 0 ? NO_DEPENDENCIES : Object.freeze(dependencies);
+  };
+  const cached = dependencyIndexCache.get(document);
+  if (cached !== undefined && cached.definitions === installed) {
+    for (const [id, dependencies] of cached.index) {
+      write(id, dependencies?.length ? [...dependencies] : dependencies);
+    }
+  } else {
+    walkNodeDependencies(document, installed, semantic, write);
   }
   document.dependencies = Object.freeze(record);
 }

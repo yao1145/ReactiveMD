@@ -144,11 +144,18 @@ function computeFacts(source: string): SourceFacts {
 
 /** Compiler-private source index. Diagnostic line semantics remain LF-based. */
 export class SourceContext {
-  readonly lineStarts = [0];
+  private lineStartsValue: number[] | undefined;
   private logicalLines: number | undefined;
   private factsValue: SourceFacts | undefined;
-  constructor(readonly source: string) {
-    for(let i=0;i<source.length;i++)if(source[i]==='\n')this.lineStarts.push(i+1);
+  constructor(readonly source: string) {}
+
+  get lineStarts(): number[] {
+    if (this.lineStartsValue) return this.lineStartsValue;
+    const starts = [0];
+    for (let offset = this.source.indexOf('\n'); offset >= 0; offset = this.source.indexOf('\n', offset + 1)) {
+      starts.push(offset + 1);
+    }
+    return this.lineStartsValue = starts;
   }
   get logicalLineCount(): number {
     if(this.logicalLines!==undefined)return this.logicalLines;
@@ -161,10 +168,11 @@ export class SourceContext {
     return this.factsValue ?? (this.factsValue = computeFacts(this.source));
   }
   lineIndexAt(offset: number): number {
-    let low=0,high=this.lineStarts.length-1;
+    const {lineStarts} = this;
+    let low=0,high=lineStarts.length-1;
     while(low<high) {
       const mid=(low+high+1)>>>1;
-      if(this.lineStarts[mid]<=offset)low=mid;else high=mid-1;
+      if(lineStarts[mid]<=offset)low=mid;else high=mid-1;
     }
     return low;
   }
@@ -190,10 +198,11 @@ export class MappedSource {
   }
   generated(text: string, source: number): void {this.append(text,source,0);}
   original(from: number, to: number, indent=0, stripBlockquote=false, stripBom=false): void {
-    const {source,lineStarts}=this.context;
+    const {source}=this.context;
     if(stripBom && from===0 && source.charCodeAt(0)===0xfeff)from++;
     if(from>=to)return;
     if(!indent){this.append(source.slice(from,to),from,1);return;}
+    const {lineStarts}=this.context;
     let line=this.context.lineIndexAt(from);
     while(from<to) {
       const start=lineStarts[line],lineEnd=lineStarts[line+1]??source.length,end=Math.min(to,lineEnd);

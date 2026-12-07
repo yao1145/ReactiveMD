@@ -1,12 +1,11 @@
 import { MAX_LOCAL_HOST_COMPONENTS } from '../contracts/limits';
 import { localFontAvailabilityKey } from '../contracts/font-aliases';
 import { embeddingKey } from '../local/configuration/embedding';
-import { LOCAL_HTML_FLAGS, LOCAL_RECOVERY_STRATEGY_VERSION, readOptionCheck } from '../local/configuration/options-core';
+import { LOCAL_HTML_FLAGS, LOCAL_RECOVERY_STRATEGY_VERSION } from '../local/configuration/options-core';
 import type { LocalOptionCheck } from '../local/configuration/options-core';
 import type { LocalCompileOptions } from '../local/types';
-import { localComponentConfigKey, localConfigKey, readLocalConfig } from './default-config';
-import { getLocalComponentRegistry } from './default-registry';
-import defaultPreset from '../presets/default';
+import { localConfigKey, readLocalConfig } from './default-config';
+import { readLocalCompileOptionsWithCapabilities } from './default-option-check';
 import { STANDARD_PARSER_CAPABILITIES } from '../local/parsing/parser-standard';
 import { DEFAULT_CAPABILITY_POLICY } from '../local/configuration/capability-policy';
 
@@ -19,14 +18,7 @@ export type { LocalHtmlFlag, LocalOptionCheck } from '../local/configuration/opt
  * `options-core.ts`; this module only supplies the standard assembly.
  */
 export function readLocalCompileOptions(options: LocalCompileOptions | undefined): LocalOptionCheck {
-  return readOptionCheck(options, {
-    defaults: getLocalComponentRegistry(),
-    preset: { id: defaultPreset.id, version: defaultPreset.version },
-    defaultConfigKey: localComponentConfigKey(),
-    readConfig: (value) => readLocalConfig(value),
-    configKey: (config) => localComponentConfigKey(config),
-    capabilities: STANDARD_PARSER_CAPABILITIES,
-  });
+  return readLocalCompileOptionsWithCapabilities(options, STANDARD_PARSER_CAPABILITIES);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

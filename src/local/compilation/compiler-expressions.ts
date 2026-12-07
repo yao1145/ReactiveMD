@@ -12,8 +12,8 @@ import { datasetName } from '../evaluation/expression/internal-names';
 import type { LocalBinding, LocalDocument, LocalNode, LocalValue, LocalValueKind } from '../types';
 import { decodedAttribute, readTagAt } from '../source/authoring-syntax';
 import { walkLocalNodes } from '../source/source-context';
-import { kernelRule, kernelRules, type KernelRule } from '../../contracts/component-kernel';
-import { isKernelAnchorId, kernelNavigationIssues } from '../configuration/kernel-value-rules';
+import { kernelRules, type KernelRule } from '../../contracts/component-kernel';
+import { isKernelAnchorId, kernelNavigationIssues, type KernelNavigationTarget } from '../configuration/kernel-value-rules';
 import { createHeadingAnchors } from '../parsing/heading-anchors';
 import type { AttrMap, AttrState } from './compiler-structure';
 import { MAX_LOCAL_DATA_TABLE_ROWS } from '../../contracts/limits';
@@ -179,10 +179,27 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
   }
 }
 
+/** Heading targets exclude explicit anchors so collisions are order independent. */
+function navigationHeadingSlugs(
+  state: CompileState,
+  bindings: Record<string, LocalBinding>,
+  initialState: Record<string, LocalValue>,
+): ReadonlySet<string> {
+  const document: LocalDocument = {
+    syntax: 'local', source: state.source, nodes: state.nodes, initialState, bindings,
+    ...(Object.keys(state.computations).length ? { computations: state.computations } : {}),
+  };
+  const namespace = '__local_core_check__';
+  const anchors = createHeadingAnchors(document, namespace, false);
+  const slugs = new Set<string>();
+  for (const id of anchors.ids.values()) slugs.add(id.slice(namespace.length + 1));
+  return slugs;
+}
+
 /**
- * Validate static navigation targets after bindings are known: heading slugs
+ * Validate static navigation targets after bindings are known. Heading slugs
  * can depend on initial interpolation values, and explicit anchors must be
- * unique with each other and with heading targets.
+ * unique with each other and with headings.
  */
 export function validateNavigation(
   state: CompileState,
@@ -190,61 +207,54 @@ export function validateNavigation(
   initialState: Record<string, LocalValue>,
   reportForNode?: ReportForNode,
 ): void {
-  const document: LocalDocument = {
-    syntax: 'local', source: state.source, nodes: state.nodes, initialState, bindings,
-    ...(Object.keys(state.computations).length ? { computations: state.computations } : {}),
-  };
-  const namespace = '__local_core_check__';
-  // Ignore explicit anchors while assigning heading slugs so collisions are
-  // rejected regardless of whether the explicit anchor appears first.
-  const anchors = createHeadingAnchors(document, namespace, false);
-  const headingSlugs = new Set<string>();
-    for (const node of walkLocalNodes(state.nodes)) {
-      if (node.type === 'heading') {
-        const id = anchors.ids.get(node);
-        if (id && id.startsWith(`${namespace}-`)) headingSlugs.add(id.slice(namespace.length + 1));
+  let headingSlugs: ReadonlySet<string> | undefined;
+  let explicit: Set<string> | undefined;
+  let targets: KernelNavigationTarget[] | undefined;
+  let targetOwners: Map<number, LocalNode> | undefined;
+  for (const entry of state.entries) {
+    let anchorAttribute: string | undefined;
+    let targetAttribute: string | undefined;
+    for (const rule of kernelRules(entry.kernel)) {
+      if (rule.kind === 'anchor') anchorAttribute ??= rule.id;
+      else if (rule.kind === 'navigation') targetAttribute ??= rule.target;
+      if (anchorAttribute !== undefined && targetAttribute !== undefined) break;
+    }
+    if (anchorAttribute === undefined && targetAttribute === undefined) continue;
+    const attrs = state.attrs.get(entry.node.id);
+    if (!attrs) continue;
+    const anchor = anchorAttribute === undefined ? undefined : attrs[anchorAttribute];
+    if (anchor) {
+      const report = reportForNode?.(entry.node) ?? state.report;
+      const id = typeof anchor.value === 'string' ? anchor.value : '';
+      if (!id || !isKernelAnchorId(id)) {
+        report('local.anchor.id', { key: 'local.anchor.id', params: { id } }, anchor.offset, undefined);
+      } else {
+        explicit ??= new Set();
+        if (explicit.has(id)) {
+          report('local.anchor.duplicate', { key: 'local.anchor.duplicate', params: { id } }, anchor.offset, undefined);
+        } else {
+          explicit.add(id);
+        }
+        headingSlugs ??= navigationHeadingSlugs(state, bindings, initialState);
+        if (headingSlugs.has(id)) {
+          report('local.anchor.duplicate', { key: 'local.anchor.heading-collision', params: { id } }, anchor.offset, undefined);
+        }
       }
     }
-
-  const explicit = new Set<string>();
-  for (const entry of state.entries) {
-    const rule = kernelRule(entry.kernel, 'anchor');
-    if (!rule) continue;
-    const attrs = state.attrs.get(entry.node.id) ?? {};
-    const info = attrs[rule.id];
-    if (!info) continue;
-    const report = reportForNode?.(entry.node) ?? state.report;
-    const id = typeof info.value === 'string' ? info.value : '';
-    if (!id || !isKernelAnchorId(id)) {
-      report('local.anchor.id', { key: 'local.anchor.id', params: { id } }, info.offset, undefined);
-      continue;
-    }
-    if (explicit.has(id)) {
-      report('local.anchor.duplicate', { key: 'local.anchor.duplicate', params: { id } }, info.offset, undefined);
-    } else {
-      explicit.add(id);
-    }
-    if (headingSlugs.has(id)) {
-      report('local.anchor.duplicate', { key: 'local.anchor.heading-collision', params: { id } }, info.offset, undefined);
+    const target = targetAttribute === undefined ? undefined : attrs[targetAttribute];
+    if (target) {
+      if (reportForNode) (targetOwners ??= new Map()).set(target.offset, entry.node);
+      (targets ??= []).push({
+        name: entry.name,
+        target: typeof target.value === 'string' ? target.value : '',
+        offset: target.offset,
+      });
     }
   }
 
-  const targets: { name: string; target: string; offset: number }[] = [];
-  const targetOwners = reportForNode ? new Map<number, LocalNode>() : undefined;
-  for (const entry of state.entries) {
-    const rule = kernelRule(entry.kernel, 'navigation');
-    if (!rule) continue;
-    const attrs = state.attrs.get(entry.node.id) ?? {};
-    const info = attrs[rule.target];
-    if (!info) continue;
-    targetOwners?.set(info.offset, entry.node);
-    targets.push({
-      name: entry.name,
-      target: typeof info.value === 'string' ? info.value : '',
-      offset: info.offset,
-    });
-  }
-  for (const issue of kernelNavigationIssues(targets, explicit, headingSlugs)) {
+  if (!targets) return;
+  headingSlugs ??= navigationHeadingSlugs(state, bindings, initialState);
+  for (const issue of kernelNavigationIssues(targets, explicit ?? new Set(), headingSlugs)) {
     const owner = targetOwners?.get(issue.start);
     const report = owner && reportForNode ? reportForNode(owner) : state.report;
     report(
