@@ -186,6 +186,35 @@ describe('block-local Markdown planning', () => {
     }
   });
 
+  it('plans CRLF documents like their LF form', () => {
+    const lf = [
+      '<slider bind="n" initial="2">',
+      '## Section 1\n\nA **bold** text.\n\n- Read\n- Adjust',
+      '| A | B |\n| - | - |\n| x | y |',
+      '<div>\nblock\n</div>',
+      '```js\nconst x = 1;\n```',
+      'Setext\n===',
+      '***',
+      '[ref]: /url',
+      '-\n\n  tail',
+      '    code\n\n    more',
+      '> quote\nlazy',
+      'Simple tail.',
+    ].join('\n\n') + '\n';
+    const crlf = lf.replace(/\n/g, '\r\n');
+    // Map each CRLF offset back to its LF form.
+    const toLf = (offset: number): number => offset - (crlf.slice(0, offset).match(/\r/g)?.length ?? 0);
+    const scanned = scanMarkdownStructure(crlf);
+    const expected = scanMarkdownStructure(lf);
+    expect(scanned.candidates.map(c => ({...c, from: toLf(c.from), to: toLf(c.to)}))).toEqual(expected.candidates);
+    expect(scanned.maxDepth).toBe(expected.maxDepth);
+    expect(scanned.codeRanges.map(r => ({start: toLf(r.start), end: toLf(r.end)}))).toEqual(expected.codeRanges);
+    // The fast planner now sees the same blocks and still matches remark.
+    const {stats} = expectMatchesRemark(crlf);
+    expect(stats.fastBlocks).toBe(planBlocks(lf, parseGeneral).stats.fastBlocks);
+    expect(stats.fastBlocks).toBeGreaterThan(0);
+  });
+
   it('keeps safe blocks fast next to fences, indented code, HTML and components', () => {
     const source = [
       'Simple before.',

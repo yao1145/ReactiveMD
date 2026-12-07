@@ -28,19 +28,49 @@ const INLINE_PARSERS = [
 ];
 const lezer = lezerParser.configure([GFM, { remove: INLINE_PARSERS }]);
 
+/**
+ * LF-only view of `source` for Lezer. `restore` maps a view offset back to the
+ * source: an offset at a line break lands on the CR of its CRLF, so a block
+ * that ends at the line break never includes the CR.
+ */
+function lfView(source: string): { text: string; restore(offset: number): number } {
+  if (!source.includes('\r')) return { text: source, restore: offset => offset };
+  // View offsets of the LF that each dropped CR preceded, in order.
+  const dropped: number[] = [];
+  const text = source.replace(/\r\n?/g, (ending, at: number) => {
+    if (ending.length === 1) return '\n';
+    dropped.push(at - dropped.length);
+    return '\n';
+  });
+  const restore = (offset: number): number => {
+    // Count dropped CRs whose LF lies strictly before `offset`.
+    let low = 0, high = dropped.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (dropped[middle] < offset) low = middle + 1; else high = middle;
+    }
+    return offset + low;
+  };
+  return { text, restore };
+}
+
 /** Lezer is advisory only: its top-level nodes seed candidate ranges. */
 export function scanMarkdownStructure(source: string): MarkdownStructure {
   let parsed: any;
+  let view: ReturnType<typeof lfView>;
   try {
-    // Lezer's line reader is LF-oriented. Normalize only isolated CRs in its
-    // advisory view; this keeps every UTF-16 offset and the real source intact.
-    parsed = lezer.parse(source.replace(/\r(?!\n)/g, '\n'));
+    // Lezer's line reader is LF-oriented: it keeps the CR of a CRLF as line
+    // content, so a CRLF blank line is not blank and an HTML block or list
+    // runs to the end of the document. Its advisory view drops the CR of each
+    // CRLF and turns an isolated CR into LF; `restore` maps offsets back.
+    view = lfView(source);
+    parsed = lezer.parse(view.text);
   } catch {
     return { candidates: [], maxDepth: 0, codeRanges: [] };
   }
   const result: Candidate[] = [];
   for (let node = parsed.topNode.firstChild; node; node = node.nextSibling) {
-    result.push({ from: node.from, to: node.to, type: node.type.name });
+    result.push({ from: view.restore(node.from), to: view.restore(node.to), type: node.type.name });
   }
   let depth = 0, maxDepth = 0;
   const codeRanges: { start: number; end: number }[] = [];
@@ -48,7 +78,7 @@ export function scanMarkdownStructure(source: string): MarkdownStructure {
   parsed.iterate({
     enter(node: any) {
       if (containers.has(node.name)) { depth++; maxDepth = Math.max(maxDepth, depth); }
-      if (node.name === 'FencedCode' || node.name === 'CodeBlock') codeRanges.push({ start: node.from, end: node.to });
+      if (node.name === 'FencedCode' || node.name === 'CodeBlock') codeRanges.push({ start: view.restore(node.from), end: view.restore(node.to) });
     },
     leave(node: any) { if (containers.has(node.name)) depth--; },
   });
