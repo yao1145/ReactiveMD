@@ -2,6 +2,7 @@ import { collectSubtreeResetTokens, type NodeDependencies } from '../../../local
 import { localRuntimeResetRevision } from '../../../local/runtime/runtime';
 import type { LocalDocument, LocalRuntime, LocalSnapshot } from '../../../local/types';
 import { sameControlRevision } from '../../../local/compilation/control-revision';
+import { samePresentationRevision } from '../../../local/compilation/presentation-revision';
 
 const emptyResetTokens: ReadonlyMap<string, number> = new Map();
 
@@ -41,7 +42,8 @@ export function createLocalBlockSubscriptions(runtime: LocalRuntime) {
     const last = previous;
     previous = next;
     if (last.snapshot && next.snapshot && next.snapshot.state === last.snapshot.state
-      && next.resetRevision === last.resetRevision && sameControlRevision(last.document, next.document)) return;
+      && next.resetRevision === last.resetRevision && (sameControlRevision(last.document, next.document)
+        || samePresentationRevision(last.document, next.document))) return;
     if (next.document !== last.document || next.resetRevision !== last.resetRevision
       || next.snapshot === null || last.snapshot === null) {
       for (const listener of [...all]) listener();

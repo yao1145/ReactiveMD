@@ -14,7 +14,7 @@ import {
   type RenderEnv,
   type StaticRenderEnv,
 } from './view-render-context';
-import type { LocalDocument, LocalNode, LocalRuntime, LocalValue } from '../../../local/types';
+import type { LocalDocument, LocalNode, LocalRuntime, LocalSnapshot, LocalValue } from '../../../local/types';
 import { localHtmlAlign, localHtmlLinkRel } from '../../../contracts/html-names';
 import { createElement, Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { tableNumericColumns } from '../table/table-numeric-columns';
@@ -24,6 +24,7 @@ import { TableSurface } from '../table/data-table';
 import { blockInputsEqual, runtimeRevision } from './view-revision';
 import { collectSubtreeResetTokens, type NodeDependencies } from '../../../local/compilation/dependencies';
 import { controlRevisionIdentity, isControlRevision } from '../../../local/compilation/control-revision';
+import { presentationRevision } from '../../../local/compilation/presentation-revision';
 import { footnoteLabelText, type LocalFootnoteEntry } from '../../../local/parsing/footnotes';
 import type { LocalHostComponentContext, LocalHostPropValue } from '../render-types';
 import { LocalReactExtensionMissingError } from '../../sdk-core';
@@ -167,8 +168,8 @@ const LocalBlock = memo(function LocalBlock({ node, index, visible, env, conditi
   return renderNode(env, node, index, visible, true, condition, subscribeInline);
 }, blockPropsEqual);
 
-const emptySubscription = () => () => {};
-const emptySnapshot = () => null;
+const unsubscribeNothing = () => {};
+const emptySubscription = () => unsubscribeNothing;
 const emptyValues: readonly LocalValue[] = [];
 
 const PROSE_INLINE_TYPES = new Set(['text', 'strong', 'emphasis', 'delete', 'inlineCode', 'break']);
@@ -202,18 +203,33 @@ const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & {
   presentation?: ControlPresentation;
 }) {
   const { env, node: authoredNode, dependencies = null, subscribeInline, presentation } = props;
-  const subscribePresentation = useCallback((listener: () => void) => presentation?.subscribe(authoredNode.id, listener) ?? emptySubscription(),
-    [presentation, authoredNode.id]);
-  const readPresentation = useCallback(() => presentation?.nodes.get(authoredNode.id) ?? authoredNode,
-    [presentation, authoredNode]);
-  const node = useSyncExternalStore(subscribePresentation, readPresentation, readPresentation);
   const subscriptions = subscribeInline ? undefined : env.blockSubscriptions;
-  const subscribe = useCallback(
-    (listener: () => void) => subscriptions?.subscribe(dependencies, listener) ?? emptySubscription(),
-    [subscriptions, dependencies],
+  // Both sources can wake the same block. Combine them into one React
+  // subscription and keep the snapshot stable while neither source changes.
+  const store = useMemo(() => {
+    let selected = { node: authoredNode, snapshot: null as LocalSnapshot | null };
+    return {
+      subscribe(listener: () => void) {
+        const stopPresentation = presentation?.subscribe(authoredNode.id, listener);
+        const stopRuntime = subscriptions?.subscribe(dependencies, listener);
+        return () => {
+          stopPresentation?.();
+          stopRuntime?.();
+        };
+      },
+      read() {
+        const node = presentation?.nodes.get(authoredNode.id) ?? authoredNode;
+        const snapshot = subscriptions?.getSnapshot() ?? null;
+        if (node !== selected.node || snapshot !== selected.snapshot) selected = { node, snapshot };
+        return selected;
+      },
+    };
+  }, [authoredNode, dependencies, presentation, subscriptions]);
+  const { node, snapshot } = useSyncExternalStore(
+    presentation || subscriptions ? store.subscribe : emptySubscription,
+    store.read,
+    store.read,
   );
-  const getSnapshot = subscriptions?.getSnapshot ?? emptySnapshot;
-  const snapshot = useSyncExternalStore(subscriptions ? subscribe : emptySubscription, getSnapshot, getSnapshot);
   if (!subscriptions) return <LocalBlock {...props} node={node} depValues={subscribeInline ? emptyValues : props.depValues} />;
 
   let resetTokens: ReadonlyMap<string, number> | undefined;
@@ -265,9 +281,12 @@ function createControlPresentation() {
       const before = committed;
       committed = document;
       if (!before) return;
+      const previousRoots = presentationRevision(before)?.roots;
+      const nextRoots = presentationRevision(document)?.roots;
       for (let index = 0; index < document.nodes.length; index++) {
         const node = document.nodes[index];
-        if (node.attrs === before.nodes[index].attrs) continue;
+        if (nextRoots && previousRoots
+          ? nextRoots[index] === previousRoots[index] : node.attrs === before.nodes[index].attrs) continue;
         nodes.set(node.id, node);
         listeners.get(node.id)?.();
       }
@@ -275,10 +294,12 @@ function createControlPresentation() {
   };
 }
 
-/** Keep root elements mounted while notifying only controls whose labels changed. */
+/** Keep root elements mounted while notifying only roots with changed labels. */
 export function useDocumentRootBlocks(env: RenderEnv, document: LocalDocument): ReactNode {
-  const identity = env.blockSubscriptions && !env.trace && isControlRevision(document)
-    ? controlRevisionIdentity(document) : null;
+  const revision = presentationRevision(document);
+  const identity = !env.blockSubscriptions || env.trace ? null
+    : revision?.roots ? revision.identity
+    : isControlRevision(document) ? controlRevisionIdentity(document) : null;
   const presentation = useMemo(() => identity && createControlPresentation(), [identity]);
   const cache = useRef<{ env: RenderEnv; presentation: ControlPresentation; elements: ReactNode[] } | null>(null);
   useLayoutEffect(() => { presentation?.commit(document); }, [presentation, document]);
@@ -700,9 +721,6 @@ function renderNode(
   subscribeInline?: boolean,
 ): ReactNode {
   const key = nodeKey(env, node, index);
-  const chain=renderDeepContainerChain(env,node,visible,key);
-  if(chain!==undefined)return chain;
-
   if (node.type === 'component') {
     if (!('runtime' in env)) {
       if (node.name === 'if') {
@@ -718,6 +736,9 @@ function renderNode(
       </LocalErrorBoundary>
     ));
   }
+
+  const chain=renderDeepContainerChain(env,node,visible,key);
+  if(chain!==undefined)return chain;
 
   switch (node.type) {
     case 'root':
@@ -1132,9 +1153,8 @@ function renderComponent(
     try {
       const environment = extensionEnvironment(env, node, visible, renderNodes, renderInlineNodes);
       if (condition) environment.branchCondition = condition;
-      return createElement(Fragment, {
-        key: env.stableComponentKeys ? undefined : node.id,
-      }, renderer(node, environment));
+      // The surrounding boundary already uses the component's reconciliation key.
+      return renderer(node, environment);
     } catch (error) {
       if (!(error instanceof LocalReactExtensionMissingError)) throw error;
     }
