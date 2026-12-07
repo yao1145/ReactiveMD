@@ -3,6 +3,7 @@ import {unified} from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import {parseMarkdownBlocks} from '../src/local/parsing/markdown-blocks';
+import {GFM, parser as lezerParser} from '@lezer/markdown';
 import {scanMarkdownStructure} from '../src/local/parsing/parser-standard';
 import type {FastMarkdownCache} from '../src/local/parsing/fast-markdown';
 
@@ -246,6 +247,61 @@ describe('block-local Markdown planning', () => {
       '+\n\ntail line\n\n    indent\n\n    code',
       '*    one\n\ntail line\n\n    code\n    ',
     ]) expectMatchesRemark(source);
+  });
+
+  it('hands the general parser only a short stand-in for each masked region', () => {
+    const section = (index: number): string => `## Section ${index}\n\nPlain text ${index}.\n\n- one\n- two\n`;
+    const body = Array.from({length: 40}, (_, index) => section(index)).join('\n');
+    const seen: string[] = [];
+    const recording = (text: string): any => { seen.push(text); return parseGeneral(text); };
+    for (const source of [
+      `<div>\nhead\n</div>\n\n${body}\n<div>\ntail\n</div>`,
+      `Text[^n] and [ref].\n\n${body}\n[^n]: Footnote\n\n[ref]: /url\n`,
+    ]) {
+      seen.length = 0;
+      const result = planBlocks(source, recording);
+      expect(expand(result.tree).map(comparable)).toEqual(markdown.parse(source).children.map(comparable));
+      expect(fastBlocks(result.tree).length).toBeGreaterThan(40);
+      expect(seen).toHaveLength(1);
+      // Each masked block keeps at most one line break; the blank lines between blocks stay.
+      expect(seen[0].length).toBeLessThan(source.length / 4);
+    }
+    // Documents the planner declines still match remark.
+    expectMatchesRemark(`- loose\n\n- list\n\n${body}\n\n    indented\n\n    code\n`);
+    expectMatchesRemark(`<div>\r\nhead\r\n</div>\r\n\r\n${body.replace(/\n/g, '\r\n')}\r\n> quote\r\n`);
+  });
+
+  it('keeps general nodes off masked lines after compaction', () => {
+    for (const source of [
+      // One and several masked lines between blocks whose meaning depends on blank lines.
+      '-\n\nSimple one.\n\n  tail',
+      '-\n\nSimple one.\n\nSimple two.\n\n  tail',
+      '    code\n\nSimple one.\n\n    more',
+      '    code\n\nSimple one.\nstill one.\n\n    more',
+      '<div>\n\nSimple one.\n\n</div>',
+      '<!--\n\nSimple one.\n\n-->',
+      '> quote\n\nSimple one.\n\n> quote',
+      '[^n]: note\n\nSimple one.\n\n    indented note',
+      '1. item\n\n   Simple one.\n\n2. item',
+    ]) expectMatchesRemark(source);
+  });
+
+  it('scans the same block structure without inline parsing', () => {
+    const full = lezerParser.configure(GFM);
+    const structure = (source: string) => {
+      const tree = full.parse(source);
+      const candidates: {from: number; to: number; type: string}[] = [];
+      for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
+        candidates.push({from: node.from, to: node.to, type: node.type.name});
+      }
+      return candidates;
+    };
+    for (const source of [
+      'Para with `code | pipe` and <span>html</span>\n\n| a | `b|c` |\n| - | - |\n| 1 | 2 |',
+      '* item with [link](/x "t") and ![img](/y)\n  > quote with **bold\n  still** text\n\n```js\n`x`\n```',
+      'Text <!-- comment\n\nstill comment? --> after\n\n<div>\nblock\n</div>\n\nhttps://example.com and ~~strike~~',
+      '[ref]: /url\n[^n]: note *emph\n\n  continued*\n\nSetext\n===\n\n    code\n\n1. a\n2) b',
+    ]) expect(scanMarkdownStructure(source).candidates).toEqual(structure(source));
   });
 
   it('allows a fast list immediately after a heading', () => {

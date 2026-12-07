@@ -15,7 +15,18 @@ import type { LocalParserCapabilities } from './parser-capabilities';
  * strategy still compile correctly; they parse the general document as one
  * block instead of splitting it.
  */
-const lezer = lezerParser.configure(GFM);
+/**
+ * The planner reads only block structure: top-level ranges, container depth
+ * and code ranges. CommonMark resolves blocks before any inline content, so
+ * removing the inline parsers leaves those facts unchanged while Lezer stops
+ * tokenizing every paragraph, heading and table cell. Unknown names are
+ * ignored by `configure`, so a Lezer upgrade cannot break this list.
+ */
+const INLINE_PARSERS = [
+  'Escape', 'Entity', 'InlineCode', 'HTMLTag', 'Emphasis', 'Strikethrough',
+  'HardBreak', 'Link', 'Image', 'Autolink', 'LinkEnd',
+];
+const lezer = lezerParser.configure([GFM, { remove: INLINE_PARSERS }]);
 
 /** Lezer is advisory only: its top-level nodes seed candidate ranges. */
 export function scanMarkdownStructure(source: string): MarkdownStructure {

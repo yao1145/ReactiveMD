@@ -81,8 +81,8 @@ export function parseMarkdownBlocks(
   const regions = keepFollowingContext(source, proposed);
   if (!regions.length) return generalResult(source, parseGeneral, lines);
 
-  const masked = maskRegions(source, regions);
-  const general = /^[ \t\r\n]*$/.test(masked) ? root(masked, []) : parseGeneral(masked);
+  const masked = compactRegions(source, regions);
+  const general = /^[ \t\r\n]*$/.test(masked.text) ? root(source, []) : masked.restore(parseGeneral(masked.text));
   if (!general || !Array.isArray(general.children)
     || overlapsFastRegions(general.children, regions)
     || footnoteContinuesIntoFastLine(source, general.children, regions)
@@ -248,17 +248,82 @@ function blankLine(source: string, at: number): boolean {
   return true;
 }
 
-function maskRegions(source: string, regions: readonly FastRegion[]): string {
+/** One compacted fast region: `[at, at + kept)` in the parsed text stands for `[from, to)`. */
+interface CompactAnchor {at: number; kept: number; from: number; to: number}
+
+/**
+ * Hide fast regions from the general parser. Each region covers whole lines,
+ * so in the source it is surrounded by line endings and every masked line reads
+ * as a blank line. The general parser only has to see that blank-line context,
+ * not one blank line per masked line: a long run of masked lines still costs
+ * the parser one step per line. A region therefore keeps at most one internal
+ * line break. CommonMark distinguishes one blank line from several only by
+ * "one or more", never by the exact count, so a run of `k` masked lines and a
+ * run of `min(k, 2)` blank lines produce the same blocks. A general node that
+ * would cross a masked line still crosses its compact stand-in and is rejected
+ * by `overlapsFastRegions` exactly as before.
+ *
+ * `restore` copies the parsed tree with every offset mapped back to the
+ * source. The copy keeps only offsets, like fast nodes: the compiler never
+ * reads Markdown line or column numbers, and the cached tree stays untouched.
+ */
+function compactRegions(source: string, regions: readonly FastRegion[]): {text: string; restore(tree: any): any} {
   const parts: string[] = [];
-  let cursor = 0;
+  const anchors: CompactAnchor[] = [];
+  let cursor = 0, length = 0;
   for (const region of regions) {
-    parts.push(source.slice(cursor, region.from));
-    // Same UTF-16 length, so every remaining position still matches the source.
-    parts.push(source.slice(region.from, region.to).replace(/[^\r\n]/g, ' '));
+    const before = source.slice(cursor, region.from);
+    parts.push(before);
+    length += before.length;
+    const kept = /[\r\n]/.test(source.slice(region.from, region.to)) ? 1 : 0;
+    if (kept) parts.push('\n');
+    anchors.push({at: length, kept, from: region.from, to: region.to});
+    length += kept;
     cursor = region.to;
   }
   parts.push(source.slice(cursor));
-  return parts.join('');
+  const text = parts.join('');
+  /** Source index of the character at `index` in the compact text. */
+  const map = (index: number): number => {
+    let low = 0, high = anchors.length - 1, found = -1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      if (anchors[middle].at <= index) { found = middle; low = middle + 1; } else high = middle - 1;
+    }
+    if (found < 0) return index;
+    const anchor = anchors[found], inside = index - anchor.at;
+    // The stand-in break maps inside the region, so overlap checks still see a
+    // node that reaches into masked lines.
+    return inside < anchor.kept ? anchor.from + inside : anchor.to + inside - anchor.kept;
+  };
+  const restore = (tree: any): any => {
+    if (!tree || typeof tree !== 'object') return tree;
+    const copy = (node: any): any => {
+      if (!node || typeof node !== 'object') return node;
+      const next = {...node};
+      if (node.position) {
+        const start = node.position.start?.offset, end = node.position.end?.offset;
+        const from = Number.isInteger(start) ? map(start) : start;
+        // An end offset is exclusive: map its last character, not the next one,
+        // so a node never stretches across a region that follows it.
+        const to = !Number.isInteger(end) ? end
+          : Number.isInteger(start) && end > start ? map(end - 1) + 1
+            : end === start ? from : map(end);
+        next.position = {start: {offset: from}, end: {offset: to}};
+      }
+      return next;
+    };
+    const result = copy(tree);
+    const pending = [result];
+    while (pending.length) {
+      const node = pending.pop();
+      if (!Array.isArray(node.children)) continue;
+      node.children = node.children.map(copy);
+      for (const child of node.children) if (child && typeof child === 'object') pending.push(child);
+    }
+    return result;
+  };
+  return {text, restore};
 }
 
 /** Ordered interval cursor; general children are already sorted by start. */
