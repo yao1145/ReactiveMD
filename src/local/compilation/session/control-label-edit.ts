@@ -60,16 +60,9 @@ export function editControlLabel(previous: Success, source: string, edit: Return
   }
   const node = roots[low];
   if (!node || node.range.start > edit.from) return undefined;
-  const { start, end } = node.range;
-  const length = end - start, nextLength = length + edit.delta;
-  if (length > 4096 || nextLength > 4096 || nextLength <= 0) return undefined;
-  const label = labelRange(previous.document.source.slice(start, end), node.name!);
-  if (!label || label.value !== node.attrs?.label || !safeLabel.test(label.value)
-    || edit.from < start + label.start || edit.oldTo > start + label.end) return undefined;
-  const value = source.slice(start + label.start, start + label.end + edit.delta);
-  if (!safeLabel.test(value)) return undefined;
+  const replacement = replaceControlLabel(node, previous.document.source, source, edit);
+  if (!replacement) return undefined;
   const nodes = roots.slice();
-  const replacement: LocalNode = { ...node, attrs: { ...node.attrs, label: value }, range: { start, end: end + edit.delta } };
   nodes[low] = replacement;
   if (edit.delta) {
     for (let index = low + 1; index < nodes.length; index++) {
@@ -78,5 +71,19 @@ export function editControlLabel(previous: Success, source: string, edit: Return
     }
   }
   return { result: { ...previous, document: { ...previous.document, source, nodes } },
-    sharedNodes: edit.delta ? low : roots.length - 1, characters: nextLength, index: low };
+    sharedNodes: edit.delta ? low : roots.length - 1, characters: replacement.range.end - replacement.range.start, index: low };
+}
+
+export function replaceControlLabel(
+  node: LocalNode, previousSource: string, source: string, edit: ReturnType<typeof sourceChange>,
+): LocalNode | undefined {
+  const { start, end } = node.range;
+  const length = end - start, nextLength = length + edit.delta;
+  if (length > 4096 || nextLength > 4096 || nextLength <= 0) return undefined;
+  const label = labelRange(previousSource.slice(start, end), node.name!);
+  if (!label || label.value !== node.attrs?.label || !safeLabel.test(label.value)
+    || edit.from < start + label.start || edit.oldTo > start + label.end) return undefined;
+  const value = source.slice(start + label.start, start + label.end + edit.delta);
+  if (!safeLabel.test(value)) return undefined;
+  return { ...node, attrs: { ...node.attrs, label: value }, range: { start, end: end + edit.delta } };
 }

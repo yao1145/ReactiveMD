@@ -58,7 +58,7 @@ function reconcile(before: LocalNode, after: LocalNode, offset: number, shared: 
 }
 
 /** Move source ranges for roots after the edit. Their semantic data is unchanged. */
-function shiftNodes(nodes: LocalNode[], start: number, offset: number): void {
+export function shiftNodes(nodes: LocalNode[], start: number, offset: number): void {
   const shiftRange = (range: LocalNode['range']) => ({ start: range.start + offset, end: range.end + offset });
   for (let index = start; index < nodes.length; index++) {
     const node = nodes[index];

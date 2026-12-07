@@ -1,0 +1,272 @@
+{
+  "baseline": "b87d44afbeac1b5bac7631c07c4f69ea7d24c4cc",
+  "cases": [
+    {
+      "name": "plain paragraphs",
+      "source": "First paragraph.\n\nSecond paragraph.",
+      "ok": true,
+      "required": true
+    },
+    {
+      "name": "ATX headings",
+      "source": "# Report\n\n## Details\n\nBody text.",
+      "ok": true,
+      "required": true
+    },
+    {
+      "name": "inline code and fenced code",
+      "source": "Text with `const x`.\n\n```js\nconst x = 1;\n```\n\nAfter.",
+      "ok": true,
+      "required": true
+    },
+    {
+      "name": "thematic rule",
+      "source": "Before.\n\n---\n\nAfter.",
+      "ok": true,
+      "required": true
+    },
+    {
+      "name": "hard break boundaries",
+      "source": "Before.  \nNext.\n---\nAfter.",
+      "ok": true
+    },
+    {
+      "name": "heading collisions and closing markers",
+      "source": "# A title ###\n\n# A title\n\n### 中文 Café 🚀",
+      "ok": true
+    },
+    {
+      "name": "blank document",
+      "source": "\r\n \n\t\r",
+      "ok": true
+    },
+    {
+      "name": "Unicode and mixed line endings",
+      "source": "# 数据 🚀\r\n\r\nCafé plus 中文.\n\n`λ`\r\rLast line.\r",
+      "ok": true
+    },
+    {
+      "name": "CommonMark links, entities, nested containers and references",
+      "source": "> A **bold** &amp; *soft* [link][ref].\n> \n> 1. first\n>    - nested `item`\n\n[ref]: https://example.com \"Example\"",
+      "ok": true
+    },
+    {
+      "name": "GFM tasks, tables, strikethrough and autolinks",
+      "source": "- [x] finished\n- [ ] pending\n\n| A | B |\n| :- | -: |\n| ~~gone~~ | www.example.com |",
+      "ok": true
+    },
+    {
+      "name": "RMD declarations, controls, expressions and dependencies",
+      "source": "<number bind=\"n\" label=\"Count\" initial=\"2\">\n\n<computed name=\"double\" value=\"{{ n * 2 }}\">\n\nTotal: {{ double }}\n\n<if when=\"{{ n > 0 }}\">Value {{ double }}</if>\n<else>None.</else>",
+      "ok": true
+    },
+    {
+      "name": "opaque code and math delimiters",
+      "source": "Inline $x^2$ with `{{ opaque }}`.\n\n$$\nx^2 + y^2\n$$\n\n```md\n<card>{{ opaque }}</card>\n```",
+      "ok": true
+    },
+    {
+      "name": "extended HTML",
+      "source": "<dl><dt>Term</dt><dd>Definition</dd></dl>",
+      "ok": true,
+      "options": {
+        "enableExtendedHtml": true
+      }
+    },
+    {
+      "name": "HTML with reactive child",
+      "source": "<details open><summary>Read more</summary>\n\n<counter bind=\"count\" label=\"Count\" initial=\"2\">\n\nValue: {{ count }}\n</details>",
+      "ok": true
+    },
+    {
+      "name": "BOM and syntax directive",
+      "source": "﻿<!-- note -->\r\n<!-- reactive-md: local-draft-4 -->\r\n<theme name=\"default\">\r\n<number bind=\"n\" label=\"Count\" initial=\"2\">\r\n\r\n{{ n * 3 }}",
+      "ok": true
+    },
+    {
+      "name": "unsupported syntax revision",
+      "source": "<!-- reactive-md: local-draft-99 -->\n# Body",
+      "ok": false,
+      "diagnostic": "local.version.unsupported"
+    },
+    {
+      "name": "unclosed RMD container in strict mode",
+      "source": "前文\n\n<card>\n片段 {{ hidden }}\n\n## 后续\n\n后文 **粗体**",
+      "ok": false,
+      "options": {
+        "strict": true
+      }
+    },
+    {
+      "name": "unclosed RMD container in tolerant mode",
+      "source": "前文\n\n<card>\n片段 {{ hidden }}\n\n## 后续\n\n后文 **粗体**",
+      "ok": true,
+      "options": {
+        "strict": false
+      },
+      "diagnostic": "local.recovery.unclosed",
+      "recovery": "local.recovery.unclosed"
+    },
+    {
+      "name": "tolerant structure with a semantic failure",
+      "source": "<text>Missing</text>",
+      "ok": false,
+      "options": {
+        "strict": false
+      },
+      "diagnostic": "local.attribute.required"
+    },
+    {
+      "name": "parser work budget",
+      "source": "alpha\n\nbeta\n\ngamma",
+      "ok": false,
+      "options": {
+        "limits": {
+          "maxParseWork": 2
+        }
+      },
+      "diagnostic": "local.budget"
+    }
+  ],
+  "traces": [
+    {
+      "name": "paragraph, heading, fence and rule edits",
+      "source": "# Report\n\nFirst paragraph.\n\nMiddle paragraph.\n\n```js\nconst value = 1;\n```\n\n---\n\nLast paragraph.",
+      "edits": [
+        {
+          "before": "First",
+          "insert": "Edited first"
+        },
+        {
+          "before": "Middle paragraph.",
+          "insert": "Middle paragraph.\n\nInserted paragraph."
+        },
+        {
+          "before": "const value = 1;",
+          "insert": "const value = 20;"
+        },
+        {
+          "before": "# Report",
+          "insert": "## Report"
+        },
+        {
+          "before": "\n---\n",
+          "insert": "\n"
+        },
+        {
+          "before": "Last paragraph.",
+          "insert": "Last revised paragraph."
+        }
+      ],
+      "required": true,
+      "paddingParagraphs": 256
+    },
+    {
+      "name": "mixed line endings and UTF-16 edits",
+      "source": "# 数据 🚀\r\n\r\nCafé ☀️.\n\nLast 中文 paragraph.",
+      "edits": [
+        {
+          "before": "🚀",
+          "insert": "🧪"
+        },
+        {
+          "before": "é",
+          "insert": "é"
+        },
+        {
+          "before": "\r\n\r\n",
+          "insert": "\r\n\r\nExtra line.\n\n"
+        },
+        {
+          "before": "\n\nLast",
+          "insert": "\r\rLast"
+        },
+        {
+          "before": "中文",
+          "insert": "日本語"
+        },
+        {
+          "before": "paragraph.",
+          "insert": "paragraph.\r\n"
+        }
+      ]
+    },
+    {
+      "name": "Markdown delimiter edits",
+      "source": "# Notes\n\nRead this item08.\n\nFinal note.",
+      "edits": [
+        {
+          "before": "item08",
+          "insert": "`item08`"
+        },
+        {
+          "before": "`item08`",
+          "insert": "**item08**"
+        },
+        {
+          "before": "**item08**",
+          "insert": "item08"
+        },
+        {
+          "before": "\n\nFinal",
+          "insert": "\n\n> Quoted text.\n\nFinal"
+        },
+        {
+          "before": "> Quoted text.\n\n",
+          "insert": ""
+        }
+      ]
+    },
+    {
+      "name": "recovering a half-typed container",
+      "source": "# Report\n\n<card>\nText.\n</card>\n\n## Later\n\nParagraph.",
+      "edits": [
+        {
+          "before": "</card>",
+          "insert": "</car"
+        },
+        {
+          "before": "</car",
+          "insert": ""
+        },
+        {
+          "before": "Text.",
+          "insert": "Text. {{ hidden }}"
+        },
+        {
+          "before": "{{ hidden }}",
+          "insert": "complete"
+        },
+        {
+          "before": "complete",
+          "insert": "complete\n</card>"
+        }
+      ],
+      "options": {
+        "strict": false
+      }
+    },
+    {
+      "name": "interactive declarations and dependent expressions",
+      "source": "<number bind=\"n\" label=\"Count\" initial=\"2\">\n\n<computed name=\"double\" value=\"{{ n * 2 }}\">\n\nTotal: {{ double }}",
+      "edits": [
+        {
+          "before": "initial=\"2\"",
+          "insert": "initial=\"10\""
+        },
+        {
+          "before": "n * 2",
+          "insert": "n * 3"
+        },
+        {
+          "before": "{{ double }}",
+          "insert": "{{ missing }}"
+        },
+        {
+          "before": "{{ missing }}",
+          "insert": "{{ double }}"
+        }
+      ]
+    }
+  ]
+}
