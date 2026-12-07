@@ -1,4 +1,4 @@
-import ELK, { type ELK as ElkApi, type ElkExtendedEdge, type ElkNode } from 'elkjs/lib/elk.bundled.js';
+import type { ELK as ElkApi, ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk.bundled.js';
 
 /* Layered diagram geometry.
 
@@ -139,27 +139,28 @@ export function diagramLayoutKey(input: DiagramLayoutInput): string {
   ]);
 }
 
-let elkInstance: ElkApi | null | undefined;
+let elkInstance: Promise<ElkApi | null> | undefined;
 
 type ElkConstructor = new () => ElkApi;
 
 /**
+ * ELK is about 1.4 MB of generated code that only a mounted diagram needs, and
+ * the synchronous fallback already covers SSR and first paint. Load it on the
+ * first layout so documents without diagrams never download or parse it.
+ *
  * Bundlers resolve the UMD default export directly, while Node's CJS interop
  * can hand back the module namespace. Support both so the same build works in
  * browsers, SSR and tests.
  */
-function createElk(): ElkApi {
-  const imported = ELK as unknown as ElkConstructor & { default?: ElkConstructor };
-  return new (imported.default ?? imported)();
-}
-
-function getElk(): ElkApi | null {
-  if (elkInstance !== undefined) return elkInstance;
-  try {
-    elkInstance = createElk();
-  } catch {
-    elkInstance = null;
-  }
+function getElk(): Promise<ElkApi | null> {
+  elkInstance ??= import('elkjs/lib/elk.bundled.js').then(
+    (module) => {
+      const imported = module as unknown as ElkConstructor & { default?: ElkConstructor & { default?: ElkConstructor } };
+      const constructor = imported.default?.default ?? imported.default ?? imported;
+      return new constructor();
+    },
+    () => null,
+  ).catch(() => null);
   return elkInstance;
 }
 
@@ -183,7 +184,7 @@ export function layoutDiagram(input: DiagramLayoutInput): Promise<DiagramLayoutR
 }
 
 async function runElk(input: DiagramLayoutInput): Promise<DiagramLayoutResult> {
-  const elk = getElk();
+  const elk = await getElk();
   if (!elk) return createDiagramLayoutFallback(input);
 
   const elkNodeIds = new Map<string, string>();

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import postcss from 'postcss';
 import { build } from 'vite';
-import { moduleSpecifiers } from './module-specifiers.mjs';
+import { moduleDependencies, moduleSpecifiers } from './module-specifiers.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const consumer = mkdtempSync(join(process.env.REACTIVE_MD_BOUNDARY_TEMP ?? tmpdir(), 'reactive-md-boundary-'));
@@ -56,6 +56,31 @@ function verifyPackGraph(entry, forbidden) {
     }
   }
   return modules;
+}
+
+/**
+ * Heavy optional code must stay behind a dynamic import: ELK only lays out a
+ * mounted diagram and the author interpreter only runs documents that enable
+ * JavaScript. Follow static imports alone and reject any chunk of either.
+ */
+function verifyDeferredChunks(entries) {
+  const deferred = /^(?:elk\.bundled|author-script\.worker)-[\w-]+\.js$/;
+  const chunks = readdirSync(join(root, 'dist-library')).filter(name => deferred.test(name));
+  assert.equal(chunks.length, 2, `Expected separate ELK and author interpreter chunks, found: ${chunks.join(', ') || 'none'}`);
+  for (const entry of entries) {
+    const files = [join(root, 'dist-library', entry)];
+    const visited = new Set();
+    while (files.length) {
+      const file = files.pop();
+      if (visited.has(file)) continue;
+      visited.add(file);
+      assert.ok(!deferred.test(basename(file)), `${entry} statically imports the on-demand chunk ${basename(file)}`);
+      const source = readFileSync(file, 'utf8');
+      for (const { specifier } of moduleDependencies(source, basename(file)).filter(dependency => !dependency.dynamic)) {
+        if (specifier.startsWith('.') && specifier.endsWith('.js')) files.push(resolve(dirname(file), specifier));
+      }
+    }
+  }
 }
 
 async function verifySelectedComponents() {
@@ -128,6 +153,8 @@ try {
   verifyPackGraph('reactive-md-react-pack-layout.js', /^src\/components\/(?:controls|chart|plot|diagram|table)\//);
   verifyPackGraph('reactive-md-react-pack-data.js', /^src\/components\/(?:controls|chart|plot|diagram|gallery)\/|\/shared\/visuals\.tsx$/);
   verifyPackGraph('reactive-md-react-packed.js', /\/default-preset\.ts$/);
+  verifyDeferredChunks(['reactive-md.js', 'reactive-md-react.js', 'reactive-md-react-packed.js', 'reactive-md-react-pack-visuals.js', 'reactive-md-plugin-diagram.js']);
+  console.log('ELK and the author interpreter load on demand from the main and React entries.');
   // Static entries may reach pure compilation helpers such as dependencies.ts and
   // runtime-requirement.ts, but never the compiler pipeline, incremental sessions,
   // Workers, or the live local runtime.
