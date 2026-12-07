@@ -17,6 +17,17 @@
     content-visibility: auto;
     contain-intrinsic-block-size: auto 2lh;
   }
+
+  /* Keep the outer field and its spacing laid out. The stock slider's
+     single-line header and track have a token-defined intrinsic height. */
+  .local-document[data-rmd-dense-sliders="flat"] > [data-rmd-stock-slider]:nth-child(n + 32)
+    > [data-rmd-slider="arc"]:not(:hover, :focus-within, [data-dragging]),
+  .local-document[data-rmd-dense-sliders="nested"] > .local-panel:nth-child(n + 8)
+    [data-rmd-stock-slider] > [data-rmd-slider="arc"]:not(:hover, :focus-within, [data-dragging]) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(1lh + var(--rmd-slider-height, max(var(--control-height), var(--rmd-slider-thumb-height))));
+    overflow-clip-margin: 1rem;
+  }
 }
 
 .local-document {

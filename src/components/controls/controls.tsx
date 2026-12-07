@@ -236,10 +236,9 @@ function numberProblem(
 
 export function NumberView(context: LocalComponentContext) {
   const authorRoot = useAuthorComponentRoot(context);
-  const view = useComponentView(context);
   const domId = useId();
   const sourceAttrs = useSourceAttributes(context);
-  const { mode, t } = view;
+  const { mode, locale: { t } } = context;
   const { write, error, setError } = useWriter(context);
   const label = textAttr(context, 'label', t('Number', '数字'));
   const { disabled, invalid: disabledInvalid } = useDisabled(context);
@@ -251,10 +250,8 @@ export function NumberView(context: LocalComponentContext) {
   const constraintError = minRead.error || maxRead.error;
   const step = numberAttr(context, 'step', 1);
   const stored = currentValue(context);
-  const display = typeof stored === 'number' && Number.isFinite(stored) ? String(stored) : '';
-  const storedProblem = typeof stored === 'number' && Number.isFinite(stored)
-    ? numberProblem(stored, min, max, step, t)
-    : null;
+  const numericValue = typeof stored === 'number' && Number.isFinite(stored) ? stored : undefined;
+  const display = numericValue === undefined ? '' : String(numericValue);
 
   const {
     draft, setDraft,
@@ -293,6 +290,7 @@ export function NumberView(context: LocalComponentContext) {
     );
   }
 
+  const storedProblem = numericValue === undefined ? null : numberProblem(numericValue, min, max, step, t);
   const commitText = (text: string, reportProblem: boolean): boolean => {
     const parsed = parseNumberDraft(text);
     if (parsed.kind !== 'valid') {

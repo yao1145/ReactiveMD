@@ -75,7 +75,7 @@ import {
   validationProjectionKey,
 } from './view-revision';
 import { createHeadingAnchors } from '../../../local/parsing/heading-anchors';
-import { collectLocalFootnotes } from '../../../local/parsing/footnotes';
+import { collectLocalFootnotes, type LocalFootnoteIndex } from '../../../local/parsing/footnotes';
 import { bindLocalNetworkExternals, localRuntimeNode, localRuntimeResetRevision } from '../../../local/runtime/runtime';
 import type { LocalComponentDefinition } from '../../../sdk/types';
 import { validateLocalDocumentConfig } from '../../../assemblies/default-config';
@@ -85,6 +85,7 @@ import { useStableValidation } from './validation-state';
 import { LocalViewContext, type RenderEnv } from './view-render-context';
 import { EndnotesView, renderNodes, useDocumentRootBlocks } from './render-nodes';
 import { controlRevisionIdentity, isControlRevision, sameControlRevision } from '../../../local/compilation/control-revision';
+import { presentationRevision } from '../../../local/compilation/presentation-revision';
 import { createLocalBlockSubscriptions } from './view-subscriptions';
 import { useAuthorScript } from './use-author-script';
 import { scopeAuthorStyles } from '../../../local/css/author-css';
@@ -276,6 +277,7 @@ type LocalDocumentViewCoreProps = LocalDocumentViewProps & BaseConfigProps & {
 };
 
 const EMPTY_SNAPSHOT: LocalSnapshot = { revision: 0, state: {} };
+const EMPTY_FOOTNOTES: LocalFootnoteIndex = { entries: [], siteFor: () => undefined };
 
 /** Compatibility helper; controls and the renderer share the React-layer validation. */
 export function textProblem(value: string, options: Parameters<typeof componentTextProblem>[1], t: Localize = defaultLocalize): string | null {
@@ -425,7 +427,7 @@ function LocalDocumentViewLocal({
     document,
     value => projectAnchors(value, registry),
     sameAnchorProjection,
-    () => createHeadingAnchors(document, `local-heading-${instanceId}`, true, registry),
+    ({ nodes }) => createHeadingAnchors(document, `local-heading-${instanceId}`, true, registry, nodes),
     projectionIdentity,
   );
   // Numbering and ids are instance-scoped: two documents on one page never
@@ -434,7 +436,7 @@ function LocalDocumentViewLocal({
     document,
     projectFootnotes,
     sameFootnoteProjection,
-    () => collectLocalFootnotes(document, instanceId),
+    ({ nodes }) => nodes.length ? collectLocalFootnotes(document, instanceId) : EMPTY_FOOTNOTES,
     projectionIdentity,
   );
   // A failing collector degrades to the wildcard index, so the view stays
@@ -788,6 +790,10 @@ function LocalDocumentViewLocal({
     [runtime, render, definitions, locale, report, urlPolicy, imageResolver, renderedMode, anchors, rootRef, t, validation, dependencyIndex, footnotes, sourceNavigation],
   );
   const rootBlocks = useDocumentRootBlocks(env, document);
+  const denseSliders = renderedMode === 'interactive' && !hasAuthorStyles
+    ? isControlRevision(document) && document.nodes.length >= 120 ? 'flat'
+      : presentationRevision(document)?.roots && document.nodes.length >= 32 ? 'nested' : undefined
+    : undefined;
 
   return (
     <LocalLocaleProvider locale={locale}>
@@ -801,6 +807,7 @@ function LocalDocumentViewLocal({
         data-color-scheme={resolvedScheme}
         data-render-mode={renderedMode}
         data-rmd-long-prose={document.nodes.length >= 200 ? '' : undefined}
+        data-rmd-dense-sliders={denseSliders}
         style={{ colorScheme: resolvedScheme }}
         onClick={sourceNavigation ? handleSourceClick : undefined}
         aria-label={

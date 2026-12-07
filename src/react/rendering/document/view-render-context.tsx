@@ -463,6 +463,38 @@ export function staticExtensionEnvironment(
   };
 }
 
+function documentComponentServices(env: RenderEnv, renderNodes: NodeRenderer, renderInlineNodes: NodeRenderer) {
+  return {
+    renderChildren: (nodes: LocalNode[] | undefined, visible: boolean) => renderNodes(env, nodes ?? [], visible),
+    renderInline: (nodes: LocalNode[] | undefined, visible: boolean) => renderInlineNodes(env, nodes ?? [], visible),
+    renderToText: (nodes: LocalNode[] | undefined) => plainContentText(env.runtime, nodes, env.t),
+    report: (diagnostics: Diagnostic[]) => env.report?.(diagnostics),
+    positionOf: (offset: number) => sourcePosition(env, offset),
+    definitionFor: (name: string) => env.definitions.get(name),
+    validationField: (node: LocalNode) => env.validation.fieldFor(node),
+    validationHint: (node: LocalNode) => env.validation.hintFor(node),
+    sourceAttributes: (node: LocalNode, name?: string) => sourceProps(env, node, name),
+    targetId: (to: string) => env.anchors.targetId(to),
+    anchorId: (node: LocalNode) => env.anchors.anchorIds.get(node),
+    jumpAllowed: (to: string) => {
+      if (env.anchors.targetId(to) === undefined) return false;
+      if (env.urlPolicy === undefined) return true;
+      try {
+        return env.urlPolicy(`#${to}`, 'link') === true;
+      } catch {
+        return false;
+      }
+    },
+    jumpTo: (target: string) => jumpWithinDocument(env.rootRef.current, target),
+  };
+}
+
+const documentServices = new WeakMap<RenderEnv, {
+  renderNodes: NodeRenderer;
+  renderInlineNodes: NodeRenderer;
+  services: ReturnType<typeof documentComponentServices>;
+}>();
+
 export function extensionEnvironment(
   env: RenderEnv,
   node: LocalNode,
@@ -470,6 +502,11 @@ export function extensionEnvironment(
   renderNodes: NodeRenderer,
   renderInlineNodes: NodeRenderer,
 ): LocalReactRenderEnvironment {
+  let shared = documentServices.get(env);
+  if (!shared || shared.renderNodes !== renderNodes || shared.renderInlineNodes !== renderInlineNodes) {
+    shared = { renderNodes, renderInlineNodes, services: documentComponentServices(env, renderNodes, renderInlineNodes) };
+    documentServices.set(env, shared);
+  }
   const disabledRead = readBooleanAttr(env.runtime, node, 'disabled', false);
   let resetToken = 0;
   try {
@@ -495,28 +532,7 @@ export function extensionEnvironment(
     disabledInvalid: !disabledRead.ok,
     resetToken,
     locale: env.locale,
-    renderChildren: (nodes, nextVisible) => renderNodes(env, nodes ?? [], nextVisible),
-    renderInline: (nodes, nextVisible) =>
-      renderInlineNodes(env, nodes ?? [], nextVisible),
-    renderToText: (nodes) => plainContentText(env.runtime, nodes, env.t),
-    report: (diagnostics) => env.report?.(diagnostics),
-    positionOf: (offset) => sourcePosition(env, offset),
-    definitionFor: (name) => env.definitions.get(name),
-    validationField: (target) => env.validation.fieldFor(target),
-    validationHint: (target) => env.validation.hintFor(target),
-    sourceAttributes: (target, componentName) => sourceProps(env, target, componentName),
-    targetId: (to) => env.anchors.targetId(to),
-    anchorId: (target) => env.anchors.anchorIds.get(target),
-    jumpAllowed: (to) => {
-      if (env.anchors.targetId(to) === undefined) return false;
-      if (env.urlPolicy === undefined) return true;
-      try {
-        return env.urlPolicy(`#${to}`, 'link') === true;
-      } catch {
-        return false;
-      }
-    },
-    jumpTo: (target) => jumpWithinDocument(env.rootRef.current, target),
+    ...shared.services,
     urlPolicy: env.urlPolicy,
     imageResolver: env.imageResolver,
   };

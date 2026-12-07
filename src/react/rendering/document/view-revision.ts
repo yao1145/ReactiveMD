@@ -74,7 +74,7 @@ export function projectAnchors(document: LocalDocument, installed?: readonly Loc
       const explicitAnchor = attribute !== undefined && typeof node.attrs?.[attribute] === 'string';
       if (node.type === 'heading' || explicitHtmlId || explicitAnchor) nodes.push(node);
     }
-  return { nodes, metadata: anchorMetadataKey(document, installed) };
+  return { nodes, metadata: nodes.length ? anchorMetadataKey(document, installed) : '' };
 }
 
 export function sameAnchorProjection(previous: AnchorProjection, next: AnchorProjection): boolean {
@@ -264,7 +264,7 @@ export function useProjectedMemo<P, T>(
   document: LocalDocument,
   project: (document: LocalDocument) => P,
   equal: (previous: P, next: P) => boolean,
-  compute: () => T,
+  compute: (projection: P) => T,
   identity: object = document,
 ): T {
   const cache = useRef<ProjectionCache<P, T> | null>(null);
@@ -274,7 +274,7 @@ export function useProjectedMemo<P, T>(
     if (entry && equal(entry.projection, projection)) {
       entry = { identity, projection, value: entry.value };
     } else {
-      entry = { identity, projection, value: compute() };
+      entry = { identity, projection, value: compute(projection) };
     }
     cache.current = entry;
   }

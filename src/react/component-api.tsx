@@ -437,16 +437,19 @@ function readWhen(node: LocalNode, definition: LocalComponentDefinition, runtime
   return read.value === true ? trueCondition : read.value === false ? falseCondition : read;
 }
 
+const EMPTY_BRANCH_READS: ReadonlyMap<LocalNode, () => LocalConditionalBranchRead> = new Map();
+
 /** A sibling chain evaluates at most once, when its first decision is requested. */
 export function conditionalBranchReads(
   nodes: readonly LocalNode[],
   definitionFor: LocalComponentAdapterEnvironment['definitionFor'],
   runtime: LocalRuntime,
 ): ReadonlyMap<LocalNode, () => LocalConditionalBranchRead> {
-  const reads = new Map<LocalNode, () => LocalConditionalBranchRead>();
+  if (nodes.length < 2) return EMPTY_BRANCH_READS;
+  let reads: Map<LocalNode, () => LocalConditionalBranchRead> | undefined;
   const ifDefinition = definitionFor('if');
   const elseDefinition = definitionFor('else');
-  if (ifDefinition?.id !== 'reactive-md/if' || elseDefinition?.id !== 'reactive-md/else') return reads;
+  if (ifDefinition?.id !== 'reactive-md/if' || elseDefinition?.id !== 'reactive-md/else') return EMPTY_BRANCH_READS;
   for (let index = 0; index < nodes.length; index += 1) {
     const first = nodes[index];
     if (!isConditionalBranch(first, 'if', definitionFor)) continue;
@@ -461,7 +464,8 @@ export function conditionalBranchReads(
       next = nextConditionalSiblingIndex(nodes, next);
     }
     let results: LocalConditionalBranchRead[] | undefined;
-    branches.forEach((branch, offset) => reads.set(branch, () => {
+    const entries = reads ??= new Map();
+    branches.forEach((branch, offset) => entries.set(branch, () => {
       if (!results) {
         let remaining = true;
         results = branches.map((item, position) => {
@@ -478,7 +482,7 @@ export function conditionalBranchReads(
       return results[offset];
     }));
   }
-  return reads;
+  return reads ?? EMPTY_BRANCH_READS;
 }
 
 export interface PropFailureSink {
@@ -673,16 +677,18 @@ function readBindingSlots(
   return bindings ?? {};
 }
 
+const EMPTY_CONTENT: readonly LocalComponentContent[] = Object.freeze([]);
+
 function projectionFor(
   node: LocalNode,
   environment: LocalComponentAdapterEnvironment,
   visible: boolean,
-  cache: Map<LocalNode, LocalComponentContent>,
+  cache: Map<LocalNode, LocalComponentContent> | undefined,
   when?: LenientPropRead | (() => LenientPropRead),
   onPropFailure?: (diagnostic: Diagnostic) => void,
   onOptionLabelFailure?: (diagnostic: Diagnostic) => void,
 ): LocalComponentContent {
-  const cached = cache.get(node);
+  const cached = cache?.get(node);
   if (cached) return cached;
   const isComponent = node.type === 'component' || node.type === 'hostComponent';
   const definition = isComponent ? environment.definitionFor(node.name ?? '') : undefined;
@@ -693,9 +699,11 @@ function projectionFor(
         onFailure: onPropFailure,
       }, when ?? (isConditionalBranch(node, 'else', environment.definitionFor) ? skippedCondition : undefined)))
     : Object.freeze({});
-  const childNodes = node.children ?? [];
-  const childConditions = conditionalBranchReads(childNodes, environment.definitionFor, environment.runtime);
-  const children = childNodes.map(child => {
+  const childNodes = node.children;
+  const childConditions = childNodes
+    ? conditionalBranchReads(childNodes, environment.definitionFor, environment.runtime)
+    : EMPTY_BRANCH_READS;
+  const children = childNodes?.length ? childNodes.map(child => {
     const read = childConditions.get(child);
     const childWhen = read ? () => read().condition
       : isConditionalBranch(child, 'if', environment.definitionFor)
@@ -703,7 +711,7 @@ function projectionFor(
         : undefined;
     return projectionFor(child, environment, visible, cache, childWhen, undefined,
       child.name === 'option' ? onPropFailure : onOptionLabelFailure);
-  });
+  }) : EMPTY_CONTENT;
   let value: LocalComponentValue = null;
   if (isComponent) {
     try {
@@ -745,12 +753,14 @@ function projectionFor(
     range: Object.freeze({ start: node.range.start, end: node.range.end }),
   };
   const attached = attachNode(content, node);
-  cache.set(node, attached);
+  cache?.set(node, attached);
   return attached;
 }
 
 const runtimeIdentities = new WeakMap<LocalRuntime, object>();
 const componentRuntimes = new WeakMap<LocalComponentRuntime, LocalRuntime>();
+type ComponentReporter = (diagnostics: Diagnostic[]) => void;
+const runtimeProjections = new WeakMap<LocalRuntime, WeakMap<ComponentReporter, Partial<Record<LocalRenderMode, LocalComponentRuntime>>>>();
 
 /** Resolve a free reference for an expression evaluated in a generated row scope. */
 export function readComponentExpressionDependency(runtime: LocalComponentRuntime, name: string): LocalValue {
@@ -765,8 +775,15 @@ export function readComponentExpressionDependency(runtime: LocalComponentRuntime
 function contentRuntime(
   runtime: LocalRuntime,
   mode: LocalRenderMode,
-  report: (diagnostics: Diagnostic[]) => void,
+  report: ComponentReporter,
 ): LocalComponentRuntime {
+  let byReporter = runtimeProjections.get(runtime);
+  if (!byReporter) runtimeProjections.set(runtime, byReporter = new WeakMap());
+  let projections = byReporter.get(report);
+  if (!projections) byReporter.set(report, projections = {});
+  const existing = projections[mode];
+  if (existing) return existing;
+
   const readOnly = mode === 'static';
   const identity = runtimeIdentity(runtime);
   const nodeOf = readContentNode;
@@ -875,6 +892,7 @@ function contentRuntime(
     },
   });
   componentRuntimes.set(projected, runtime);
+  projections[mode] = projected;
   return projected;
 }
 
@@ -1207,7 +1225,7 @@ export function createLocalComponentContext(
   onPropFailure?: (diagnostic: Diagnostic) => void,
 ): LocalComponentContext {
   const definition = environment.definitionFor(node.name ?? '');
-  const cache = new Map<LocalNode, LocalComponentContent>();
+  const cache = node.children?.length ? new Map<LocalNode, LocalComponentContent>() : undefined;
   const content = projectionFor(node, environment, environment.visible, cache, condition, onPropFailure);
   const runtime = contentRuntime(environment.runtime, environment.mode, environment.report);
   const runtimeServices = environment.services ?? runtimeServicesFor(environment.runtime);

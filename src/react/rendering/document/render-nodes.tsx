@@ -170,7 +170,6 @@ const LocalBlock = memo(function LocalBlock({ node, index, visible, env, conditi
 
 const unsubscribeNothing = () => {};
 const emptySubscription = () => unsubscribeNothing;
-const emptyValues: readonly LocalValue[] = [];
 
 const PROSE_INLINE_TYPES = new Set(['text', 'strong', 'emphasis', 'delete', 'inlineCode', 'break']);
 
@@ -202,12 +201,11 @@ const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & {
   dependencies?: NodeDependencies;
   presentation?: ControlPresentation;
 }) {
-  const { env, node: authoredNode, dependencies = null, subscribeInline, presentation } = props;
+  const { env, node: authoredNode, dependencies = null, index, visible, condition, subscribeInline, presentation } = props;
   const subscriptions = subscribeInline ? undefined : env.blockSubscriptions;
-  // Both sources can wake the same block. Combine them into one React
-  // subscription and keep the snapshot stable while neither source changes.
   const store = useMemo(() => {
-    let selected = { node: authoredNode, snapshot: null as LocalSnapshot | null };
+    let checkedSnapshot: LocalSnapshot | null | undefined;
+    let selected = { node: authoredNode, snapshot: null as LocalSnapshot | null, resetToken: 0, comparable: false };
     return {
       subscribe(listener: () => void) {
         const stopPresentation = presentation?.subscribe(authoredNode.id, listener);
@@ -220,7 +218,17 @@ const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & {
       read() {
         const node = presentation?.nodes.get(authoredNode.id) ?? authoredNode;
         const snapshot = subscriptions?.getSnapshot() ?? null;
-        if (node !== selected.node || snapshot !== selected.snapshot) selected = { node, snapshot };
+        if (node === selected.node && snapshot === checkedSnapshot) return selected;
+        checkedSnapshot = snapshot;
+        let resetTokens: ReadonlyMap<string, number> | undefined;
+        try { resetTokens = subscriptions?.getResetTokens(); } catch { /* Use a wildcard when the runtime is unavailable. */ }
+        const resetToken = resetTokens?.get(node.id) ?? 0;
+        const comparable = dependencies !== null && snapshot !== null && resetTokens !== undefined;
+        // A dispatch may wake roots whose values are unchanged, such as on a
+        // reset elsewhere in the document. Keep React's snapshot stable for them.
+        if (node === selected.node && resetToken === selected.resetToken && comparable && selected.comparable
+          && dependencies.every(key => Object.is(snapshot.state[key], selected.snapshot!.state[key]))) return selected;
+        selected = { node, snapshot, resetToken, comparable };
         return selected;
       },
     };
@@ -230,13 +238,8 @@ const LocalRootBlock = memo(function LocalRootBlock(props: LocalBlockProps & {
     store.read,
     store.read,
   );
-  if (!subscriptions) return <LocalBlock {...props} node={node} depValues={subscribeInline ? emptyValues : props.depValues} />;
+  return renderNode(env, node, index, visible, true, condition, subscribeInline, snapshot?.revision);
 
-  let resetTokens: ReadonlyMap<string, number> | undefined;
-  try { resetTokens = subscriptions.getResetTokens(); } catch { /* Use a wildcard when the runtime is unavailable. */ }
-  const depValues = dependencies === null || snapshot === null || !resetTokens
-    ? null : dependencies.map(key => snapshot.state[key]);
-  return <LocalBlock {...props} node={node} depValues={depValues} resetToken={resetTokens?.get(node.id) ?? 0} />;
 }, (previous, next) => {
   if (!previous.env.blockSubscriptions && !next.env.blockSubscriptions) {
     return blockPropsEqual(previous, next);
@@ -719,6 +722,7 @@ function renderNode(
   block = true,
   condition?: LenientPropRead,
   subscribeInline?: boolean,
+  revision?: number,
 ): ReactNode {
   const key = nodeKey(env, node, index);
   if (node.type === 'component') {
@@ -731,7 +735,7 @@ function renderNode(
       return renderStaticComponent(env, node, key, visible);
     }
     return withRenderIssueScope(env, node, key, block, (
-      <LocalErrorBoundary key={key} revision={runtimeRevision(env.runtime)}>
+      <LocalErrorBoundary key={key} revision={revision ?? runtimeRevision(env.runtime)}>
         {renderComponent(env, node, visible, condition)}
       </LocalErrorBoundary>
     ));

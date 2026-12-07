@@ -90,10 +90,16 @@ function sourceHtmlId(node: LocalNode): string | undefined {
  * Fragments use source initial values, so editing parameters preserves
  * navigation.
  */
-export function createHeadingAnchors(document: LocalDocument, namespace: string, includeExplicitAnchors = true, installed?: readonly LocalComponentDefinition[]) {
+export function createHeadingAnchors(
+  document: LocalDocument,
+  namespace: string,
+  includeExplicitAnchors = true,
+  installed?: readonly LocalComponentDefinition[],
+  candidates?: readonly LocalNode[],
+) {
   const attributes = anchorRuleAttributes(document, installed);
   let initialState = document.initialState;
-  if (document.computations) {
+  if (document.computations && candidates?.length !== 0) {
     const constants: Record<string, LocalValue> = {};
     const expressions = new Map<string, LocalExpression>();
     for (const [name, meta] of Object.entries(document.computations)) {
@@ -124,7 +130,7 @@ export function createHeadingAnchors(document: LocalDocument, namespace: string,
     return { slug, id };
   }
 
-    for (const node of walkLocalNodes(document.nodes)) {
+    for (const node of candidates ?? walkLocalNodes(document.nodes)) {
       if (node.type === 'heading') {
         const explicit = sourceHtmlId(node);
         const base = explicit ?? headingSlug(headingText(node.children, initialState));
