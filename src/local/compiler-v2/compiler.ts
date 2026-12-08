@@ -128,7 +128,7 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
       }
     }
     if (staticPublisher && revision.semanticSpans === 0) {
-      return { supported: true, result: staticPublisher.compile(text, tree, syntaxNodes), work: { ...work, semantics: 'static' } };
+      return { supported: true, result: staticPublisher.compile(text, revision, shared, previous), work: { ...work, semantics: 'static' } };
     }
     if (before && previous && edit) {
       const reused = reuseAfterProseEdit(before, text, previous, revision, edit);

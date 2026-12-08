@@ -1,3 +1,4 @@
+import { markStaticBlock } from '../compilation/static-block-identity';
 import type { LocalNode } from '../types';
 import { sequenceItems, type Sequence } from './sequence';
 
@@ -83,8 +84,10 @@ function isLexical(node: GreenNode): boolean {
 }
 
 /** Project source coordinates and compatibility IDs only at the existing semantic boundary. */
-export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean): LocalNode[] {
-  let serial = 0;
+export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, window?: {
+  firstSpan: number; from: number; to: number; firstId: number;
+}, markStatic = false): LocalNode[] {
+  let serial = window?.firstId ?? 0;
   const reserved = hasLexical ? new Map<GreenNode, LocalNode>() : undefined;
   const nextId = () => 'local-' + serial++;
   function materialize(node: GreenNode, base: number): LocalNode {
@@ -133,10 +136,15 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean): 
     }
   }
 
-  let start = 0;
+  let start = window?.from ?? 0;
   const result: LocalNode[] = [];
-  for (const block of sequenceItems(blocks)) {
-    if (block.node) result.push(materialize(block.node, start));
+  for (const block of sequenceItems(blocks, window?.firstSpan)) {
+    if (window && start >= window.to) break;
+    if (block.node) {
+      const node = materialize(block.node, start);
+      if (markStatic) markStaticBlock(node, block);
+      result.push(node);
+    }
     start += block.width;
   }
   return result;

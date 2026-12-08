@@ -656,7 +656,15 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       return adoptPresentation(next, notify);
     }
     if (samePresentationRevision(core.document, next)) {
-      for (const node of walkLocalNodes(next.nodes)) core.nodeIndex.set(node.id, node);
+      // Shared snapshots keep identity for untouched roots. Their entries
+      // (including descendants) are already current in the runtime index.
+      const previous = core.document.nodes;
+      for (let i = 0; i < next.nodes.length; i++) {
+        const root = next.nodes[i];
+        if (root === previous[i]) continue;
+        core.nodeIndex.set(root.id, root);
+        if (root.children) for (const child of walkLocalNodes(root.children)) core.nodeIndex.set(child.id, child);
+      }
       for (const nodes of core.controls.values()) {
         for (let index = 0; index < nodes.length; index++) {
           nodes[index] = core.nodeIndex.get(nodes[index].id)!;
