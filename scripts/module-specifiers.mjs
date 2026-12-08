@@ -16,11 +16,14 @@ function langOf(filename) {
 export function moduleDependencies(source, filename = 'module.js') {
   const file = parseAst(source, { lang: langOf(filename) }, filename);
   const dependencies = new Map();
-  const add = (node, typeOnly) => {
+  const add = (node, typeOnly, dynamic = false) => {
     if (!node || typeof node.value !== 'string') return;
     const existing = dependencies.get(node.value);
     if (existing === undefined || (existing.typeOnly && !typeOnly)) {
-      dependencies.set(node.value, { specifier: node.value, typeOnly });
+      dependencies.set(node.value, { specifier: node.value, typeOnly, dynamic });
+    } else if (!dynamic && existing.dynamic) {
+      // A module imported both statically and dynamically loads eagerly.
+      dependencies.set(node.value, { ...existing, dynamic: false });
     }
   };
   const visit = node => {
@@ -32,7 +35,7 @@ export function moduleDependencies(source, filename = 'module.js') {
     } else if (node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') {
       add(node.source, node.exportKind === 'type');
     } else if (node.type === 'ImportExpression') {
-      add(node.source, false);
+      add(node.source, false, true);
     } else if (node.type === 'TSImportType') {
       add(node.source, true);
     } else if (node.type === 'TSExternalModuleReference') {
