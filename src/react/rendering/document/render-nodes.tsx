@@ -54,6 +54,23 @@ const SAFE_HTML_ATTRIBUTE = /^(?:aria|data)-[a-z0-9_.:-]+$/;
 
 const HTML_IDREF_ATTRIBUTES = new Set(['aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'aria-details', 'aria-errormessage', 'aria-flowto', 'aria-activedescendant']);
 
+const boundHostNodes = new WeakMap<LocalRuntime, WeakMap<LocalDocument, ReadonlySet<string>>>();
+
+function hasHostBinding(runtime: LocalRuntime, nodeId: string): boolean {
+  let documents = boundHostNodes.get(runtime);
+  if (!documents) boundHostNodes.set(runtime, documents = new WeakMap());
+  let nodeIds = documents.get(runtime.document);
+  if (!nodeIds) {
+    const collected = new Set<string>();
+    for (const binding of Object.values(runtime.document.bindings)) {
+      for (const id of binding.nodeIds) collected.add(id);
+    }
+    nodeIds = collected;
+    documents.set(runtime.document, nodeIds);
+  }
+  return nodeIds.has(nodeId);
+}
+
 /**
  * Whitelist of source attributes that may reach a rendered P0 element. IDs are
  * always rewritten through this render instance's anchor namespace; source
@@ -591,7 +608,7 @@ function renderHostComponent(
     // visible data placeholder.
     let bound = false;
     try {
-      bound = Object.values(runtime.document.bindings).some((binding) => binding.nodeIds.includes(node.id));
+      bound = hasHostBinding(runtime, node.id);
     } catch {
       bound = false;
     }

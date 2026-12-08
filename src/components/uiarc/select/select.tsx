@@ -22,6 +22,8 @@ export interface SelectProps extends Omit<ComponentPropsWithoutRef<typeof Select
   describedBy?: string;
   /** Portal target for the menu. Documents theme their variables on the document root. */
   portalContainer?: HTMLElement | null;
+  /** Mount the options on first focus or open. For runtime-owned fields without native form options. */
+  deferMenu?: boolean;
 }
 
 /** The shown value rolls in the direction of the list: a later option rises from below, an earlier one drops from above. */
@@ -34,7 +36,7 @@ const valueRoll: Variants = {
 const valueFade: Variants = { enter: { opacity: 0 }, center: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.instant } }, exit: { opacity: 0, transition: { duration: motionTokens.duration.instant } } };
 
 export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select(
-  { label, description, placeholder = "Select an option", options, id, className, disabled, invalid, describedBy, portalContainer, onValueChange, open: controlledOpen, defaultOpen, onOpenChange, ...rootProps },
+  { label, description, placeholder = "Select an option", options, id, className, disabled, invalid, describedBy, portalContainer, deferMenu, onValueChange, open: controlledOpen, defaultOpen, onOpenChange, ...rootProps },
   ref,
 ) {
   const generatedId = useId();
@@ -43,16 +45,27 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
   const described = [hintId, describedBy].filter(Boolean).join(" ") || undefined;
   // A menu rendered in the page body would lose the document's theme variables,
   // so it mounts inside the nearest themed root unless the host names a target.
-  // A callback ref re-renders once the field is in the document.
-  const [field, setField] = useState<HTMLDivElement | null>(null);
-  const container = portalContainer
-    ?? field?.closest<HTMLElement>(".local-select")
-    ?? field?.closest<HTMLElement>("[data-rmd-theme]")
-    ?? undefined;
+  const fieldRef = useRef<HTMLDivElement | null>(null);
+  const [initialField, setInitialField] = useState<HTMLDivElement | null>(null);
   const reduceMotion = useReducedMotion();
   const [uncontrolledValue, setUncontrolledValue] = useState(rootProps.defaultValue ?? "");
   const currentValue = rootProps.value ?? uncontrolledValue;
   const [open, setOpen] = useState(defaultOpen ?? false);
+  const isOpen = !disabled && (controlledOpen ?? open);
+  const [prepareMenu, setPrepareMenu] = useState(false);
+  // Radix registers typeahead items in a detached portal even while closed.
+  // Prepare on focus so typing works before the user opens the menu.
+  const mountMenu = !deferMenu || prepareMenu || isOpen;
+  const field = deferMenu ? fieldRef.current : initialField;
+  const container = portalContainer
+    ?? field?.closest<HTMLElement>(".local-select")
+    ?? field?.closest<HTMLElement>("[data-rmd-theme]")
+    ?? undefined;
+  function changeOpen(next: boolean) {
+    if (next && deferMenu) setPrepareMenu(true);
+    setOpen(next);
+    onOpenChange?.(next);
+  }
   const previousValue = useRef(currentValue);
   useEffect(() => {
     if (disabled || previousValue.current !== currentValue) setOpen(false);
@@ -65,12 +78,13 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
   if (previousIndex !== index) { setPreviousIndex(index); setDirection(index > previousIndex ? 1 : -1); }
 
   return (
-    <div className={styles.field} ref={setField} data-rmd-component="select" data-rmd-part="field">
+    <div className={styles.field} ref={deferMenu ? fieldRef : setInitialField} data-rmd-component="select" data-rmd-part="field">
       <label htmlFor={controlId} data-rmd-part="label">{label}</label>
-      <SelectPrimitive.Root {...rootProps} disabled={disabled} open={!disabled && (controlledOpen ?? open)} onOpenChange={(next) => { setOpen(next); onOpenChange?.(next); }} onValueChange={(next) => { setUncontrolledValue(next); onValueChange?.(next); }}>
+      <SelectPrimitive.Root {...rootProps} disabled={disabled} open={isOpen} onOpenChange={changeOpen} onValueChange={(next) => { setUncontrolledValue(next); onValueChange?.(next); }}>
         <SelectPrimitive.Trigger
           ref={ref}
           id={controlId}
+          onFocus={deferMenu && !prepareMenu ? () => setPrepareMenu(true) : undefined}
           aria-describedby={described}
           aria-invalid={invalid || undefined}
           data-rmd-part="trigger"
@@ -87,7 +101,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
             <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
           </SelectPrimitive.Icon>
         </SelectPrimitive.Trigger>
-        <SelectPrimitive.Portal container={container}>
+        {mountMenu ? <SelectPrimitive.Portal container={container}>
           <SelectPrimitive.Content className={styles.content} data-rmd-part="menu" position="popper" sideOffset={4} collisionPadding={12}>
             <SelectPrimitive.ScrollUpButton className={styles.scrollButton} data-rmd-part="scroll-up">
               <ChevronUp size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -106,7 +120,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
               <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
             </SelectPrimitive.ScrollDownButton>
           </SelectPrimitive.Content>
-        </SelectPrimitive.Portal>
+        </SelectPrimitive.Portal> : null}
       </SelectPrimitive.Root>
       {description && <span id={hintId} className={styles.hint} data-rmd-part="hint">{description}</span>}
     </div>

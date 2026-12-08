@@ -201,12 +201,17 @@ export function createLocalConfig(input: LocalConfigInput = {}): LocalConfig {
   return buildConfigFromAssembly(buildAssembly(input, 'config'));
 }
 
-let defaultComponentConfigKey: string | undefined;
+let defaultConfig: LocalConfig | undefined;
+
+/** Shared, immutable default assembly for internal compiler and view entry points. */
+export function getDefaultLocalConfig(): LocalConfig {
+  return defaultConfig ??= createLocalConfig();
+}
 
 /** Fingerprint of the manifests that the compiler actually used. */
 export function localComponentConfigKey(config?: LocalConfig): string {
   return config === undefined
-    ? defaultComponentConfigKey ??= createLocalConfig().key
+    ? getDefaultLocalConfig().key
     : readLocalConfig(config).key;
 }
 

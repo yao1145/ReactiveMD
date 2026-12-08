@@ -1,8 +1,9 @@
-import { createLocalConfig } from '../../../assemblies/default-config';
+import { getDefaultLocalConfig } from '../../../assemblies/default-config';
 import { getLocalComponentDefinition } from '../../../assemblies/default-registry';
-import { NumberView } from '../../../components/controls/controls';
+import { NumberView } from '../../../components/controls/number';
 import { SliderView } from '../../../components/controls/numeric-sliders';
-import { PanelView } from '../../../components/layout/layout';
+import { PanelView } from '../../../components/layout/panel';
+import { loadDefaultComponentView } from '../../../components/default-lazy-views';
 import { createCompilerV2SharedSession } from '../../../local/compiler-v2/compiler';
 import { createLocalCompileSession } from '../../../local/compilation/session/incremental';
 import { sourceChange } from '../../../local/source/source-change';
@@ -13,12 +14,13 @@ import type { LocalReactiveDocumentProps } from './LocalDocumentViewCore';
 import { LocalReactiveDocumentCore, type SharedCompileSession } from './LocalReactiveDocumentCore';
 
 let baseConfig: LocalReactConfig | undefined;
+
 function getBaseConfig(): LocalReactConfig {
-  return baseConfig ??= createDeferredReactConfigWithDefaults(createLocalConfig(), {
+  return baseConfig ??= createDeferredReactConfigWithDefaults(getDefaultLocalConfig(), {
     components: [],
-    async resolver({ name }) {
-      const { defaultReactPreset } = await import('../../../components/default-preset');
-      return defaultReactPreset.components.find(component => component.definition.name === name) ?? null;
+    async resolver({ name, definition }) {
+      const render = await loadDefaultComponentView(name);
+      return render ? defineReactComponent(definition, { render }) : null;
     },
   }, [
     defineReactComponent(getLocalComponentDefinition('slider')!, { render: SliderView }),

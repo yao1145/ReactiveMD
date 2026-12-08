@@ -3,8 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { LocalReactiveDocument } from '../src/react/rendering/document/LocalDocumentView';
 import { LocalReactiveDocumentV2 } from '../src/react/rendering/document/LocalReactiveDocumentV2';
 import { compileV2 } from '../src/local/compiler-v2/compiler';
+import { loadDefaultComponentView } from '../src/components/default-lazy-views';
+import { DEFAULT_COMPONENT_VIEWS } from '../src/components/default-preset';
+import { DEFAULT_COMPONENT_NAMES } from '../src/presets/default-semantics';
 
 describe('experimental V2 source-to-render entry', () => {
+  it('loads the same builtin implementations through the lazy view entry', async () => {
+    const eager = new Set(['slider', 'number', 'panel']);
+    const lazy = DEFAULT_COMPONENT_NAMES.filter(name => !eager.has(name));
+    const views = await Promise.all(lazy.map(loadDefaultComponentView));
+    expect(views).toEqual(lazy.map(name => DEFAULT_COMPONENT_VIEWS[name]));
+    expect(loadDefaultComponentView('unknown-component')).toBeUndefined();
+  });
+
   it('keeps default slider and number markup in interactive and static mode', () => {
     const source = [
       '<panel>',

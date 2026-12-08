@@ -6,7 +6,6 @@ import {
   useState,
   type CSSProperties,
   type ChangeEvent,
-  type CompositionEvent,
   type KeyboardEvent,
 } from 'react';
 import { animate, motion, useMotionValue, useReducedMotion, type MotionStyle } from 'motion/react';
@@ -16,7 +15,7 @@ import type {
 } from '../../react/component-api';
 import { DatePicker as UiarcDatePicker } from '../uiarc/date-picker/date-picker';
 import { rmdMotion } from '../uiarc/rmd-motion';
-import { Select as UiarcSelect } from '../uiarc/select/select';
+import { dynamicOptions, EmptyOptions } from './options';
 import { useAuthorComponentRoot,
   StaticValue,
   PrintValue,
@@ -25,13 +24,11 @@ import { useAuthorComponentRoot,
   accentStyle,
   currentValue,
   dateConstraint,
-  displayValue,
   formatLocalDiagnostic,
   formatSeconds,
   inlinePlainText,
   localColor,
   numberAttr,
-  numberConstraint,
   optionLabel,
   rawAttr,
   readBooleanAttr,
@@ -44,316 +41,12 @@ import { useAuthorComponentRoot,
   useValidationField,
   useWriter,
 } from '../../react/component-utils';
-import { textProblem } from '../../react/field-validation';
-import { useDraftField, useSubmissionField } from '../../react/use-draft-field';
 
 /** Re-exported for compatibility; the pure validation lives in the React layer. */
-export { textProblem };
+export { textProblem } from '../../react/field-validation';
+export { InputView, TextareaView } from './text-fields';
 
-/* ----------------------------------------------------------------- inputs */
-
-function lengthProp(context: LocalComponentContext, name: string): number | undefined {
-  if (context.content.attrs[name] === undefined) return undefined;
-  return Math.max(0, Math.floor(numberAttr(context, name, 0)));
-}
-
-export function InputView(context: LocalComponentContext) {
-  const view = useComponentView(context);
-  const label = textAttr(context, 'label', view.content.name || view.t('Input', '输入'));
-  const email = (rawAttr(view.content, 'type') ?? 'text') === 'email';
-  return <TextFieldView context={context} label={label} email={email} />;
-}
-
-export function TextareaView(context: LocalComponentContext) {
-  const view = useComponentView(context);
-  const label = textAttr(context, 'label', view.t('Text', '文本'));
-  const rows = Math.min(40, Math.max(1, Math.floor(numberAttr(context, 'rows', 4))));
-  return <TextFieldView context={context} label={label} multiline rows={rows} />;
-}
-
-/**
- * Shared single-line and multiline text field. The public views only choose
- * the label fallback, email type and textarea rows; draft state, validation
- * and event timing are identical, so they live here once.
- */
-function TextFieldView({
-  context,
-  label,
-  email = false,
-  multiline = false,
-  rows,
-}: {
-  context: LocalComponentContext;
-  label: string;
-  email?: boolean;
-  multiline?: boolean;
-  rows?: number;
-}) {
-  const authorRoot = useAuthorComponentRoot(context);
-  const view = useComponentView(context);
-  const domId = useId();
-  const sourceAttrs = useSourceAttributes(context);
-  const { content, mode, t } = view;
-  const { write, error, setError } = useWriter(context);
-  const placeholder = textAttr(context, 'placeholder', '');
-  const requiredRead = readBooleanAttr(context, 'required', false);
-  const required = requiredRead.ok ? requiredRead.value : false;
-  const requiredDynamic = (rawAttr(content, 'required') ?? '').includes('{{');
-  const { disabled, invalid: disabledInvalid } = useDisabled(context);
-  const validation = useValidationField(context);
-  const minLength = lengthProp(context, 'min-length');
-  const maxLength = lengthProp(context, 'max-length');
-  const display = displayValue(currentValue(context));
-  const className = multiline ? 'local-textarea' : `local-input${email ? ' local-input-email' : ''}`;
-
-  const {
-    draft, setDraft,
-    setFocused,
-    touched, setTouched,
-    draftError, setDraftError,
-    composing, pendingDraft,
-  } = useDraftField(context, display, setError);
-
-  const problemFor = (value: string) =>
-    textProblem(value, { required, minLength, maxLength, email }, t);
-  useSubmissionField(context, (value) => {
-    if (composing.current) return 'invalid';
-    const current = displayValue(value);
-    const candidate = pendingDraft.current ?? current;
-    if (required && candidate === '') return 'required';
-    if (candidate !== current) return 'invalid';
-  });
-
-  if (mode === 'static') {
-    return (
-      <StaticValue authorRoot={authorRoot()}
-        className={className}
-        label={label}
-        value={staticText(display)}
-        multiline={multiline}
-      />
-    );
-  }
-
-  const commitDraft = (value: string): void => {
-    if (write(value)) pendingDraft.current = undefined;
-  };
-
-  const fieldProps = {
-    id: `${domId}-${multiline ? 'textarea' : 'input'}`,
-    className: 'md-text-input',
-    value: draft,
-    placeholder: placeholder || undefined,
-    disabled,
-    'aria-required': required || undefined,
-    'aria-invalid': draftError || error || validation.invalid || !requiredRead.ok ? true : undefined,
-    'aria-describedby': validation.describedBy,
-    onFocus: () => setFocused(true),
-    onBlur: () => {
-      setFocused(false);
-      setTouched(true);
-      const problem = problemFor(draft);
-      setDraftError(problem);
-      if (!problem && draft !== display) commitDraft(draft);
-    },
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      const value = event.target.value;
-      setDraft(value);
-      setError(null);
-      if (touched) setDraftError(problemFor(value));
-      if (!composing.current && problemFor(value) === null) commitDraft(value);
-    },
-    onCompositionStart: () => {
-      composing.current = true;
-    },
-    onCompositionEnd: (event: CompositionEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      composing.current = false;
-      const value = event.currentTarget.value;
-      setDraft(value);
-      if (touched) setDraftError(problemFor(value));
-      if (problemFor(value) === null) commitDraft(value);
-    },
-  };
-
-  return (
-    <div {...authorRoot()}
-      className={`md-control ${className}`}
-      data-rmd-component={multiline ? 'textarea' : 'input'}
-      {...sourceAttrs}
-    >
-      <label className="md-label" htmlFor={fieldProps.id}>
-        {label}
-      </label>
-      {multiline
-        ? <textarea {...fieldProps} rows={rows} />
-        : <input {...fieldProps} type={email ? 'email' : 'text'} />}
-      <PrintValue value={staticText(display)} block={multiline} />
-      <FieldError message={disabledInvalid || !requiredRead.ok ? t('Cannot compute', '无法计算') : (draftError ?? error ?? (requiredDynamic && required && display === '' ? t('This field is required', '请填写此字段') : null))} />
-    </div>
-  );
-}
-
-type NumberDraft =
-  | { kind: 'empty' }
-  | { kind: 'invalid' }
-  | { kind: 'valid'; value: number };
-
-function parseNumberDraft(text: string): NumberDraft {
-  const trimmed = text.trim();
-  if (trimmed === '' || trimmed === '-' || trimmed === '+' || trimmed === '.' || trimmed === '-.') {
-    return { kind: 'empty' };
-  }
-  const value = Number(trimmed);
-  if (!Number.isFinite(value)) return { kind: 'invalid' };
-  return { kind: 'valid', value };
-}
-
-function numberProblem(
-  value: number,
-  min: number | undefined,
-  max: number | undefined,
-  step: number,
-  t: (en: string, zh: string) => string,
-): string | null {
-  const tolerance = 1e-9 * Math.max(1, Math.abs(value));
-  if (min !== undefined && value < min - tolerance) {
-    return t(`Must be at least ${min}`, `不能小于 ${min}`);
-  }
-  if (max !== undefined && value > max + tolerance) {
-    return t(`Must be at most ${max}`, `不能大于 ${max}`);
-  }
-  if (!Number.isFinite(step) || step <= 0) {
-    return t('Step must be greater than 0', '步长必须大于 0');
-  }
-  const base = min ?? 0;
-  const quotient = (value - base) / step;
-  const nearest = Math.round(quotient);
-  if (Math.abs(quotient - nearest) > 1e-9 * Math.max(1, Math.abs(quotient))) {
-    return t(`Must be a multiple of ${step}`, `需要按步长 ${step} 取值`);
-  }
-  return null;
-}
-
-export function NumberView(context: LocalComponentContext) {
-  const authorRoot = useAuthorComponentRoot(context);
-  const domId = useId();
-  const sourceAttrs = useSourceAttributes(context);
-  const { mode, locale: { t } } = context;
-  const { write, error, setError } = useWriter(context);
-  const label = textAttr(context, 'label', t('Number', '数字'));
-  const { disabled, invalid: disabledInvalid } = useDisabled(context);
-  const validation = useValidationField(context);
-  const minRead = numberConstraint(context, 'min');
-  const maxRead = numberConstraint(context, 'max');
-  const min = minRead.present && !minRead.error ? minRead.value : undefined;
-  const max = maxRead.present && !maxRead.error ? maxRead.value : undefined;
-  const constraintError = minRead.error || maxRead.error;
-  const step = numberAttr(context, 'step', 1);
-  const stored = currentValue(context);
-  const numericValue = typeof stored === 'number' && Number.isFinite(stored) ? stored : undefined;
-  const display = numericValue === undefined ? '' : String(numericValue);
-
-  const {
-    draft, setDraft,
-    focused, setFocused,
-    touched, setTouched,
-    draftError, setDraftError,
-    composing, pendingDraft,
-  } = useDraftField(context, display, setError);
-
-  useSubmissionField(context, (value) => {
-    if (composing.current) return 'invalid';
-    const pending = pendingDraft.current;
-    if (pending !== undefined) {
-      const parsed = parseNumberDraft(pending);
-      if (parsed.kind !== 'valid' || parsed.value !== value) return 'invalid';
-    }
-  });
-
-  const hint = (
-    <>
-      {min !== undefined ? t(`Min ${min}`, `最小 ${min}`) : ''}
-      {min !== undefined && max !== undefined ? ' · ' : ''}
-      {max !== undefined ? t(`Max ${max}`, `最大 ${max}`) : ''}
-      {step !== undefined ? t(` · Step ${step}`, ` · 步长 ${step}`) : ''}
-    </>
-  );
-
-  if (mode === 'static') {
-    return (
-      <StaticValue authorRoot={authorRoot()}
-        className="local-number"
-        label={label}
-        value={staticText(display)}
-        hint={hint}
-      />
-    );
-  }
-
-  const storedProblem = numericValue === undefined ? null : numberProblem(numericValue, min, max, step, t);
-  const commitText = (text: string, reportProblem: boolean): boolean => {
-    const parsed = parseNumberDraft(text);
-    if (parsed.kind !== 'valid') {
-      if (reportProblem) setDraftError(t('Enter a valid number', '请输入有效数字'));
-      return false;
-    }
-    const problem = numberProblem(parsed.value, min, max, step, t);
-    if (problem) {
-      if (reportProblem) setDraftError(problem);
-      return false;
-    }
-    setDraftError(null);
-    const accepted = write(parsed.value);
-    if (accepted) pendingDraft.current = undefined;
-    return accepted;
-  };
-
-  return (
-    <div {...authorRoot()} className="md-control local-number" data-rmd-component="number" {...sourceAttrs}>
-      <label className="md-label" htmlFor={`${domId}-number`}>
-        {label}
-      </label>
-      <input
-        id={`${domId}-number`}
-        className="md-text-input"
-        type="text"
-        inputMode="decimal"
-        value={draft}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        aria-invalid={draftError || error || validation.invalid || constraintError || (!focused && storedProblem) ? true : undefined}
-        aria-describedby={validation.describedBy}
-        onFocus={() => setFocused(true)}
-        onBlur={() => {
-          setFocused(false);
-          setTouched(true);
-          commitText(draft, true);
-        }}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => {
-          const text = event.target.value;
-          setDraft(text);
-          setError(null);
-          if (!composing.current) commitText(text, touched);
-        }}
-        onCompositionStart={() => {
-          composing.current = true;
-        }}
-        onCompositionEnd={(event) => {
-          composing.current = false;
-          setDraft(event.currentTarget.value);
-          commitText(event.currentTarget.value, touched);
-        }}
-      />
-      <PrintValue value={staticText(display)} />
-      {min !== undefined || max !== undefined || step !== undefined ? (
-        <span className="md-hint">{hint}</span>
-      ) : null}
-      <FieldError message={disabledInvalid || constraintError ? t('Cannot compute', '无法计算') : (draftError ?? error ?? (!focused ? storedProblem : null))} />
-    </div>
-  );
-}
+export { NumberView } from './number';
 
 export { SliderView, RangeSliderView } from './numeric-sliders';
 
@@ -542,117 +235,7 @@ export function DateView(context: LocalComponentContext) {
 
 /* --------------------------------------------------------------- choices */
 
-/** True when the component reads its options from an `options` expression. */
-function dynamicOptions(context: LocalComponentContext): boolean {
-  return rawAttr(context.content, 'options') !== undefined;
-}
-
-
-function EmptyOptions({
-  authorRoot,
-  className,
-  component,
-  label,
-  message,
-}: {
-  authorRoot: ReturnType<ReturnType<typeof useAuthorComponentRoot>>;
-  className: string;
-  component: string;
-  label: string;
-  message: string;
-}) {
-  return (
-    <div
-      {...authorRoot}
-      className={`md-control ${className} local-empty-options`}
-      data-rmd-component={component}
-      data-rmd-empty-options=""
-      aria-disabled="true"
-    >
-      <span className="md-label">{label}</span>
-      <span className="md-hint">{message}</span>
-    </div>
-  );
-}
-
-export function SelectView(context: LocalComponentContext) {
-  const authorRoot = useAuthorComponentRoot(context);
-  const view = useComponentView(context);
-  const domId = useId();
-  const { content, mode, t } = view;
-  const { write, error } = useWriter(context);
-  const label = textAttr(context, 'label', t('Select', '选择'));
-  const { disabled, invalid: disabledInvalid } = useDisabled(context);
-  const validation = useValidationField(context);
-  const options = context.children.options();
-  const stored = currentValue(context);
-  const current = typeof stored === 'string' ? stored : '';
-  const active = options.some((option) => option.value === current)
-    ? current
-    : dynamicOptions(context) ? '' : options[0]?.value ?? '';
-  const activeOption = options.find((option) => option.value === active);
-  const activeLabel = activeOption ? optionLabel(context, activeOption) || active : '';
-
-  if (options.length === 0) {
-    if (dynamicOptions(context)) {
-      return (
-        <EmptyOptions authorRoot={authorRoot()}
-          className="local-select"
-          component="select"
-          label={label}
-          message={t('No options', '没有选项')}
-        />
-      );
-    }
-    return <LocalError message={t('Missing options', '缺少选项')} />;
-  }
-
-  if (mode === 'static') {
-    return (
-      <StaticValue authorRoot={authorRoot()}
-        className="md-select local-select"
-        label={label}
-        value={staticText(activeLabel)}
-      />
-    );
-  }
-
-  // Map every option to an internal key: empty values and authored strings
-  // that resemble a sentinel remain distinct without changing stored values.
-  const uiOptions = options.map((option, index) => ({
-    value: `${domId}-option-${index}`,
-    label: optionLabel(context, option) || option.value,
-  }));
-  const uiValue = uiOptions[Math.max(0, options.findIndex(option => option.value === active))]?.value ?? '';
-  const message = disabledInvalid ? t('Cannot compute', '无法计算') : error;
-  const errorId = message ? `${domId}-select-error` : undefined;
-  return (
-    <div
-      className="md-control md-select local-select"
-      {...authorRoot(accentStyle(localColor(content)))}
-      data-rmd-part="control"
-    >
-      <UiarcSelect
-        key={view.resetToken}
-        id={`${domId}-select`}
-        label={label}
-        options={uiOptions}
-        value={uiValue}
-        placeholder={t('Select an option', '请选择选项')}
-        onValueChange={(next) => {
-          const index = uiOptions.findIndex((option) => option.value === next);
-          const option = options[index];
-          if (option) write(option.value);
-        }}
-        disabled={disabled}
-        invalid={Boolean(message) || validation.invalid}
-        describedBy={[validation.describedBy, errorId].filter(Boolean).join(' ') || undefined}
-      />
-      <FieldError id={errorId} message={message} />
-      <PrintValue value={staticText(activeLabel)} />
-    </div>
-  );
-}
+export { SelectView } from './select';
 
 export function ChoicesView(context: LocalComponentContext) {
   const authorRoot = useAuthorComponentRoot(context);
