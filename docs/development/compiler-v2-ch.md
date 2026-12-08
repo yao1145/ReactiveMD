@@ -1,10 +1,12 @@
 # 统一增量编译器 V2
 
-V1 参考提交为 `b87d44afbeac1b5bac7631c07c4f69ea7d24c4cc`，包含两项 Markdown 快路径优化。V2 工作树的实验入口为 `src/local/compiler-v2/compiler.ts`。`compileV2` 编译完整文档，`createCompilerV2Session` 接收同一文档的 UTF-16 替换编辑。两者返回编译结果和解析工作量，遇到待迁移语法时返回位置与原因。
+`compileV2` 编译完整文档，`createCompilerV2Session` 接收同一文档的 UTF-16 替换编辑。两者返回编译结果和解析工作量。普通编译、增量会话和编辑器源码分析共用 `src/local/compiler-v2/document-parser.ts` 的文档语法。
 
 ## 文本、语法与输出
 
 `SourceText` 用持久化分块树保存源文本。块解析器沿分块游标逐行处理正文，直接将行内标记、表达式、数学和组件语法生成 Green Node。行内解析器在扫描中跳过普通字符段，遇到格式标记后启动对应的分派。块、组件和部分原生 HTML 共用当前源文本与行游标。
+
+需要上下文时，V2 按文档解析 CommonMark 容器、GFM 表格与脚注、引用定义、原生 HTML、版本与宏声明，以及结构恢复。此路径也负责逐轮确定流式输入中的临时诊断和字面源码范围。文档修订复用解析缓存，重复提交相同源码时复用已发布的结果。
 
 Green Block 以带字符宽度的平衡序列保存，节点位置相对于所属块。编辑从受影响块的前一个安全检查点开始。解析到达映射后的旧块边界时，如果容器栈已回到根级且剩余源码由编辑契约保证相同，就复用旧后缀。检查点查找与树拼接的成本为 `O(log b)`，向前对齐旧边界和重解析的工作随改动范围增加。矩形 GFM 表格的数据行各自持有检查点。同一行内的列数不变时只重解析该行，表头和其余行继续共享。
 
@@ -12,7 +14,7 @@ IR 发布时再投影绝对范围和 V1 的节点 ID。纯 Markdown 的语法事
 
 ## 验收和剖析
 
-`tests/compiler-v2-differential.test.ts` 对比完整编译结果，包括诊断、恢复记录、节点 ID、依赖和源范围。`tests/compiler-v2-incremental.test.ts` 对比同一修订的全文与增量输出，并检查长文档局部编辑的重扫范围。V2 覆盖到的语法必须通过精确差分。复杂 Markdown 容器、引用和脚注、原生 HTML、版本声明、流式与容错场景逐项迁移。
+`tests/compiler-v2-differential.test.ts` 要求语料中的每个用例都通过完整结果对比，包括诊断、恢复记录、节点 ID、依赖和源范围。`tests/compiler-v2-incremental.test.ts` 对比同一修订的全文与增量输出，并检查长文档局部编辑的重扫范围。`tests/compiler-v2-compile-session.test.ts` 验证流式状态、选项变更和 Worker 补丁。
 
 冷、热基准从指定 V1 checkout 和当前 V2 checkout 分别构建 Node 入口。冷样本分开记录新进程的导入与首次编译。热样本在会话中反复回放相同编辑，发布结果计入用时。扩展集包括 600 节混合文档和 1,000 行交互表格。
 
@@ -23,7 +25,7 @@ node scripts/benchmark-compiler-v2.mjs --stress '--baseline-root=D:/path/to/v1-c
 
 ## 默认 React 视图的全链路基准
 
-实验入口 `LocalReactiveDocumentV2` 将共享 V2 会话接入既有的文档视图和运行时。平铺数值控件和普通面板内的独立数值控件支持标签快路径，保留已验证的绑定元数据，只通知包含变更的根块更新。孤立标题编辑也可沿用运行时状态。默认滑块、数字输入和面板随入口加载，其余默认组件在浏览器中按需加载。V2 暂未迁移的语法由同一视图的兼容会话处理。
+实验入口 `LocalReactiveDocumentV2` 通过与 Worker 相同的 V2 会话编译源码，再把结果交给文档视图和运行时。平铺数值控件和普通面板内的独立数值控件支持标签快路径，保留已验证的绑定元数据，只通知包含变更的根块更新。孤立标题编辑也可沿用运行时状态。默认滑块、数字输入和面板随入口加载，其余默认组件在浏览器中按需加载。
 
 浏览器基准使用生产构建，分别记录入口模块加载、从源码到目标 DOM 提交、从源码到提交后的第二个动画帧。用例核对控件数量、可访问标签、键盘交互和编辑后的状态保留。`--mode=direct` 还分别记录编译、运行时接入和 React 提交。这组测量与纯编译基准的数字分别解读。
 
@@ -34,13 +36,13 @@ node scripts/benchmark-render-components.mjs --samples=3
 node scripts/benchmark-render-components.mjs '--baseline-root=D:/path/to/v1-checkout' --samples=3
 ```
 
-组件基准为每个样本新建页面，逐类渲染默认预设组件，以成对规模差计算单项边际成本；`--validate` 只编译夹具，不启动浏览器；`--compile` 同样不启动浏览器，只对每个夹具计时编译，V2 未迁移的语法回退兼容会话。
+组件基准为每个样本新建页面，逐类渲染默认预设组件，以成对规模差计算单项边际成本。`--validate` 验证编译结果，`--compile` 测量各夹具的编译时间。两种模式都在 Node 中运行。
 
 比较两版 V2 的渲染时，使用 `--baseline-version=v2 --mode=post-compile`。这个模式预先编译每个修订，单独计时运行时接入、React 提交及浏览器样式与布局。报告分别列出首屏和完整 DOM 的就绪时间。长文档中的默认滑块保留完整 DOM，浏览器可以跳过屏外滑轨的布局。用 `--layout=complete` 可在两版中关闭这项浏览器优化。
 
 ## Worker 编译集成
 
-`reactive-md/compiler/session` 导出实验会话 `createCompilerV2CompileSession`。把它作为 `createSession` 传给 `startLocalCompileWorker` 后，Worker 内的完整编译和增量补丁编译都优先走 V2 解析器：完整结果、补丁和应用后的文档与 V1 严格相同，诊断、大纲与预览因此共享同一份编译产物。
+`reactive-md/compiler/session` 导出 `createCompilerV2CompileSession`。把它作为 `createSession` 传给 `startLocalCompileWorker`，即可在完整请求和补丁请求中启用 V2 检查点复用。默认会话和主线程同步编译也使用同一套 V2 文档语法。
 
 ```ts
 import { startLocalCompileWorker } from 'reactive-md';
@@ -49,11 +51,11 @@ import { createCompilerV2CompileSession } from 'reactive-md/compiler/session';
 startLocalCompileWorker(undefined, { maxDocuments: 1, createSession: createCompilerV2CompileSession });
 ```
 
-V2 未迁移的语法、streaming 快照、无效 phase 和带 `observer` 的直接调用回退到 V1 增量会话；未声明 phase 的请求保持 legacy final 结果形状（不带 `status`）。Worker 指标中的 `incremental` 字段映射自 V2 语法工作计数：`compiledBlocks`/`reusedBlocks` 对应重新解析/复用的块，`compiledCharacters` 为扫描字符数，`mode` 在重复源码时为 `cached`。主线程同步回退（Worker 不可用）仍使用 V1 会话。
+V2 是会话的唯一解析引擎。流式修订拥有独立缓存，显式 `final` 返回完成状态，省略阶段时沿用原有的结果结构。无效阶段作为选项错误返回。`compiledBlocks` 和 `reusedBlocks` 记录重新解析和复用的块，`compiledCharacters` 记录检查点扫描或文档解析覆盖的 UTF-16 长度。
 
 ## 基准结果
 
-2026-12-08 重跑三组基准：V1 取固定 checkout `b87d44a`，V2 为 `95ca5b6`；Node v22.19.0，Edge 135 headless，Intel Core Ultra 5 125H。编译基准取 5 次冷进程样本、15 次热样本；浏览器基准取 5 个页面样本与 7 次测量编辑；组件基准取 3 个页面样本。以下均为中位数。原始 JSON 为本地忽略产物 `.reactive-md/compiler-v2/benchmark-rerun-20261208.json`、`compile-to-render-rerun-20261208.json` 与 `artifacts/render-components/components-v1-v2.json`。
+以下为语法迁移前的历史数据。2026-12-08 的基准取 V1 checkout `b87d44a` 和 V2 checkout `95ca5b6`，使用 Node v22.19.0、Edge 135 headless 与 Intel Core Ultra 5 125H。编译基准取 5 次冷进程样本和 15 次热样本，浏览器基准取 5 个页面样本和 7 次测量编辑，组件基准取 3 个页面样本。表中为中位数。原始 JSON 为本地忽略产物 `.reactive-md/compiler-v2/benchmark-rerun-20261208.json`、`compile-to-render-rerun-20261208.json` 与 `artifacts/render-components/components-v1-v2.json`。
 
 默认组件渲染与组件编译随后在按需加载提交 `f355b73` 上重跑，见下文两节；冷热编译与全链路仍为该 `95ca5b6` 构建的结果，不含本轮组件与编译改动。这组重跑的原始 JSON 为本地忽略产物 `artifacts/render-components/components-v1-v2-20261208.json` 与 `.reactive-md/compiler-v2/components-compile-20261208.json`。
 
@@ -168,5 +170,3 @@ badge 的独立行内语法现在由 V2 直接编译（见下节），渲染与�
 | table-250 | 4.68 | 5.38 | 0.87× |
 
 除 badge 外，提速集中在属性多、选项多的控件夹具：input-500 1.42×、toggle-500 1.33×、coordinate-30 1.28×、accordion-200 1.25×、number-500 与 slider-1000 1.24×。纯 Markdown、表格与图表夹具在 0.87–1.07× 之间，绝对差多在 1 ms 以内，视为持平。badge 原先因行内组件位于独立段落而整体回退兼容会话，现在由 V2 直接编译，编译从 72.6 ms 降至 9.7 ms，其源码→提交也转为常规组件路径（上节 1.38×）。
-
-转正前按同一语料验证 V2 与 V1 的 IR、渲染输出和交互等价。性能目标以具体场景的端到端时间验收。
