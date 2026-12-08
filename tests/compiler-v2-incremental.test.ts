@@ -130,6 +130,27 @@ describe('incremental compiler v2', () => {
     checkRevision(source.replace('Original', replacement), result, 'reactive document prose edit');
   });
 
+  it('reuses unchanged semantics for prose beside an interpolation, but reevaluates an expression edit', () => {
+    let source = '<slider bind="n" label="Amount" initial="2">\n\n## Original {{ n }}\n\nOriginal **formatted** text with {{ n * 2 }}.\n\nTail.';
+    const session = createCompilerV2Session(source);
+    const initial = supported(session.compile());
+    for (const [before, insert, semantics] of [
+      ['## Original', '## Revised heading', 'reused'],
+      ['Original **', 'Updated **', 'reused'],
+      ['n * 2', 'n * 3', 'evaluated'],
+    ]) {
+      const from = source.indexOf(before);
+      expect(from).toBeGreaterThanOrEqual(0);
+      const result = supported(session.edit(from, from + before.length, insert));
+      source = source.slice(0, from) + insert + source.slice(from + before.length);
+      expect(result.work.semantics).toBe(semantics);
+      checkRevision(source, result, before);
+      if (result.result.ok && initial.result.ok && semantics === 'reused') {
+        expect(result.result.document.dependencies).toBe(initial.result.document.dependencies);
+      }
+    }
+  });
+
   it('rechecks author metadata when a local edit adds or removes an author attribute', () => {
     const source = '<slider bind="n" label="Amount" initial="2">\n\nValue: {{ n }}';
     const session = createCompilerV2Session(source);

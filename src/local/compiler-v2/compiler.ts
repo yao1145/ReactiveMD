@@ -2,6 +2,7 @@ import { readLocalCompileOptionsWithCapabilities } from '../../assemblies/defaul
 import { getLocalComponentDefinition } from '../../assemblies/default-registry';
 import { DEFAULT_MAX_LOCAL_PARSE_WORK, MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
 import { inheritControlRevision, markControlRevision } from '../compilation/control-revision';
+import { markStaticBlock } from '../compilation/static-block-identity';
 import { inheritPresentationRevision, markPresentationRevision } from '../compilation/presentation-revision';
 import { editControlLabel } from '../compilation/session/control-label-edit';
 import { compileLocalWithParser } from '../compilation/compiler-pipeline';
@@ -165,6 +166,7 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
           const nested = canReuseControls && checked.componentByName.get('panel') === getLocalComponentDefinition('panel')
             && doc.usedComponents?.includes('panel') === true && nestedNumericControls(doc);
           markPresentationRevision(doc, nested);
+          if (!nested) for (const node of doc.nodes) markStaticBlock(node, {});
           if (nested) {
             retainedNested = retainedProse.result;
             retainedProse = undefined;

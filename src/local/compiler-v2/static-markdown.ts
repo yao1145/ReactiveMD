@@ -1,6 +1,6 @@
 import { LOCAL_SYNTAX_VERSION, type LocalCompileResult, type LocalDocument } from '../types';
 import { shiftNodes } from '../compilation/session/prose-edit';
-import { markStaticBlock, staticBlockIdentity } from '../compilation/static-block-identity';
+import { inheritStaticBlock } from '../compilation/static-block-identity';
 import { locateSequence } from './sequence';
 import { lowerSyntax } from './syntax';
 import type { SyntaxRevision } from './revision';
@@ -50,12 +50,7 @@ export class StaticMarkdownPublisher {
         firstId: prefix ? Number(old.nodes[prefix - 1].id.slice('local-'.length)) + 1 : 0,
       }, true) : [];
       const tail = old.nodes.slice(suffix);
-      if (delta && tail.length) {
-        shiftNodes(tail, 0, delta);
-        for (let i = 0; i < tail.length; i++) {
-          markStaticBlock(tail[i], staticBlockIdentity(old.nodes[suffix + i])!);
-        }
-      }
+      if (delta && tail.length) shiftNodes(tail, 0, delta, inheritStaticBlock);
       nodes = old.nodes.slice(0, prefix).concat(middle, tail);
     } else {
       nodes = lowerSyntax(tree, false, undefined, shared);

@@ -210,8 +210,34 @@ const LocalInlineInterpolation = memo(function LocalInlineInterpolation({ env, n
 function renderProseChildren(env: ProjectionEnv, nodes: LocalNode[] | undefined, visible: boolean, subscribeInline?: boolean): ReactNode {
   if (!subscribeInline || !('runtime' in env)) return renderNodes(env, nodes, visible, false);
   return nodes?.map((node, index) => node.type === 'interpolation'
-    ? <LocalInlineInterpolation key={nodeKey(env, node, index)} env={env} node={node} />
+    ? ('nativeMarkdown' in env && env.nativeMarkdown === true
+      ? <NativeInlineInterpolation
+          key={nodeKey(env, node, index)} runtime={env.runtime} expression={node.value ?? ''}
+          subscriptions={env.blockSubscriptions!} dependencies={env.dependencies.get(node.id) ?? null} t={env.t}
+        />
+      : <LocalInlineInterpolation key={nodeKey(env, node, index)} env={env} node={node} />)
     : renderNode(env, node, index, visible, false));
+}
+
+// Keep the subscription live without capturing a revision's anchors or node tree.
+function NativeInlineInterpolation({ runtime, expression, subscriptions, dependencies, t }: {
+  runtime: LocalRuntime;
+  expression: string;
+  subscriptions: NonNullable<RenderEnv['blockSubscriptions']>;
+  dependencies: NodeDependencies;
+  t: Localize;
+}) {
+  const subscribe = useCallback((listener: () => void) => subscriptions.subscribe(dependencies, listener),
+    [subscriptions, dependencies]);
+  useSyncExternalStore(subscribe, subscriptions.getSnapshot, subscriptions.getSnapshot);
+  try {
+    return <span className="local-interpolation">{interpolationText(runtime, expression)}</span>;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : t('Cannot compute', '无法计算');
+    return <LocalRenderIssueScope.Provider value={null}>
+      <LocalRenderIssue message={message}><LocalError /></LocalRenderIssue>
+    </LocalRenderIssueScope.Provider>;
+  }
 }
 
 // A static block can keep its native React elements when a source edit only
@@ -222,18 +248,28 @@ const nativeTypes = new Set([
   'heading', 'paragraph', 'text', 'emphasis', 'strong', 'delete', 'inlineCode',
   'blockquote', 'break', 'thematicBreak', 'list', 'listItem',
 ]);
-function nativeMarkdown(root: LocalNode): boolean {
-  const pending = [root];
+function nativeMarkdown(root: LocalNode, inline: boolean): boolean {
+  const pending = root.children?.slice() ?? [];
+  if (!nativeMarkdownNode(root)) return false;
+  const inlineNodes = inline ? new Set(root.children?.filter(child => child.type === 'interpolation')) : undefined;
   while (pending.length) {
     const node = pending.pop()!;
-    if (!nativeTypes.has(node.type) || typeof node.checked === 'boolean' || (node !== root && node.type === 'heading')) return false;
+    if (inlineNodes?.has(node) && !node.attrs && node.children === undefined) continue;
+    if (!nativeMarkdownNode(node) || node.type === 'heading') return false;
     if (node.children) for (const child of node.children) pending.push(child);
   }
   return true;
 }
 
+function nativeMarkdownNode(node: LocalNode): boolean {
+  return nativeTypes.has(node.type) && !node.attrs && typeof node.checked !== 'boolean';
+}
+
 interface StaticBlockProjection {
   id: string; index: number; stableKeys?: boolean; heading?: string; content: ReactNode;
+  runtime?: LocalRuntime;
+  t?: Localize;
+  dependencies?: LocalDocument['dependencies'];
 }
 
 /** Keep the same outer block when a document edit changes subscription eligibility. */
@@ -347,17 +383,23 @@ function createControlPresentation() {
 // Cache only native elements and scalar keys, never a historic render env or
 // document. Keep LocalRootBlock as the boundary in both modes, so turning on
 // source navigation or changing the document kind need not remount root DOM.
-function staticRoot(env: RenderEnv, node: LocalNode, index: number, cache: WeakMap<object, StaticBlockProjection>) {
+function staticRoot(env: RenderEnv, node: LocalNode, index: number, cache: WeakMap<object, StaticBlockProjection>,
+  documentDependencies: LocalDocument['dependencies']) {
   const identity = staticBlockIdentity(node);
   if (identity) {
     const previous = cache.get(identity);
     const heading = node.type === 'heading' ? env.anchors.ids.get(node) : undefined;
     if (previous && previous.id === node.id && previous.index === index
-      && previous.stableKeys === env.stableComponentKeys && previous.heading === heading) return previous.content;
-    if (nativeMarkdown(node)) {
+      && previous.stableKeys === env.stableComponentKeys && previous.heading === heading
+      && (!previous.runtime || (previous.runtime === env.runtime && previous.t === env.t
+        && previous.dependencies === documentDependencies && !env.registerRenderIssue))) return previous.content;
+    const inline = !!documentDependencies && !env.registerRenderIssue && canSubscribeInline(env, node);
+    if (nativeMarkdown(node, inline)) {
       const plainEnv = { ...env, nativeMarkdown: true };
-      const content = <LocalRootBlock key={nodeKey(env, node, index)} nativeContent={renderNode(plainEnv, node, index, true)} />;
-      cache.set(identity, { id: node.id, index, stableKeys: env.stableComponentKeys, heading, content });
+      const content = <LocalRootBlock key={nodeKey(env, node, index)}
+        nativeContent={renderNode(plainEnv, node, index, true, true, undefined, inline)} />;
+      cache.set(identity, { id: node.id, index, stableKeys: env.stableComponentKeys, heading, content,
+        ...(inline && { runtime: env.runtime, t: env.t, dependencies: documentDependencies }) });
       return content;
     }
   }
@@ -378,7 +420,7 @@ export function useDocumentRootBlocks(env: RenderEnv, document: LocalDocument): 
     cache.current = null;
     if (env.blockSubscriptions && !env.trace && !env.sourceNavigation && document.nodes.length
       && staticBlockIdentity(document.nodes[0])) {
-      return document.nodes.map((node, index) => staticRoot(env, node, index, nativeRoots));
+      return document.nodes.map((node, index) => staticRoot(env, node, index, nativeRoots, document.dependencies));
     }
     return renderNodes(env, document.nodes, true, true, true);
   }
@@ -778,10 +820,15 @@ function renderDeepContainerChain(env:ProjectionEnv,node:LocalNode,visible:boole
   return children;
 }
 
+function interpolationText(runtime: LocalRuntime, expression: string): string {
+  const text = scalarText(runtime.evaluate(expression));
+  if (text === null) throw new Error('Cannot display an array');
+  return text;
+}
+
 function renderInterpolation(env: RenderEnv, node: LocalNode, key: string): ReactNode {
   try {
-    const text = scalarText(env.runtime.evaluate(node.value ?? ''));
-    if (text === null) throw new Error('Cannot display an array');
+    const text = interpolationText(env.runtime, node.value ?? '');
     return <span className="local-interpolation" key={key} {...sourceProps(env, node)}>{text}</span>;
   } catch (error) {
     const message = error instanceof Error ? error.message : env.t('Cannot compute', '无法计算');

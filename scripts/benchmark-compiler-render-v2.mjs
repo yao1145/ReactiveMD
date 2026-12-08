@@ -32,6 +32,8 @@ const cases = [
   { name: 'controls-1000', kind: 'controls', size: 1_000 },
   { name: 'controls-5000', kind: 'controls', size: 5_000 },
   { name: 'article-600', kind: 'article', size: 600 },
+  ...(option('cases')?.split(',').includes('article-600-prose')
+    ? [{ name: 'article-600-prose', kind: 'article', size: 600, prose: true }] : []),
   ...['static-article-600', 'static-article-600-overwrite'].filter(name => option('cases')?.split(',').includes(name))
     .map(name => ({ name, kind: 'static-article', size: 600, overwrite: name.endsWith('overwrite') })),
   ...(option('cases')?.split(',').includes('nested-controls-1000')
@@ -209,7 +211,7 @@ globalThis.measure = async input => {
 };
 `;
 
-function scenarioInput({ kind, size, nested, overwrite }, sample) {
+function scenarioInput({ kind, size, nested, overwrite, prose }, sample) {
   // The edited control is above the fold so the frame presents the change.
   // Distinct labels avoid reusing an identical initial source between samples.
   let first = kind === 'static-article'
@@ -224,11 +226,11 @@ function scenarioInput({ kind, size, nested, overwrite }, sample) {
     first = panels.join('\n\n');
   }
   const index = 0;
-  const original = kind === 'controls' ? 'Value 0' : 'Section 1\n';
+  const original = kind === 'controls' ? 'Value 0' : prose ? 'A local document with ' : 'Section 1\n';
   const label = iteration => `Sample ${sample} revision ${iteration}${!overwrite && iteration % 2 ? ' updated' : ''}`;
   const from = first.indexOf(original);
-  const selector = kind === 'controls' ? '[role="slider"], input[type="range"]:not([aria-hidden="true"])' : 'h2';
-  const makeText = name => kind === 'controls' ? name : `${name}\n`;
+  const selector = kind === 'controls' ? '[role="slider"], input[type="range"]:not([aria-hidden="true"])' : prose ? ':scope > p > span:first-child' : 'h2';
+  const makeText = name => prose || kind === 'controls' ? name : `${name}\n`;
   let source = first.slice(0, from) + makeText(label(0)) + first.slice(from + original.length);
   const count = size;
   const additionalCounts = kind !== 'controls' ? [[':scope > p', size], [':scope > ul', size]] : [];
@@ -304,7 +306,8 @@ async function measure(browser, base, version, scenario, sample) {
       await page.addStyleTag({ content: '#root article, #root article * { content-visibility: visible !important; }' });
     }
     const outputs = [];
-    for (const [index, revision] of scenarioInput(scenario, sample).entries()) {
+    const revisions = scenarioInput(scenario, sample);
+    for (const [index, revision] of revisions.entries()) {
       const precompileMs = mode === 'post-compile'
         ? await page.evaluate(input => globalThis.prepare(input), revision) : undefined;
       const before = await browserMetrics();
@@ -351,6 +354,27 @@ async function measure(browser, base, version, scenario, sample) {
       await page.emulateMedia({ media: 'print' });
       const printVisibility = await last.evaluate(node => getComputedStyle(node.closest('[data-rmd-slider="arc"]') ?? node).contentVisibility);
       assert.equal(printVisibility, 'visible', 'Printing keeps the full slider layout');
+    }
+    if (sample === 0 && scenario.kind === 'article') {
+      const slider = page.getByRole('slider', { name: 'Parameter', exact: true });
+      const paragraphs = page.locator('article > p');
+      await slider.press('ArrowRight');
+      await page.waitForFunction(expected => [...document.querySelectorAll('article > p')].at(-1)?.textContent
+        .includes('computed value ' + expected + ','), 3 * scenario.size);
+      assert.match(await paragraphs.first().textContent(), /computed value 3,/);
+      const previous = revisions.at(-1);
+      const nextName = 'Reactive state retained';
+      const from = previous.source.indexOf(previous.name);
+      const to = from + previous.name.length;
+      await page.evaluate(input => globalThis.measure(input), {
+        ...previous, name: nextName, edit: { from, to, insert: nextName },
+        source: previous.source.slice(0, from) + nextName + previous.source.slice(to),
+      });
+      assert.match(await paragraphs.first().textContent(), /computed value 3,/);
+      assert.match(await paragraphs.last().textContent(), new RegExp('computed value ' + 3 * scenario.size + ','));
+      await slider.press('ArrowLeft');
+      await page.waitForFunction(expected => [...document.querySelectorAll('article > p')].at(-1)?.textContent
+        .includes('computed value ' + expected + ','), 2 * scenario.size);
     }
     if (mode === 'integrated' && sample === 0 && scenario.kind === 'static-article') {
       await page.evaluate(() => globalThis.checkStaticTransitions());
