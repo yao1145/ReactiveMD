@@ -8,9 +8,9 @@ import type {
 } from './worker';
 import {
   createLocalCompileSession,
-  LocalCompileSession,
   type LocalIncrementalStats,
 } from '../compilation/session/incremental';
+import type { LocalWorkerCompileSession } from '../compilation/session/worker-session';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
 import {
   encodeLocalResultPatchWithCost,
@@ -51,8 +51,12 @@ export interface LocalCompileWorkerControl {
 }
 
 export interface LocalCompileWorkerOptions {
-  /** Test seam; production uses `createLocalCompileSession`. */
-  createSession?(): LocalCompileSession;
+  /**
+   * Session factory; defaults to the incremental V1 session. Supply
+   * `createCompilerV2CompileSession` (reactive-md) to compile through the V2
+   * parser first and fall back to V1 for unmigrated syntax.
+   */
+  createSession?(): LocalWorkerCompileSession;
   /** Idle delay before session preparation; defaults to `LOCAL_COMPILE_PREPARATION_DELAY_MS`. */
   preparationDelay?: number;
   /** Maximum number of isolated document baselines retained by one worker. */
@@ -61,14 +65,7 @@ export interface LocalCompileWorkerOptions {
 
 export const DEFAULT_LOCAL_WORKER_DOCUMENTS = 8;
 
-/** Optional session methods the main implementation may add later. */
-interface LocalCompileSessionExtensions {
-  compileShared?(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase, collectPerformance?: boolean): LocalCompileResult;
-  prepareAsync?(
-    signal?: { readonly aborted: boolean },
-    yieldTask?: () => Promise<void>,
-  ): Promise<boolean>;
-}
+export type { LocalWorkerCompileSession } from '../compilation/session/worker-session';
 
 interface WorkerState {
   documentId?: string;
@@ -88,15 +85,14 @@ interface WorkerState {
 }
 
 function compileWithSession(
-  session: LocalCompileSession,
+  session: LocalWorkerCompileSession,
   source: string,
   options?: LocalCompileOptions,
   sourcePhase?: LocalSourcePhase,
   collectPerformance?: boolean,
 ): LocalCompileResult {
-  const extended = session as LocalCompileSession & LocalCompileSessionExtensions;
-  return typeof extended.compileShared === 'function'
-    ? extended.compileShared(source, options, sourcePhase, collectPerformance)
+  return typeof session.compileShared === 'function'
+    ? session.compileShared(source, options, sourcePhase, collectPerformance)
     : session.compile(source, options, sourcePhase);
 }
 
@@ -105,7 +101,7 @@ function isSourcePhase(value: unknown): value is LocalSourcePhase {
   return value === 'streaming' || value === 'final';
 }
 
-function sessionStats(session: LocalCompileSession): Readonly<LocalIncrementalStats> {
+function sessionStats(session: LocalWorkerCompileSession): Readonly<LocalIncrementalStats> {
   return session.stats;
 }
 
@@ -242,7 +238,7 @@ export function startLocalCompileWorker(
 
 function startCompileContext(target: LocalCompileWorkerScope, options: LocalCompileWorkerOptions): LocalCompileWorkerControl {
   const session = options.createSession ? options.createSession() : createLocalCompileSession();
-  const extensions = session as LocalCompileSession & LocalCompileSessionExtensions;
+  const extensions = session;
   const requestedDelay = options.preparationDelay;
   const preparationDelay = typeof requestedDelay === 'number' && Number.isFinite(requestedDelay)
     ? Math.max(0, requestedDelay)

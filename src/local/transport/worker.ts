@@ -1209,6 +1209,6 @@ export class LocalCompileScheduler {
 
 export { startLocalCompileWorker } from "./worker-handler";
 
-export type { LocalCompileWorkerScope, LocalCompileWorkerControlMessage, LocalCompileWorkerControl, LocalCompileWorkerOptions } from "./worker-handler";
+export type { LocalCompileWorkerScope, LocalCompileWorkerControlMessage, LocalCompileWorkerControl, LocalCompileWorkerOptions, LocalWorkerCompileSession } from "./worker-handler";
 
 export { LOCAL_COMPILE_DELAY_MS, LOCAL_COMPILE_PREPARATION_DELAY_MS, messageOf, now, safeDuration, analyzeResult, snapshotCompileOptions, localWorkerOptionsKey } from "./worker-job";

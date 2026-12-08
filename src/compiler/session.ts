@@ -15,5 +15,12 @@
  */
 export { createLocalCompileSession, LocalCompileSession } from '../local/compilation/session/incremental';
 export type { LocalIncrementalStats } from '../local/compilation/session/incremental';
+/**
+ * Experimental worker session: V2 parser first, incremental V1 fallback for
+ * syntax V2 has not migrated. Pass as `createSession` to
+ * `startLocalCompileWorker` from `reactive-md`.
+ */
+export { createCompilerV2CompileSession } from '../local/compiler-v2/compile-session';
+export type { LocalWorkerCompileSession } from '../local/compilation/session/worker-session';
 export { localCompileOptionsKey } from '../assemblies/default-options';
 export { localCompileCacheKey, type LocalCompileCacheKeyOptions } from '../assemblies/compile-cache-key';

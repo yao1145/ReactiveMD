@@ -86,7 +86,7 @@ export type {
   LocalCompileWorkerScope,
   LocalCompilePatchRequest,LocalCompileWorkerRequest,LocalCompilePatchResponse,
   LocalCompileWorkerResponse,LocalCompileFlatResponse,LocalCompileWorkerMetrics,LocalCompileMetrics,
-  LocalCompileWorkerControl,LocalCompileWorkerControlMessage,LocalCompileWorkerOptions,
+  LocalCompileWorkerControl,LocalCompileWorkerControlMessage,LocalCompileWorkerOptions,LocalWorkerCompileSession,
 } from './transport/worker';
 export {LOCAL_RESULT_PATCH_PROTOCOL,diffSourceEdit,applySourceEdit,encodeLocalResultPatch,applyLocalResultPatch} from './transport/compile-patch';
 export type {LocalSourceEdit,LocalResultPatch,LocalNodePatch,LocalDocumentPatch,LocalRecordPatch} from './transport/compile-patch';
