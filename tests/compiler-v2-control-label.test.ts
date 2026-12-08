@@ -70,7 +70,6 @@ it('preserves syntax after reuse and reevaluates semantic and invalid edits', ()
   source = source.slice(0, from) + insert + source.slice(end);
   const invalid = session.edit(from, end, insert);
   expect(invalid).toMatchObject({ supported: true, result: { ok: false }, work: { semantics: 'evaluated' } });
-  if (!invalid.supported) throw new Error(invalid.reason);
   expect(invalid.result).toStrictEqual(compileLocal(source));
 });
 

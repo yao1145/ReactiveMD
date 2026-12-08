@@ -6,7 +6,6 @@ import type { LocalCompileResult, LocalDocument, LocalNode } from '../src/local/
 type Outcome = ReturnType<typeof compileV2>;
 
 function unwrap(outcome: Outcome): Extract<LocalCompileResult, { ok: true }> {
-  if (!outcome.supported) throw new Error(`${outcome.reason} at ${outcome.offset}`);
   if (!outcome.result.ok) throw new Error(JSON.stringify(outcome.result.diagnostics));
   return outcome.result;
 }
@@ -71,7 +70,6 @@ describe.each([{ placement: 'top-level', wrapped: false }, { placement: 'compone
         source = source.slice(0, from) + insert + source.slice(to);
         const outcome = session.edit(from, to, insert);
         const next = assertParity(outcome, source);
-        if (!outcome.supported) throw new Error('Expected incremental table support');
         expect(outcome.work.scannedCodeUnits).toBeLessThan(150);
         expect(outcome.work.reusedTableRows ?? 0).toBeGreaterThanOrEqual(999);
 
@@ -107,12 +105,7 @@ describe.each([{ placement: 'top-level', wrapped: false }, { placement: 'compone
       const next = source.slice(0, from) + insert + source.slice(to);
       const hot = session.edit(from, to, insert);
       const cold = compileV2(next);
-      if (!cold.supported) {
-        expect(hot).toStrictEqual(cold);
-        return;
-      }
       assertParity(hot, next, cold);
-      if (!hot.supported) throw new Error('Expected matching cold and hot coverage');
       expect(hot.work.reusedTableRows ?? 0).toBe(0);
     });
   },

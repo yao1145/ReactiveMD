@@ -25,7 +25,8 @@ export interface BlockOptions {
   readonly externalNames: ReadonlySet<string>;
 }
 
-export class UnsupportedSyntax extends Error {
+/** A checkpoint cannot resolve this construct independently of its document. */
+export class DocumentContextRequired extends Error {
   constructor(readonly offset: number, readonly reason: string) {
     super(reason);
   }
@@ -71,11 +72,11 @@ export class BlockParser {
       let node: GreenNode;
       if (line.text[0] === '<') {
         const tag = componentTag(line.text, true);
-        if (!tag) throw new UnsupportedSyntax(line.from, 'HTML, inline or multiline tag syntax');
+        if (!tag) throw new DocumentContextRequired(line.from, 'HTML, inline or multiline tag syntax');
         const open = frames.at(-1);
         if (tag.closing) {
           if (!open || open.name !== tag.name || !BLANK.test(line.text.slice(tag.end))) {
-            throw new UnsupportedSyntax(line.from, 'Mismatched container close');
+            throw new DocumentContextRequired(line.from, 'Mismatched container close');
           }
           frames.pop();
           this.take();
@@ -104,7 +105,7 @@ export class BlockParser {
               ...(host ? { hostForm: 'leaf' } : {}),
             };
           } else if (paired) {
-            if (frames.length >= 100) throw new UnsupportedSyntax(line.from, 'Container nesting budget');
+            if (frames.length >= 100) throw new DocumentContextRequired(line.from, 'Container nesting budget');
             frames.push({
               name: tag.name,
               type: nativeDiv ? 'div' : host ? 'hostComponent' : 'component',
@@ -116,7 +117,7 @@ export class BlockParser {
             this.take();
             node = { type: 'thematicBreak', from: line.from - base, to: line.from + tag.end - base, attrs: tag.attrs, lexical: true };
           } else {
-            throw new UnsupportedSyntax(line.from, 'Component or native HTML form');
+            throw new DocumentContextRequired(line.from, 'Component or native HTML form');
           }
         }
       } else {
@@ -126,17 +127,17 @@ export class BlockParser {
       if (parent) parent.children.push(node);
       else return { width: this.position - base, ...syntaxFacts(node), node };
     }
-    throw new UnsupportedSyntax(base, 'Unclosed container');
+    throw new DocumentContextRequired(base, 'Unclosed container');
   }
 
   private inlineContainer(line: PhysicalLine, tag: ComponentTag, base: number, nativeDiv: boolean, host: boolean): GreenNode {
     const closeAt = line.text.lastIndexOf('</');
     const close = closeAt >= tag.end ? componentTag(line.text.slice(closeAt)) : undefined;
-    if (!close?.closing || close.name !== tag.name) throw new UnsupportedSyntax(line.from, 'Inline container close');
+    if (!close?.closing || close.name !== tag.name) throw new DocumentContextRequired(line.from, 'Inline container close');
     const text = line.text.slice(tag.end, closeAt);
     const paragraphs: GreenNode[] = [];
     if (!BLANK.test(text)) {
-      if (/^[ \t]/.test(text) || startsBlock(text)) throw new UnsupportedSyntax(line.from + tag.end, 'Inline container body');
+      if (/^[ \t]/.test(text) || startsBlock(text)) throw new DocumentContextRequired(line.from + tag.end, 'Inline container body');
       paragraphs.push({
         type: 'paragraph', from: line.from + tag.end - base, to: line.from + closeAt - base,
         children: this.inlines(line.text, tag.end, trimEnd(line.text, tag.end, closeAt), line.from, base),
@@ -157,14 +158,14 @@ export class BlockParser {
     if (next && !BLANK.test(next.text)) {
       const close = parent && componentTag(next.text);
       if (!close || !close.closing || close.name !== parent) {
-        throw new UnsupportedSyntax(line.from, 'Inline component in a multiline paragraph');
+        throw new DocumentContextRequired(line.from, 'Inline component in a multiline paragraph');
       }
     }
     const closeAt = line.text.lastIndexOf('</');
     const close = closeAt >= tag.end ? componentTag(line.text.slice(closeAt)) : undefined;
-    if (!close?.closing || close.name !== tag.name) throw new UnsupportedSyntax(line.from, 'Inline container close');
+    if (!close?.closing || close.name !== tag.name) throw new DocumentContextRequired(line.from, 'Inline container close');
     const body = line.text.slice(tag.end, closeAt);
-    if (/^[ \t]/.test(body) || startsBlock(body)) throw new UnsupportedSyntax(line.from + tag.end, 'Inline container body');
+    if (/^[ \t]/.test(body) || startsBlock(body)) throw new DocumentContextRequired(line.from + tag.end, 'Inline container body');
     const children = this.inlines(line.text, tag.end, trimEnd(line.text, tag.end, closeAt), line.from, base);
     const from = line.from - base;
     this.take();
@@ -189,6 +190,12 @@ export class BlockParser {
 
   private inlines(text: string, start: number, end: number, from: number, base: number): readonly GreenNode[] {
     return inlineRange(text, start, end, from, base, this.options);
+  }
+
+  private isInlineComponent(text: string): boolean {
+    if (text[0] !== '<') return false;
+    const tag = componentTag(text, true);
+    return tag !== undefined && !tag.closing && this.options.components.get(tag.name)?.form === 'inline';
   }
 
   private markdown(line: PhysicalLine, base: number): GreenNode {
@@ -235,20 +242,17 @@ export class BlockParser {
         break;
       }
       if (startsBlock(line.text)) {
-        if (line.text[0] === '<') {
-          const tag = componentTag(line.text, true);
-          if (tag && !tag.closing && this.options.components.get(tag.name)?.form === 'inline') {
-            throw new UnsupportedSyntax(line.from, 'Inline component in a multiline paragraph');
-          }
+        if (this.isInlineComponent(line.text)) {
+          throw new DocumentContextRequired(line.from, 'Inline component in a multiline paragraph');
         }
         const item = ITEM.exec(line.text);
         if (!RULE.test(line.text) && item && (item[2] === '' || item[1].length > 1 && Number.parseInt(item[1], 10) !== 1)) {
-          throw new UnsupportedSyntax(line.from, 'List interruption of a paragraph');
+          throw new DocumentContextRequired(line.from, 'List interruption of a paragraph');
         }
         break;
       }
       if (this.options.gfm && line.text.includes('|') && this.lines.peek(1)?.text.includes('|')) {
-        throw new UnsupportedSyntax(line.from, 'Table interruption of a paragraph');
+        throw new DocumentContextRequired(line.from, 'Table interruption of a paragraph');
       }
       this.requireUnindented(line);
       last = this.take();
@@ -258,20 +262,20 @@ export class BlockParser {
     const text = textEnd === first.end ? first.text : this.source.slice(first.from, textEnd);
     const end = trimEnd(text);
     const children = this.inlines(text, 0, end, first.from, base);
-    if (!children.length) throw new UnsupportedSyntax(first.from, 'Empty Markdown paragraph');
+    if (!children.length) throw new DocumentContextRequired(first.from, 'Empty Markdown paragraph');
     return { type: depth ? 'heading' : 'paragraph', from: first.from - base, to: last.end - base,
       ...(depth ? { depth } : {}), children };
   }
 
   private requireUnindented(line: PhysicalLine): void {
-    if (/^[ \t\uFEFF]/.test(line.text)) throw new UnsupportedSyntax(line.from, 'Indented Markdown or a leading BOM');
+    if (/^[ \t\uFEFF]/.test(line.text)) throw new DocumentContextRequired(line.from, 'Indented Markdown or a leading BOM');
   }
 
   private fencedCode(base: number, fence: RegExpExecArray): GreenNode {
     const open = this.take();
     const [delimiter, info] = [fence[1], fence[2]];
     const lang = /^[^ \t]+/.exec(info.trim())?.[0] ?? null;
-    if (lang && /[\\&]/.test(lang)) throw new UnsupportedSyntax(open.from, 'Escaped code fence info');
+    if (lang && /[\\&]/.test(lang)) throw new DocumentContextRequired(open.from, 'Escaped code fence info');
     let bodyEnd = open.next;
     for (let line = this.lines.peek(); line; line = this.lines.peek()) {
       const close = /^ {0,3}(`+|~+)[ \t]*$/.exec(line.text)?.[1];
@@ -282,7 +286,7 @@ export class BlockParser {
       }
       bodyEnd = line.end;
     }
-    throw new UnsupportedSyntax(open.from, 'Unclosed code fence');
+    throw new DocumentContextRequired(open.from, 'Unclosed code fence');
   }
 
   private displayMath(base: number): GreenNode {
@@ -294,18 +298,18 @@ export class BlockParser {
       for (let index = line === open ? 2 : 0; index < text.length - 1; index++) {
         if (text[index] === '\\') index++;
         else if (text.startsWith('$$', index)) {
-          if (!BLANK.test(text.slice(index + 2))) throw new UnsupportedSyntax(line.from + index, 'Display math followed by text');
+          if (!BLANK.test(text.slice(index + 2))) throw new DocumentContextRequired(line.from + index, 'Display math followed by text');
           bodyEnd = line.from + index;
           break;
         }
       }
       if (bodyEnd !== undefined) break;
       const next = this.lines.peek();
-      if (!next) throw new UnsupportedSyntax(open.from, 'Unclosed display math');
+      if (!next) throw new DocumentContextRequired(open.from, 'Unclosed display math');
       line = this.take();
     }
     const value = this.source.slice(open.from + 2, bodyEnd);
-    if (value.length > MAX_MATH_SOURCE) throw new UnsupportedSyntax(open.from, 'Display math budget');
+    if (value.length > MAX_MATH_SOURCE) throw new DocumentContextRequired(open.from, 'Display math budget');
     return { type: 'math', from: open.from - base, to: bodyEnd + 2 - base, value };
   }
 
@@ -327,9 +331,9 @@ export class BlockParser {
       const content = start + (task?.[0].length ?? 0);
       const value = line.text.slice(content);
       if (!value || item[2] !== ' ' || startsBlock(value) || /^[ \t]/.test(value) || value.includes('|')) {
-        throw new UnsupportedSyntax(line.from + start, 'Nested or empty list item');
+        throw new DocumentContextRequired(line.from + start, 'Nested or empty list item');
       }
-      if (this.options.maxMarkdownDepth < 1) throw new UnsupportedSyntax(line.from, 'Markdown nesting budget');
+      if (this.options.maxMarkdownDepth < 1) throw new DocumentContextRequired(line.from, 'Markdown nesting budget');
       const to = line.end - base;
       const paragraph: GreenNode = {
         type: 'paragraph', from: line.from + content - base, to,
@@ -347,10 +351,10 @@ export class BlockParser {
       const after = this.lines.peek(i);
       const nextMarker = after && ITEM.exec(after.text)?.[1];
       if (after && (nextMarker && isMatching(nextMarker) || /^[ \t]/.test(after.text))) {
-        throw new UnsupportedSyntax(after.from, 'Loose list or indented continuation');
+        throw new DocumentContextRequired(after.from, 'Loose list or indented continuation');
       }
-    } else if (next && (!startsBlock(next.text) || /^[ \t]/.test(next.text))) {
-      throw new UnsupportedSyntax(next.from, 'Lazy list continuation');
+    } else if (next && (!startsBlock(next.text) || this.isInlineComponent(next.text))) {
+      throw new DocumentContextRequired(next.from, 'Lazy list continuation');
     }
     return { type: 'list', from: first.from - base, to: end - base, ordered,
       start: ordered ? Number.parseInt(marker, 10) : null, children: items };
@@ -362,10 +366,11 @@ export class BlockParser {
     const next = this.lines.peek();
     const content = line.text.slice(prefix);
     if (!content || startsBlock(content) || /^[ \t]/.test(content)
-      || next && !BLANK.test(next.text) && (!startsBlock(next.text) || QUOTE.test(next.text))) {
-      throw new UnsupportedSyntax(line.from, 'Nested or multiline Markdown quote');
+      || next && !BLANK.test(next.text)
+        && (!startsBlock(next.text) || QUOTE.test(next.text) || this.isInlineComponent(next.text))) {
+      throw new DocumentContextRequired(line.from, 'Nested or multiline Markdown quote');
     }
-    if (this.options.maxMarkdownDepth < 1) throw new UnsupportedSyntax(line.from, 'Markdown nesting budget');
+    if (this.options.maxMarkdownDepth < 1) throw new DocumentContextRequired(line.from, 'Markdown nesting budget');
     const to = line.end - base;
     return { type: 'blockquote', from: line.from - base, to, children: [{
       type: 'paragraph', from: line.from + prefix - base, to,
@@ -378,11 +383,11 @@ export class BlockParser {
     const header = cells(first.text);
     const alignment = cells(delimiter.text);
     if (!header?.length || !alignment || alignment.length !== header.length) {
-      throw new UnsupportedSyntax(first.from, 'Nonrectangular table');
+      throw new DocumentContextRequired(first.from, 'Nonrectangular table');
     }
     const align = alignment.map(({ from, to }) => {
       const text = delimiter.text.slice(from, to);
-      if (!/^:?-+:?$/.test(text)) throw new UnsupportedSyntax(delimiter.from + from, 'Table delimiter');
+      if (!/^:?-+:?$/.test(text)) throw new DocumentContextRequired(delimiter.from + from, 'Table delimiter');
       return text.startsWith(':') ? text.endsWith(':') ? 'center' as const : 'left' as const : text.endsWith(':') ? 'right' as const : null;
     });
     const heading = tableRow(this.take(), base, header, this.options);
@@ -392,9 +397,12 @@ export class BlockParser {
     let syntaxNodes = 0;
     let lexicalRows = 0;
     for (let line = this.lines.peek(); line && !BLANK.test(line.text); line = this.lines.peek()) {
+      if (this.isInlineComponent(line.text)) {
+        throw new DocumentContextRequired(line.from, 'Inline component in a table continuation');
+      }
       if (startsBlock(line.text)) break;
       const row = parseTableDataRow(line, header.length, this.options);
-      if (!row) throw new UnsupportedSyntax(line.from, 'Nonrectangular table row');
+      if (!row) throw new DocumentContextRequired(line.from, 'Nonrectangular table row');
       rows.push(row);
       syntaxNodes += row.syntaxNodes;
       lexicalRows += Number(row.hasLexical);
@@ -409,7 +417,7 @@ export class BlockParser {
 
 function inlineRange(text: string, start: number, end: number, from: number, base: number, options: BlockOptions): readonly GreenNode[] {
   const parsed = parseInline(text, start, end, options);
-  if (!parsed) throw new UnsupportedSyntax(from + start, 'Inline syntax');
+  if (!parsed) throw new DocumentContextRequired(from + start, 'Inline syntax');
   return shiftNodes(parsed, from - base);
 }
 

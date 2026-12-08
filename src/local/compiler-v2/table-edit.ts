@@ -1,4 +1,4 @@
-import { parseTableDataRow, UnsupportedSyntax, type BlockOptions } from './block-parser';
+import { parseTableDataRow, DocumentContextRequired, type BlockOptions } from './block-parser';
 import type { SourceEdit, SyntaxRevision } from './revision';
 import { concatSequence, locateSequence, sequenceOf, sizeOfSequence, splitSequence, type Sequence } from './sequence';
 import type { SourceText } from './source-text';
@@ -42,7 +42,7 @@ export function editTableRow(
   try {
     next = parseTableDataRow({ from: rowStart, end, next: rowStart + width, text }, body.columns, options);
   } catch (error) {
-    if (!(error instanceof UnsupportedSyntax)) throw error;
+    if (!(error instanceof DocumentContextRequired)) throw error;
     return;
   }
   if (!next) return;

@@ -1,4 +1,4 @@
-import type { ParsedLocal } from '../parsing/parser-core';
+import type { ParsedLocal } from '../compiler-v2/document-parser';
 import {
   LOCAL_SYNTAX_VERSION,
   type Diagnostic,

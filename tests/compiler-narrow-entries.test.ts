@@ -9,6 +9,7 @@ import {
   createLocalCompileSession as implementationFactory,
 } from '../src/local/compilation/session/incremental';
 import { localCompileOptionsKey as implementationKey } from '../src/assemblies/default-options';
+import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
 import { localCompileCacheKey } from '../src/local';
 import { analyzeLocalSource as implementationAnalyze } from '../src/local/source/authoring';
 
@@ -21,14 +22,16 @@ const REUSABLE_SOURCE = [
 ].join('\n');
 
 describe('narrow compile session entry', () => {
-  it('re-exports the existing session implementation only', () => {
+  it('re-exports the compile sessions and option keys', () => {
     expect(Object.keys(sessionEntry).sort()).toEqual([
       'LocalCompileSession',
+      'createCompilerV2CompileSession',
       'createLocalCompileSession',
       'localCompileCacheKey',
       'localCompileOptionsKey',
     ]);
     expect(sessionEntry.createLocalCompileSession).toBe(implementationFactory);
+    expect(sessionEntry.createCompilerV2CompileSession).toBe(createCompilerV2CompileSession);
     expect(sessionEntry.LocalCompileSession).toBe(ImplementationSession);
     expect(sessionEntry.localCompileOptionsKey).toBe(implementationKey);
   });

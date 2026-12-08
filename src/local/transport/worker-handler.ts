@@ -52,9 +52,8 @@ export interface LocalCompileWorkerControl {
 
 export interface LocalCompileWorkerOptions {
   /**
-   * Session factory; defaults to the incremental V1 session. Supply
-   * `createCompilerV2CompileSession` (reactive-md) to compile through the V2
-   * parser first and fall back to V1 for unmigrated syntax.
+   * Session factory. Supply `createCompilerV2CompileSession` for the V2
+   * checkpoint strategy. Both built-in sessions use the same document grammar.
    */
   createSession?(): LocalWorkerCompileSession;
   /** Idle delay before session preparation; defaults to `LOCAL_COMPILE_PREPARATION_DELAY_MS`. */

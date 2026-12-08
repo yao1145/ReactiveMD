@@ -1,6 +1,6 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
-import type { LocalParserCapabilities } from './parser-capabilities';
+import type { LocalParserCapabilities } from '../parsing/parser-capabilities';
 import type {
   Diagnostic,
   LocalNode,
@@ -8,7 +8,7 @@ import type {
   LocalVersionDeclaration,
   SourceRange,
 } from '../types';
-import type { FastMarkdownContext, FastMarkdownPlan, InlinePlanLookup } from './fast-markdown';
+import type { FastMarkdownContext, FastMarkdownPlan, InlinePlanLookup } from '../parsing/fast-markdown';
 import type { LocalOptionCheck } from '../configuration/options-core';
 import { SourceContext } from '../source/source-context';
 import {
@@ -16,7 +16,7 @@ import {
   ParseWorkBudget,
   type ParseSessionCache,
   type ParseSessionCounters,
-} from './parse-budget';
+} from '../parsing/parse-budget';
 import {
   MAX_LOCAL_DIAGNOSTIC_LENGTH,
   MAX_LOCAL_DIAGNOSTICS,
@@ -28,7 +28,7 @@ import {
   renderLocalDiagnostic,
   type LocalDiagnosticDetails,
 } from '../configuration/diagnostics';
-import { markdownTreeFacts, parseMarkdownBlocks, type MarkdownStructure } from './markdown-blocks';
+import { markdownTreeFacts, parseMarkdownBlocks, type MarkdownStructure } from '../parsing/markdown-blocks';
 import {
   HTML_NAMES,
   LocalBudgetError,
@@ -36,18 +36,18 @@ import {
   MARK_OPEN,
   NATIVE_HTML_VOID,
   type DefinitionRange,
-} from './parser-internals';
-import { parsePlainParagraphs } from './plain-paragraphs';
-import { maskLeakingAuthorBody } from './author-markdown';
-import { scanInterpolationEnd } from './lexical';
+} from './document-internals';
+import { parsePlainParagraphs } from '../parsing/plain-paragraphs';
+import { maskLeakingAuthorBody } from '../parsing/author-markdown';
+import { scanInterpolationEnd } from '../parsing/lexical';
 import { localCodeUnitPrefix } from '../source/source-context';
-import { createRegionScanner, type DocumentHeaders } from './parser-region';
-import { createMarkdownConverter } from './parser-convert';
-import { createTagScanner } from './parser-tags';
-import { planRmdRecovery } from './rmd-recovery';
+import { createRegionScanner, type DocumentHeaders } from './document-region';
+import { createMarkdownConverter } from './document-markdown';
+import { createTagScanner } from './document-tags';
+import { planRmdRecovery } from '../parsing/rmd-recovery';
 import { HTML_VOID_ELEMENTS } from '../html/html-policy';
 import { normalizeComponent } from '../../contracts/component-kernel';
-import { hasMacroSourceDirective } from './source-revision';
+import { hasMacroSourceDirective } from '../parsing/source-revision';
 
 const MACRO_STRUCTURE = normalizeComponent({ name: 'macro', form: 'container', props: {} });
 const USE_STRUCTURE = normalizeComponent({ name: 'use', form: 'leaf', props: {} });
@@ -197,7 +197,7 @@ export function normalizeSourceRanges(
 }
 
 /** A lexical pass shields code before recognizing local tags, interpolation and math. */
-export function parseLocalCore(
+export function parseDocumentSyntax(
   source: string,
   optionCheck: LocalOptionCheck,
   context?: SourceContext,

@@ -20,7 +20,7 @@ export interface GreenNode extends Omit<Readonly<LocalNode>, 'id' | 'range' | 'c
   readonly align?: Readonly<NonNullable<LocalNode['align']>>;
   /** ReactiveMD nodes reserve their legacy IDs before their enclosing Markdown. */
   readonly lexical?: true;
-  /** V1 allocates the body paragraph before unwrapping it for an inline component. */
+  /** Reserve the body paragraph ID before unwrapping it for an inline component. */
   readonly discardedParagraph?: boolean;
   readonly lang?: string | null;
   readonly start?: number | null;

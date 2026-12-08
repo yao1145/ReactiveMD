@@ -1,5 +1,5 @@
 import type { NormalizedComponent } from '../../contracts/component-kernel';
-import type { LocalParserHtmlCapability } from './parser-capabilities';
+import type { LocalParserHtmlCapability } from '../parsing/parser-capabilities';
 import { SourceContext } from '../source/source-context';
 import {
   HTML_NAMES,
@@ -9,7 +9,7 @@ import {
   type RegionOptions,
   type RegionResult,
   type Token,
-} from './parser-internals';
+} from './document-internals';
 import type { LocalNode } from '../types';
 import {
   HTML_INLINE_NODE_TYPES,
@@ -21,12 +21,12 @@ import {
   isHtmlAttributeNameAllowed,
   isValidHtmlAttributeValue,
 } from '../html/html-policy';
-import { normalizeFootnoteIdentifier } from './footnotes';
+import { normalizeFootnoteIdentifier } from '../parsing/footnotes';
 import { HTML_TABLE_NAMES } from '../html/html-table-names';
-import { scanHtmlAttributes } from './html-attributes';
+import { scanHtmlAttributes } from '../parsing/html-attributes';
 import { LOCAL_HTML_ALIGN_ELEMENTS } from '../../contracts/html-names';
 import { normalizeHtmlDetailsChildren } from '../html/html-details';
-import { scanInterpolationEnd } from './lexical';
+import { scanInterpolationEnd } from '../parsing/lexical';
 
 interface HtmlNodeContext {
   footnote: boolean;

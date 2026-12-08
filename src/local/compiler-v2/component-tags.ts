@@ -12,7 +12,7 @@ export interface ComponentTag {
   readonly attrs: Readonly<Record<string, string>>;
 }
 
-/** Single physical-line component tags use the same interpolation quoting rule as V1. */
+/** Read a single physical-line component tag with interpolation-aware quoting. */
 export function componentTag(text: string, allowTail = false): ComponentTag | undefined {
   const prefix = TAG.exec(text);
   if (!prefix || prefix[2].length > 128) return;

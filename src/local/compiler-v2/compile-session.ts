@@ -1,125 +1,107 @@
-import { createLocalCompileSession, type LocalIncrementalStats } from '../compilation/session/incremental';
+import { localCompileOptionsKey, readLocalCompileOptions } from '../../assemblies/default-options';
+import type { LocalIncrementalStats } from '../compilation/session/incremental';
+import { invalidSourcePhaseResult, optionSourcePhase, readSourcePhase, withFinalStatus } from '../compilation/session/source-phase';
+import type { LocalWorkerCompileSession } from '../compilation/session/worker-session';
 import { sourceChange } from '../source/source-change';
 import { plainCompiledData } from '../transport/compiled-data';
-import type { LocalWorkerCompileSession } from '../compilation/session/worker-session';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
-import { createCompilerV2SharedSession, type CompilerV2Result, type CompilerV2Session } from './compiler';
+import { createCompilerV2SharedSession, type CompilerV2Session } from './compiler';
 
-type SupportedResult = Extract<CompilerV2Result, { supported: true }>;
-
-function statsOf(compiled: SupportedResult): LocalIncrementalStats {
-  const { parsedSpans, reusedSpans, scannedCodeUnits } = compiled.work;
-  return {
-    mode: parsedSpans === 0 ? 'cached' : reusedSpans > 0 ? 'incremental' : 'full',
-    totalBlocks: parsedSpans + reusedSpans,
-    compiledBlocks: parsedSpans,
-    reusedBlocks: reusedSpans,
-    compiledCharacters: scannedCodeUnits,
-  };
+interface Snapshot {
+  readonly parser: CompilerV2Session;
+  readonly key: string;
+  readonly observer: LocalCompileOptions['observer'];
+  source: string;
+  result?: LocalCompileResult;
+  blocks: number;
 }
 
-/** The phase declared on the options object; anything else keeps legacy semantics. */
-function declaredPhase(options: LocalCompileOptions | undefined): LocalSourcePhase | undefined {
-  try {
-    const value = (options as { sourcePhase?: unknown } | undefined)?.sourcePhase;
-    return value === 'streaming' || value === 'final' ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
+const emptyStats: LocalIncrementalStats = {
+  mode: 'full', totalBlocks: 0, compiledBlocks: 0, reusedBlocks: 0, compiledCharacters: 0,
+};
 
-function recovered(result: Extract<LocalCompileResult, { ok: true }>): boolean {
-  return Object.hasOwn(result, 'recoveries') && result.recoveries !== undefined;
-}
-
-/**
- * Worker session that compiles through the V2 parser and falls back to the
- * incremental V1 session for syntax V2 has not migrated yet (or for snapshots
- * V2 declines, such as streaming and traced compiles).
- */
-export function createCompilerV2CompileSession(): LocalWorkerCompileSession {
-  let parser: CompilerV2Session | undefined;
-  let parsedSource = '';
-  let fallback: ReturnType<typeof createLocalCompileSession> | undefined;
+/** One V2 syntax session per document, with independent streaming and final revisions. */
+export function createCompilerV2CompileSession(): LocalWorkerCompileSession & {
+  compileShared(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult;
+} {
+  let final: Snapshot | undefined;
+  let streaming: Snapshot | undefined;
   let disposed = false;
-  let lastStats: LocalIncrementalStats = {
-    mode: 'full', totalBlocks: 0, compiledBlocks: 0, reusedBlocks: 0, compiledCharacters: 0,
-  };
+  let lastStats = emptyStats;
 
-  /** `null` means "not handled by V2"; the caller compiles through V1. */
-  function compileV2(source: string, options?: LocalCompileOptions): LocalCompileResult | null {
-    // Host callbacks cannot cross the worker boundary, but a direct caller may
-    // still attach an observer; tracing only exists on the V1 pipeline.
-    if (options?.observer !== undefined) return null;
-    let compiled: CompilerV2Result;
-    try {
-      if (parser === undefined) {
-        parser = createCompilerV2SharedSession(source, options);
-        parsedSource = source;
-        compiled = parser.compile();
-      } else if (parsedSource === source) {
-        compiled = parser.compile();
-      } else {
-        const edit = sourceChange(parsedSource, source);
-        parsedSource = source;
-        compiled = parser.edit(edit.from, edit.oldTo, source.slice(edit.from, edit.newTo));
-      }
-    } catch {
-      // A session in an unknown state must not poison later revisions.
-      parser = undefined;
-      return null;
+  function compileShared(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult {
+    if (disposed) throw new Error('Local compile session is disposed');
+    if (phase !== undefined && readSourcePhase(phase) === undefined) return invalidSourcePhaseResult();
+
+    const optionPhase = optionSourcePhase(options);
+    const effective = phase ?? optionPhase;
+    const isStreaming = effective === 'streaming';
+    const adjusted = effective === 'final' && optionPhase === 'streaming'
+      ? { ...options, sourcePhase: 'final' as const }
+      : options;
+    // Validate before checking a semantic cache key. For example, unknown
+    // limit names are absent from that key but still produce diagnostics.
+    const cacheable = typeof source === 'string' && (adjusted === undefined || readLocalCompileOptions(adjusted).ok);
+    const key = cacheable ? localCompileOptionsKey(adjusted) : '';
+    const observer = adjusted?.observer;
+    let snapshot = cacheable ? (isStreaming ? streaming : final) : undefined;
+    if (!snapshot || snapshot.key !== key || snapshot.observer !== observer) {
+      snapshot = {
+        source, key, observer, blocks: 0,
+        parser: createCompilerV2SharedSession(source, adjusted, effective ?? 'final'),
+      };
+    } else if (snapshot.source === source && snapshot.result?.ok) {
+      const blocks = snapshot.blocks;
+      lastStats = { mode: isStreaming ? 'streaming' : 'cached', totalBlocks: blocks,
+        compiledBlocks: 0, reusedBlocks: isStreaming ? 0 : blocks, compiledCharacters: 0 };
+      return withFinalStatus(snapshot.result, effective);
     }
-    if (!compiled.supported) return null;
-    lastStats = statsOf(compiled);
-    return compiled.result;
+
+    let compiled;
+    try {
+      if (snapshot.source === source) compiled = snapshot.parser.compile();
+      else {
+        const edit = sourceChange(snapshot.source, source);
+        compiled = snapshot.parser.edit(edit.from, edit.oldTo, source.slice(edit.from, edit.newTo));
+        snapshot.source = source;
+      }
+    } catch (error) {
+      if (isStreaming) streaming = undefined;
+      else final = undefined;
+      throw error;
+    }
+    if (cacheable) {
+      if (isStreaming) streaming = snapshot;
+      else final = snapshot;
+    }
+
+    const { parsedSpans, reusedSpans, scannedCodeUnits } = compiled.work;
+    snapshot.result = compiled.result;
+    snapshot.blocks = parsedSpans + reusedSpans;
+    lastStats = {
+      mode: isStreaming ? 'streaming' : parsedSpans === 0 && scannedCodeUnits === 0
+        ? 'cached' : reusedSpans > 0 ? 'incremental' : 'full',
+      totalBlocks: snapshot.blocks,
+      compiledBlocks: parsedSpans,
+      reusedBlocks: isStreaming ? 0 : reusedSpans,
+      compiledCharacters: scannedCodeUnits,
+    };
+    return withFinalStatus(compiled.result, effective);
   }
 
-  function compileResult(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult {
-    if (disposed) throw new Error('Local compile session is disposed');
-    const declared = phase === undefined ? declaredPhase(options) : phase;
-    // An unspecified phase keeps the historical legacy-final semantics; only
-    // streaming snapshots and unmigrated syntax reach the V1 fallback.
-    if (declared === undefined || declared === 'final') {
-      const compiled = compileV2(source, options);
-      if (compiled !== null) {
-        // Legacy calls keep the historical result shape without a status field.
-        if (declared === undefined) return compiled;
-        return compiled.ok
-          ? { ...compiled, status: recovered(compiled) ? 'recovered' : 'valid' }
-          : { ...compiled, status: 'failed' };
-      }
-    }
-    fallback ??= createLocalCompileSession();
-    const result = fallback.compileShared(source, options, phase);
-    lastStats = fallback.stats;
-    return result;
+  function clear(): void {
+    final = streaming = undefined;
+    lastStats = emptyStats;
   }
 
   return {
-    compile(source, options, phase) {
-      return plainCompiledData(compileResult(source, options, phase));
-    },
-    compileShared(source, options, phase) {
-      return compileResult(source, options, phase);
-    },
-    get stats() {
-      return { ...lastStats };
-    },
-    clear() {
-      parser = undefined;
-      parsedSource = '';
-      fallback?.dispose();
-      fallback = undefined;
-    },
+    compile: (source, options, phase) => plainCompiledData(compileShared(source, options, phase)),
+    compileShared,
+    get stats() { return { ...lastStats }; },
+    clear,
     dispose() {
+      clear();
       disposed = true;
-      parser = undefined;
-      try {
-        fallback?.dispose();
-      } catch {
-        /* a disposed session is already unusable */
-      }
-      fallback = undefined;
     },
   };
 }

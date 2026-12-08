@@ -32,7 +32,7 @@ function delimiterAt(
   text: string, from: number, to: number, start: number, end: number,
   marker: Delimiter['marker'], piece: number, afterInterpolation: boolean, gfm: boolean,
 ): Delimiter {
-  // V1 exposes interpolation as a value boundary when it touches * or _.
+  // Interpolation acts as a value boundary when it touches * or _.
   const before = from <= start ? '' : marker !== '~' && afterInterpolation ? 'a' : text[from - 1];
   const after = to >= end ? '' : marker !== '~' && text.startsWith('{{', to) ? 'a' : text[to];
   const beforeSpace = !before || whitespace.test(before);
@@ -95,7 +95,7 @@ function readEntity(text: string, from: number, end: number): GreenNode | undefi
   let value = namedEntities.get(match[3]);
   if (match[1] || match[2]) {
     const point = match[1] ? Number(match[1]) : Number.parseInt(match[2], 16);
-    // Let the fallback recover invalid controls, surrogates and noncharacters.
+    // The document grammar normalizes invalid controls, surrogates and noncharacters.
     if (point < 0x20 || (point >= 0x7f && point <= 0x9f)
       || (point >= 0xd800 && point <= 0xdfff) || (point >= 0xfdd0 && point <= 0xfdef)
       || (point & 0xffff) >= 0xfffe || point > 0x10ffff) return;
@@ -234,8 +234,8 @@ export function parseInline(text: string, start: number, end: number, options: I
       const width = current === '$' ? 1 : 2;
       if (to > cursor + width) {
         const value = text.slice(cursor + width, to - width);
-        // Math uses punctuation-shaped placeholders in V1. Adjacent
-        // delimiters and currency-like formulas need its full context.
+        // Adjacent delimiters and currency-like formulas depend on document
+        // grammar rules for math inside Markdown.
         if (value.length > maximumMathLength || /[*_~]/.test(text[cursor - 1] ?? '')
           || /[*_~]/.test(text[to] ?? '')
           || (current === '$' && /\s$/.test(value) && /^\d[\d.,]*(?:[，、；：。！？]|[.,;:!?]\s|\s+(?:and|or|to|each|per|for)\b)/i.test(value))) return;

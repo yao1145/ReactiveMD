@@ -1,4 +1,4 @@
-import { parseLocalCore, type ParsedLocal } from '../parsing/parser-core';
+import { parseDocumentSyntax, type ParsedLocal } from '../compiler-v2/document-parser';
 import {
   LOCAL_SYNTAX_VERSION,
   type LocalCompileOptions,
@@ -25,6 +25,24 @@ type LiteralRangeParser = {
   ): ParsedLocal;
 };
 
+export function invalidOptionsResult(optionCheck: Extract<LocalOptionCheck, { ok: false }>): LocalCompileResult {
+  return {
+    ok: false,
+    diagnostics: [{
+      code: 'local.options.invalid',
+      message: optionCheck.message,
+      severity: 'error',
+      phase: 'host',
+      recoverable: false,
+      range: { start: 0, end: 0 },
+      line: 1,
+      column: 1,
+      messageKey: optionCheck.key,
+      ...(optionCheck.detail === undefined ? {} : { params: { detail: optionCheck.detail } }),
+    }],
+  };
+}
+
 export function compileLocalCore(
   source: string,
   options: LocalCompileOptions | undefined,
@@ -35,8 +53,8 @@ export function compileLocalCore(
   literalRanges?: readonly SourceRange[],
 ): LocalCompileResult {
   if (typeof source !== 'string' || source.length > MAX_LOCAL_DOCUMENT_LENGTH) {
-    // Source shape diagnostics come from the reference parser.
-    const shape = parseLocalCore(source, optionCheck);
+    // Keep source-shape diagnostics consistent with direct syntax queries.
+    const shape = parseDocumentSyntax(source, optionCheck);
     return {
       ok: false,
       diagnostics: shape.diagnostics,
@@ -50,7 +68,7 @@ export function compileLocalCore(
     optionCheck,
     (input, context, ranges) => services?.parser
       ? (services.parser as LiteralRangeParser).parse(input, options, context, services.rowPlans, ranges)
-      : parseLocalCore(input, optionCheck, context, undefined, undefined, ranges),
+      : parseDocumentSyntax(input, optionCheck, context, undefined, undefined, ranges),
     services,
     capture,
     mark,

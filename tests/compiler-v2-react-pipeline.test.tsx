@@ -32,9 +32,9 @@ describe('experimental V2 source-to-render entry', () => {
     }
   });
 
-  it('renders references through the compatibility parser when V2 declines the syntax', () => {
+  it('renders reference links through the V2 source entry', () => {
     const source = 'Open [the site][1].\n\n[1]: https://example.com';
-    expect(compileV2(source).supported).toBe(false);
+    expect(compileV2(source).result.ok).toBe(true);
     const rendered = renderToStaticMarkup(<LocalReactiveDocumentV2 source={source} />);
     expect(rendered).toBe(renderToStaticMarkup(<LocalReactiveDocument source={source} />));
     expect(rendered).toContain('the site');

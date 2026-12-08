@@ -6,11 +6,11 @@ import type {
   LocalVersionDeclaration,
   SourceRange,
 } from '../types';
-import { ParseWorkBudget } from './parse-budget';
+import { ParseWorkBudget } from '../parsing/parse-budget';
 import type { NormalizedComponent } from '../../contracts/component-kernel';
-import type { LocalParserCapabilities, LocalParserHtmlCapability } from './parser-capabilities';
+import type { LocalParserCapabilities, LocalParserHtmlCapability } from '../parsing/parser-capabilities';
 import { MappedSource, SourceContext } from '../source/source-context';
-import type { ParserWork } from './parser-core';
+import type { ParserWork } from './document-parser';
 import {
   BLOCK_HTML_RESULTS,
   HTML_NAMES,
@@ -24,20 +24,20 @@ import {
   type RegionOptions,
   type RegionResult,
   type Token,
-} from './parser-internals';
-import type { createTagScanner } from './parser-tags';
-import { markdownTreeFacts } from './markdown-blocks';
+} from './document-internals';
+import type { createTagScanner } from './document-tags';
+import { markdownTreeFacts } from '../parsing/markdown-blocks';
 import { HTML_RAW_TEXT_ELEMENTS, HTML_VOID_ELEMENTS, htmlCommentEnd } from '../html/html-policy';
-import { EXTENDED_HTML_NAMES, opaqueHtmlClose } from './author-markdown';
+import { EXTENDED_HTML_NAMES, opaqueHtmlClose } from '../parsing/author-markdown';
 import { LOCAL_SYNTAX_VERSION } from '../types';
-import { SOURCE_REVISION } from './source-revision';
+import { SOURCE_REVISION } from '../parsing/source-revision';
 import {
   isThemeTagAt,
   skipThemePrefix,
   standaloneTheme,
   themeNameFrom,
   themeTagAt,
-} from './theme-declaration';
+} from '../parsing/theme-declaration';
 import { HTML_TABLE_NAMES } from '../html/html-table-names';
 import { closestName } from '../../contracts/schema-core';
 

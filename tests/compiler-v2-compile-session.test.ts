@@ -13,10 +13,10 @@ import {
   type LocalCompileWorkerScope,
 } from '../src/local/transport/worker';
 
-function v1Result(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult {
+function freshResult(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult {
   const session = createLocalCompileSession();
   try {
-    return session.compileShared(source, options, phase);
+    return session.compile(source, options, phase);
   } finally {
     session.dispose();
   }
@@ -36,24 +36,24 @@ const source = [
 const edited = source.replace('Current headcount: {{ people }}.', 'The current headcount is {{ people }}.');
 
 describe('compiler V2 worker session', () => {
-  it('matches the V1 session for legacy and explicit-final compiles', () => {
+  it('matches a fresh session for implicit and explicit final compiles', () => {
     const session = createCompilerV2CompileSession();
     try {
-      expect(session.compileShared!(source)).toStrictEqual(v1Result(source));
-      expect(session.compileShared!(source, undefined, 'final')).toStrictEqual(v1Result(source, undefined, 'final'));
+      expect(session.compile(source)).toStrictEqual(freshResult(source));
+      expect(session.compile(source, undefined, 'final')).toStrictEqual(freshResult(source, undefined, 'final'));
     } finally {
       session.dispose();
     }
   });
 
-  it('reuses blocks across edits and still matches a fresh V1 compile', () => {
+  it('reuses blocks across edits and still matches a fresh compile', () => {
     const session = createCompilerV2CompileSession();
     try {
       session.compileShared!(source);
       expect(session.stats.mode).toBe('full');
       session.compileShared!(source);
       expect(session.stats.mode).toBe('cached');
-      expect(session.compileShared!(edited)).toStrictEqual(v1Result(edited));
+      expect(session.compileShared!(edited)).toStrictEqual(freshResult(edited));
       expect(session.stats.mode).toBe('incremental');
       expect(session.stats.reusedBlocks).toBeGreaterThan(0);
     } finally {
@@ -61,22 +61,53 @@ describe('compiler V2 worker session', () => {
     }
   });
 
-  it('falls back to V1 for unmigrated syntax and picks V2 up again afterwards', () => {
+  it('compiles document-scoped syntax and caches the resulting revision', () => {
     const session = createCompilerV2CompileSession();
-    const unsupported = 'First line\n<badge>Ready</badge>';
+    const complex = 'First line\n<badge>Ready</badge> [site][ref].\n\n[ref]: /guide';
     try {
-      expect(session.compileShared!(unsupported)).toStrictEqual(v1Result(unsupported));
-      expect(session.compileShared!(source)).toStrictEqual(v1Result(source));
+      const first = session.compileShared(complex);
+      expect(first).toStrictEqual(freshResult(complex));
+      expect(session.compileShared(complex)).toBe(first);
+      expect(session.stats).toMatchObject({ mode: 'cached', compiledCharacters: 0 });
+      expect(session.compileShared(source)).toStrictEqual(freshResult(source));
     } finally {
       session.dispose();
     }
   });
 
-  it('leaves streaming snapshots to the V1 session', () => {
+  it('stabilizes streaming snapshots without replacing the final revision', () => {
     const session = createCompilerV2CompileSession();
+    const partial = source + '\n\n<card> {{ pending';
     try {
-      expect(session.compileShared!(source, undefined, 'streaming'))
-        .toStrictEqual(v1Result(source, undefined, 'streaming'));
+      const final = session.compileShared(source);
+      expect(session.compile(partial, undefined, 'streaming')).toStrictEqual(freshResult(partial, undefined, 'streaming'));
+      expect(session.compile(partial, { sourcePhase: 'streaming' })).toMatchObject({ ok: true, status: 'partial' });
+      expect(session.stats).toMatchObject({ mode: 'streaming', compiledCharacters: 0 });
+      expect(session.compileShared(source)).toBe(final);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it('revalidates options and phase on the same source', () => {
+    const session = createCompilerV2CompileSession();
+    const invalidPhase = 'undefined' as LocalSourcePhase;
+    try {
+      expect(session.compile(source).ok).toBe(true);
+      expect(session.compile(source, { sourcePhase: invalidPhase })).toMatchObject({
+        ok: false, diagnostics: [{ messageKey: 'local.options.invalid.source-phase' }],
+      });
+      expect(session.compile(source, undefined, invalidPhase)).toMatchObject({ ok: false, status: 'failed' });
+      expect(session.compile(source, { sourcePhase: 'streaming' }, 'final')).toMatchObject({ ok: true, status: 'valid' });
+      const options = { limits: { maxParseWork: 2 } };
+      expect(session.compile(source, options)).toStrictEqual(freshResult(source, options));
+      expect(session.compile(source, options)).toMatchObject({ ok: false, diagnostics: [{ code: 'local.budget' }] });
+      expect(session.compile(source).ok).toBe(true);
+      expect(session.compile(source, { limits: {} }).ok).toBe(true);
+      const unknownLimit = { limits: { maxUnknown: 1 } } as unknown as LocalCompileOptions;
+      expect(session.compile(source, unknownLimit)).toMatchObject({
+        ok: false, diagnostics: [{ code: 'local.options.invalid' }],
+      });
     } finally {
       session.dispose();
     }
@@ -86,6 +117,19 @@ describe('compiler V2 worker session', () => {
     const session = createCompilerV2CompileSession();
     session.dispose();
     expect(() => session.compileShared!(source)).toThrow(/disposed/);
+  });
+
+  it('reports a malformed source without disturbing the retained document', () => {
+    const session = createCompilerV2CompileSession();
+    try {
+      const before = session.compileShared(source);
+      expect(session.compile(null as unknown as string, undefined, 'final')).toMatchObject({
+        ok: false, status: 'failed', diagnostics: [{ messageKey: 'local.parse.source' }],
+      });
+      expect(session.compileShared(source)).toBe(before);
+    } finally {
+      session.dispose();
+    }
   });
 });
 
@@ -109,32 +153,35 @@ function requestEvent(data: unknown): MessageEvent {
 }
 
 describe('compile worker driven by the V2 session', () => {
-  it('answers full requests and patch edits with the same results as V1', () => {
+  it.each([
+    { before: source, after: edited },
+    { before: 'See [guide][ref].\n\n[ref]: /guide', after: 'See [guide][ref].\n\n[ref]: /updated' },
+  ])('answers full requests and patch edits for $before', ({ before, after }) => {
     const scope = createScope();
     const control = startLocalCompileWorker(scope, { createSession: createCompilerV2CompileSession });
     try {
-      scope.onmessage!(requestEvent({ id: 1, source, protocol: LOCAL_RESULT_PATCH_PROTOCOL }));
+      scope.onmessage!(requestEvent({ id: 1, source: before, protocol: LOCAL_RESULT_PATCH_PROTOCOL }));
       const first = scope.responses[0];
       expect(first.ok).toBe(true);
       if (!first.ok) return;
       const firstResponse = first as { result: LocalCompileResult; revision?: number };
-      expect(firstResponse.result).toStrictEqual(v1Result(source));
+      expect(firstResponse.result).toStrictEqual(freshResult(before));
 
       scope.onmessage!(requestEvent({
         id: 2,
         protocol: LOCAL_RESULT_PATCH_PROTOCOL,
         baseRevision: firstResponse.revision,
         revision: (firstResponse.revision ?? 0) + 1,
-        edit: diffSourceEdit(source, edited),
+        edit: diffSourceEdit(before, after),
       }));
       const second = scope.responses[1];
       expect(second.ok).toBe(true);
       if (!second.ok) return;
       const secondResponse = second as { result?: LocalCompileResult; patch?: Parameters<typeof applyLocalResultPatch>[1] };
       if (secondResponse.patch) {
-        expect(applyLocalResultPatch(firstResponse.result, secondResponse.patch)).toStrictEqual(v1Result(edited));
+        expect(applyLocalResultPatch(firstResponse.result, secondResponse.patch)).toStrictEqual(freshResult(after));
       } else if (secondResponse.result) {
-        expect(secondResponse.result).toStrictEqual(v1Result(edited));
+        expect(secondResponse.result).toStrictEqual(freshResult(after));
       } else {
         throw new Error('The patch response carried neither a patch nor a result');
       }

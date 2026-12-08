@@ -154,8 +154,10 @@ async function bundleTo(rolldown, checkout, input, name, directory) {
     const { output } = await bundle.write({ file, format: 'esm', minify: false, codeSplitting: false });
     if (name === 'v2') {
       const modules = output.flatMap(item => item.type === 'chunk' ? Object.keys(item.modules) : []);
-      const legacy = modules.filter(id => /(?:\/node_modules\/(?:@lezer\/markdown|micromark[^/]*|remark-[^/]+)\/|\/src\/local\/parsing\/(?:parser-core|parser-convert|parser-region|parser-standard|fast-markdown)\.ts$)/.test(id.replaceAll('\\', '/')));
-      assert.deepEqual(legacy, [], 'V2 runtime bundle must stay independent of the V1 Markdown parser');
+      const normalized = modules.map(id => id.replaceAll('\\', '/'));
+      assert.ok(normalized.some(id => id.endsWith('/src/local/compiler-v2/document-parser.ts')));
+      assert.ok(normalized.every(id => !id.endsWith('/src/local/compilation/session/incremental.ts')),
+        'The V2 compiler bundle must compile independently of the block-index session');
     }
   } finally {
     await bundle.close();

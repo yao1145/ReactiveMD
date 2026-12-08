@@ -1,41 +1,47 @@
-import { readLocalCompileOptionsWithCapabilities } from '../../assemblies/default-option-check';
+import { readLocalCompileOptions } from '../../assemblies/default-options';
 import { getLocalComponentDefinition } from '../../assemblies/default-registry';
 import { DEFAULT_MAX_LOCAL_PARSE_WORK, MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
 import { inheritControlRevision, markControlRevision } from '../compilation/control-revision';
 import { inheritPresentationRevision, markPresentationRevision } from '../compilation/presentation-revision';
 import { editControlLabel } from '../compilation/session/control-label-edit';
 import { compileLocalWithParser } from '../compilation/compiler-pipeline';
+import { compileLocalCore, invalidOptionsResult } from '../compilation/compiler-core';
+import { compileLocalRecoveringTracked, compileLocalStreamingTracked } from '../compilation/streaming';
 import { compilerComponentConfigKey } from '../configuration/options-core';
-import { NO_PARSER_CAPABILITIES } from '../parsing/parser-capabilities';
+import { LocalParseSession } from '../parsing/parse-session';
 import { LocalSemanticCache } from '../compilation/session/semantic-cache';
 import { compilePlotFormula, implicitGridSize, plotFormulaKind } from '../evaluation/math/latex';
+import { sanitizeLocalHtmlFragment } from '../html/html';
 import { sourceChange } from '../source/source-change';
 import { plainCompiledData } from '../transport/compiled-data';
-import type { LocalCompileOptions, LocalCompileResult } from '../types';
-import { UnsupportedSyntax, type BlockOptions } from './block-parser';
+import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
+import { DocumentContextRequired, type BlockOptions } from './block-parser';
 import { parseRevision, unchangedWork, type SourceEdit, type SyntaxRevision, type SyntaxWork } from './revision';
 import { isFlatControlSnapshot, publishFlatControls } from './control-label';
+import type { ParsedLocal } from './document-parser';
 import { editNestedControlLabel, nestedNumericControls } from './nested-control-label';
 import { SourceText } from './source-text';
 import { lowerSyntax } from './syntax';
 import { StaticMarkdownPublisher } from './static-markdown';
 import { proseSnapshot, publishReusedProse, reuseAfterProseEdit, type ProseSnapshot } from './semantic-reuse';
 
-export type CompilerV2Result =
-  | { readonly supported: true; readonly result: LocalCompileResult; readonly work: SyntaxWork & {
-      readonly semantics: 'static' | 'evaluated' | 'reused';
-    } }
-  | { readonly supported: false; readonly offset: number; readonly reason: string };
+export interface CompilerV2Result {
+  readonly supported: true;
+  readonly result: LocalCompileResult;
+  readonly work: SyntaxWork & {
+    readonly scope?: 'document';
+    readonly semantics: 'static' | 'evaluated' | 'reused';
+  };
+}
 
 export interface CompilerV2Session {
   compile(): CompilerV2Result;
   edit(from: number, to: number, insert: string): CompilerV2Result;
 }
 
-const unsupported = (offset: number, reason: string): CompilerV2Result => ({ supported: false, offset, reason });
-let defaultOptions: ReturnType<typeof readLocalCompileOptionsWithCapabilities> | undefined;
+let defaultOptions: ReturnType<typeof readLocalCompileOptions> | undefined;
 
-/** Experimental source entry. A successful parse always comes from the V2 syntax tree. */
+/** Compile a document through the V2 grammar. */
 export function compileV2(source: string, options?: LocalCompileOptions): CompilerV2Result {
   return createSession(source, options, false).compile();
 }
@@ -45,16 +51,28 @@ export function createCompilerV2Session(source: string, options?: LocalCompileOp
 }
 
 /** Internal rendering session. The consumer treats every publication as immutable. */
-export function createCompilerV2SharedSession(source: string, options?: LocalCompileOptions): CompilerV2Session {
-  return createSession(source, options, true, true);
+export function createCompilerV2SharedSession(
+  source: string,
+  options?: LocalCompileOptions,
+  preview?: LocalSourcePhase,
+): CompilerV2Session {
+  return createSession(source, options, true, true, preview);
 }
 
-function createSession(initial: string, input: LocalCompileOptions | undefined, retain: boolean, shared = false): CompilerV2Session {
+function createSession(
+  initial: string,
+  input: LocalCompileOptions | undefined,
+  retain: boolean,
+  shared = false,
+  preview?: LocalSourcePhase,
+): CompilerV2Session {
   const checked = input === undefined
-    ? defaultOptions ??= readLocalCompileOptionsWithCapabilities(undefined, NO_PARSER_CAPABILITIES)
-    : readLocalCompileOptionsWithCapabilities(input, NO_PARSER_CAPABILITIES);
-  const options = input ? Object.freeze({ ...input }) : undefined;
-  const blockOptions: BlockOptions | undefined = !checked.ok ? undefined : {
+    ? defaultOptions ??= readLocalCompileOptions(undefined)
+    : readLocalCompileOptions(input);
+  const options = checked.ok && input ? Object.freeze({ ...input }) : input;
+  const blockOptions: BlockOptions | undefined = !checked.ok || checked.sourcePhase === 'streaming' || preview === 'streaming'
+    || checked.maxParseWork !== DEFAULT_MAX_LOCAL_PARSE_WORK || options?.embedding !== undefined
+    || options?.observer !== undefined || (preview && !checked.strict) ? undefined : {
     markdownBreaks: checked.markdownBreaks,
     gfm: true,
     maxMarkdownDepth: checked.maxMarkdownDepth,
@@ -64,8 +82,11 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
   const staticPublisher = checked.ok && options?.embedding === undefined
     ? new StaticMarkdownPublisher(checked.config || !options?.hostComponents ? compilerComponentConfigKey(checked) : undefined)
     : undefined;
-  let source = SourceText.from(initial);
+  const invalidSource = typeof initial === 'string' ? undefined : { value: initial };
+  let source = SourceText.from(invalidSource ? '' : initial);
   let revision: SyntaxRevision | undefined;
+  let documentResult: CompilerV2Result | undefined;
+  let documentParser: LocalParseSession | undefined;
   let retainedSemantics: LocalSemanticCache | undefined;
   let retainedProse: ProseSnapshot | undefined;
   let retainedControls: Extract<LocalCompileResult, { ok: true }> | undefined;
@@ -79,14 +100,67 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
     return { supported: true, result: shared ? result : publishFlatControls(result), work: { ...work, semantics } };
   }
 
+  function compileOptionsCheckedDocument(text: string, parser?: LocalParseSession): {
+    result: LocalCompileResult;
+    parsed?: ParsedLocal;
+  } {
+    if (!checked.ok) return { result: invalidOptionsResult(checked) };
+    const semantic = semanticServices();
+    let parsed: ParsedLocal | undefined;
+    const result = compileLocalCore(text, options, checked, { ...semantic, parser }, tree => { parsed = tree; });
+    return { result, parsed };
+  }
+
+  function semanticServices() {
+    const semantic = retain ? retainedSemantics ??= new LocalSemanticCache() : new LocalSemanticCache();
+    if (checked.ok) semantic.begin(checked.componentConfigKey);
+    return {
+      semantic,
+      display: (value: string, block: boolean) => semantic.display(value, block),
+      htmlFragment: sanitizeLocalHtmlFragment,
+      plotMath: { kind: plotFormulaKind, gridSize: implicitGridSize, compile: compilePlotFormula },
+    };
+  }
+
+  function compileDocument(): CompilerV2Result {
+    if (documentResult) {
+      const { work, result } = documentResult;
+      return {
+        supported: true, result: shared ? result : plainCompiledData(result),
+        work: { scope: 'document', semantics: 'reused', reparsedFrom: 0, reparsedTo: 0,
+          scannedCodeUnits: 0, parsedSpans: 0, reusedSpans: work.parsedSpans },
+      };
+    }
+    const text = invalidSource ? invalidSource.value : source.toString();
+    const services = retain && checked.ok ? {
+      parser: documentParser ??= new LocalParseSession(),
+      semantic: retainedSemantics ??= new LocalSemanticCache(),
+    } : undefined;
+    const collectPerformance = options?.observer?.onTrace !== undefined;
+    const compiled = preview === 'streaming'
+      ? compileLocalStreamingTracked(text, options, services, collectPerformance)
+      : preview && checked.ok && !checked.strict
+        ? compileLocalRecoveringTracked(text, options, services, collectPerformance)
+        : compileOptionsCheckedDocument(text, services?.parser);
+    const outcome: CompilerV2Result = {
+      supported: true, result: plainCompiledData(compiled.result),
+      work: { scope: 'document', semantics: 'evaluated', reparsedFrom: 0, reparsedTo: source.length,
+        scannedCodeUnits: source.length, parsedSpans: compiled.parsed?.nodes.length ?? 0, reusedSpans: 0 },
+    };
+    if (retain && checked.ok) {
+      documentResult = outcome;
+      if (!shared) return { ...outcome, result: plainCompiledData(outcome.result) };
+    }
+    return outcome;
+  }
+
   function run(
     previous?: SyntaxRevision, edit?: SourceEdit, before?: ProseSnapshot, controls?: typeof retainedControls,
     nested?: typeof retainedNested,
   ): CompilerV2Result {
-    if (!checked.ok || !blockOptions) return unsupported(0, 'Compile options');
-    if (checked.sourcePhase === 'streaming') return unsupported(0, 'Streaming source phase');
-    if (checked.maxParseWork !== DEFAULT_MAX_LOCAL_PARSE_WORK) return unsupported(0, 'Custom parser work budget');
-    if (source.length > MAX_LOCAL_DOCUMENT_LENGTH) return unsupported(0, 'Maximum document length');
+    if (invalidSource || !checked.ok || !blockOptions || source.length > MAX_LOCAL_DOCUMENT_LENGTH || documentResult) {
+      return compileDocument();
+    }
     let work: SyntaxWork;
     try {
       if (revision) work = unchangedWork(revision);
@@ -95,12 +169,15 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
         work = revision.work;
       }
     } catch (error) {
-      if (error instanceof UnsupportedSyntax) return unsupported(error.offset, error.reason);
+      if (error instanceof DocumentContextRequired) return compileDocument();
       throw error;
     }
     const tree = revision.tree;
     const syntaxNodes = revision.syntaxNodes;
-    if (syntaxNodes > checked.maxSyntaxNodes) return unsupported(0, 'Syntax node budget');
+    if (syntaxNodes > checked.maxSyntaxNodes) {
+      revision = undefined;
+      return compileDocument();
+    }
 
     if (retainedControls) return publishControls(retainedControls, work, 'reused');
     if (retainedNested) return { supported: true, result: retainedNested, work: { ...work, semantics: 'reused' } };
@@ -141,16 +218,10 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
         };
       }
     }
-    const semantic = retain ? retainedSemantics ??= new LocalSemanticCache() : new LocalSemanticCache();
-    semantic.begin(checked.componentConfigKey);
     const hasLexical = revision.lexicalSpans !== 0;
     const hasAuthorOrDeclarations = revision.authorSpans !== 0;
     const parse = () => ({ nodes: lowerSyntax(tree, hasLexical), diagnostics: [], syntaxNodes, hasAuthorOrDeclarations });
-    const compiled = compileLocalWithParser(text, options, checked, parse, {
-      semantic,
-      display: (value, block) => semantic.display(value, block),
-      plotMath: { kind: plotFormulaKind, gridSize: implicitGridSize, compile: compilePlotFormula },
-    });
+    const compiled = compileLocalWithParser(text, options, checked, parse, semanticServices());
     const published = plainCompiledData(compiled);
     if (canReuseControls && isFlatControlSnapshot(published)) {
       if (shared) markControlRevision(published.document);
@@ -178,6 +249,7 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
   return {
     compile: () => run(),
     edit(from, to, insert) {
+      if (invalidSource) throw new TypeError('Document source must be a string.');
       const updated = source.replace(from, to, insert);
       if (updated === source) return run();
       const change = sourceChange(source.slice(from, to), insert);
@@ -193,6 +265,7 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
       const controls = retainedControls;
       const nested = retainedNested;
       revision = undefined;
+      documentResult = undefined;
       retainedProse = undefined;
       retainedControls = undefined;
       retainedNested = undefined;

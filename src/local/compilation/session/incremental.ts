@@ -5,6 +5,7 @@ import { localDocumentRequiresRuntime } from '../runtime-requirement';
 import { collectUsedComponents } from '../component-usage';
 import { compileLocalRecoveringTracked, compileLocalStreamingTracked } from '../streaming';
 import { LocalSemanticCache } from './semantic-cache';
+import { invalidSourcePhaseResult, optionSourcePhase, readSourcePhase, withFinalStatus } from './source-phase';
 import type { SemanticCacheStats } from '../compiler-services';
 import {LocalParseSession} from '../../parsing/parse-session';
 import { hasMacroSourceDirective } from '../../parsing/source-revision';
@@ -42,40 +43,6 @@ function hasRecoveries(result: LocalCompileResult): boolean {
   return Object.hasOwn(result, 'recoveries') && result.recoveries !== undefined;
 }
 
-/** Only the two declared values are phases; anything else keeps legacy semantics. */
-function readSourcePhase(value: unknown): LocalSourcePhase | undefined {
-  return value === 'streaming' || value === 'final' ? value : undefined;
-}
-
-/** An explicitly declared but unsupported phase must fail closed, never compile as final. */
-function invalidSourcePhaseResult(): LocalCompileResult {
-  return {
-    ok: false,
-    status: 'failed',
-    diagnostics: [{
-      code: 'local.options.invalid',
-      message: 'Compile option sourcePhase must be "streaming" or "final".',
-      severity: 'error',
-      range: { start: 0, end: 0 },
-      line: 1,
-      column: 1,
-      messageKey: 'local.options.invalid.source-phase',
-      phase: 'host',
-      recoverable: false,
-    }],
-  };
-}
-
-/** A host may mark the phase on the options object instead of the call argument. */
-function optionSourcePhase(options: LocalCompileOptions | undefined): LocalSourcePhase | undefined {
-  try {
-    return typeof options === 'object' && options !== null
-      ? readSourcePhase((options as {sourcePhase?: unknown}).sourcePhase)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 const markdown = parser.configure(GFM);
 const separator = '\n\n<!-- incremental-boundary -->\n\n';
@@ -354,11 +321,7 @@ export class LocalCompileSession {
     if(effective==='streaming')return this.compileStreaming(source,options,collectPerformance);
     const adjustedOptions=effective==='final'&&optionPhase==='streaming' ? {...options,sourcePhase:'final' as const} : options;
     const result=this.compileFinalOrLegacy(source,adjustedOptions,collectPerformance,shareResults);
-    if(effective!=='final')return result;
-    // Node and document identity stay untouched; only the result wrapper is new.
-    return result.ok
-      ?{...result,status:hasRecoveries(result)?'recovered' as const:'valid' as const}
-      :{...result,status:'failed' as const};
+    return withFinalStatus(result, effective);
   }
   private compileStreaming(source:string,options:LocalCompileOptions | undefined,collectPerformance:boolean):LocalCompileResult {
     // The streaming cache is keyed by source and option identity; invalid

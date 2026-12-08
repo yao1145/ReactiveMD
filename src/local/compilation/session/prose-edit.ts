@@ -1,5 +1,5 @@
 import type { LocalCompileResult, LocalNode } from '../../types';
-import type { ParsedLocal } from '../../parsing/parser-core';
+import type { ParsedLocal } from '../../compiler-v2/document-parser';
 import type { sourceChange } from '../../source/source-change';
 
 type Success = Extract<LocalCompileResult, { ok: true }>;

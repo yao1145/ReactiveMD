@@ -11,7 +11,7 @@ import type {
 } from '../types';
 import { localCodeUnitPrefix, type SourceContext } from '../source/source-context';
 import type { InlinePlanLookup } from '../parsing/fast-markdown';
-import type { ParsedLocal } from '../parsing/parser-core';
+import type { ParsedLocal } from '../compiler-v2/document-parser';
 import type { LocalExpression } from '../evaluation/expression/compile';
 import type { CompiledPlotFormula, LatexExpression, PlotFormulaKind } from '../evaluation/math/latex';
 import type { Entry, StructureState } from './compiler-structure';

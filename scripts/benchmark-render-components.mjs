@@ -185,9 +185,9 @@ async function validate() {
       const first = v1.compileLocal(scenario.source);
       assert.ok(first.ok, `${scenario.id}: V1 compile failed: ${JSON.stringify(first.diagnostics?.slice(0, 2))}`);
       const second = v2.compileV2(scenario.source);
-      const status = second.supported ? `supported (${second.result.ok ? 'ok' : 'diagnostics'})`
-        : `fallback: ${second.reason} @${second.offset}`;
-      console.log(`${scenario.id.padEnd(20)} V1 ok  V2 ${status}`);
+      assert.ok(second.supported, `${scenario.id}: the V2 compiler must handle the source`);
+      assert.deepEqual(second.result, first, `${scenario.id}: V2 differs from document compilation`);
+      console.log(`${scenario.id.padEnd(20)} V2 IR matches`);
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -204,10 +204,17 @@ if (process.argv.includes('--compile')) {
   const directory = await mkdtemp(join(tmpdir(), 'rmd-component-compile-'));
   try {
     async function compiler(checkout, name, version) {
-      const v1File = await bundleCompiler(rolldown, checkout, 'src/local/compilation/session/incremental.ts', name + '-v1', directory);
-      const { createLocalCompileSession } = await import(pathToFileURL(v1File).href);
       const v2 = version === 'v2' ? await import(pathToFileURL(await bundleCompiler(rolldown, checkout,
         'src/local/compiler-v2/compiler.ts', name + '-v2', directory)).href) : undefined;
+      if (name === 'candidate') {
+        return source => {
+          const outcome = v2.createCompilerV2SharedSession(source).compile();
+          assert.ok(outcome.supported, 'The V2 compiler must handle the source');
+          return { path: 'v2', result: outcome.result };
+        };
+      }
+      const v1File = await bundleCompiler(rolldown, checkout, 'src/local/compilation/session/incremental.ts', name + '-v1', directory);
+      const { createLocalCompileSession } = await import(pathToFileURL(v1File).href);
       return source => {
         const result = v2?.createCompilerV2SharedSession(source).compile();
         if (result?.supported) return { path: 'v2', result: result.result };

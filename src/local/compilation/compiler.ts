@@ -1,12 +1,12 @@
 /** Full local compile entry and tracked adapter for editing sessions. */
 import type { LocalCompileOptions, LocalCompileResult, SourceRange } from '../types';
-import { compileLocalCore } from './compiler-core';
+import { compileLocalCore, invalidOptionsResult } from './compiler-core';
 import { compileTraceStatus } from './compile-status';
 import { plainCompiledData } from '../transport/compiled-data';
 import { inspectLocalMathDisplay } from '../evaluation/math/display';
 import { compilePlotFormula, implicitGridSize, plotFormulaKind } from '../evaluation/math/latex';
 import { sanitizeLocalHtmlFragment } from '../html/html';
-import { localCompileOptionsKey, readLocalCompileOptions, type LocalOptionCheck } from '../../assemblies/default-options';
+import { localCompileOptionsKey, readLocalCompileOptions } from '../../assemblies/default-options';
 import { parseLocal } from '../parsing/parser';
 import type { LocalCompilerCoreServices, LocalTrackedSemanticService, SemanticCacheStats } from './compiler-services';
 import type { InlinePlanLookup } from '../parsing/fast-markdown';
@@ -96,25 +96,6 @@ export function compileLocalTracked(
 
 export function compileLocalDocument(source: string, options?: LocalCompileOptions): LocalCompileResult {
   return compileLocal(source, options);
-}
-
-/** Publish option errors in the local compile result format. */
-function invalidOptionsResult(optionCheck: Exclude<LocalOptionCheck, { ok: true }>): LocalCompileResult {
-  return {
-    ok: false,
-    diagnostics: [{
-      code: 'local.options.invalid',
-      message: optionCheck.message,
-      severity: 'error',
-      phase: 'host',
-      recoverable: false,
-      range: { start: 0, end: 0 },
-      line: 1,
-      column: 1,
-      messageKey: optionCheck.key,
-      ...(optionCheck.detail === undefined ? {} : { params: { detail: optionCheck.detail } }),
-    }],
-  };
 }
 
 /** Install the full compiler capabilities and reuse display checks when a session supplies a cache. */

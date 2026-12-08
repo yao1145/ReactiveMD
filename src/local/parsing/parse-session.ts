@@ -1,5 +1,5 @@
 import { parseLocal, type ParsedLocal } from './parser';
-import { parseLocalCore } from './parser-core';
+import { parseDocumentSyntax } from '../compiler-v2/document-parser';
 import { localCompileOptionsKey } from '../../assemblies/default-options';
 import type { LocalOptionCheck } from '../configuration/options-core';
 import type { LocalCompileOptions, SourceRange } from '../types';
@@ -116,7 +116,7 @@ export class LocalParseSession implements ParseSessionCache {
 
   parseValidated(source: string, options: Extract<LocalOptionCheck, { ok: true }>, key: string): ParsedLocal {
     this.selectOptions(key, options.strict === false);
-    return parseLocalCore(source, options, undefined, this);
+    return parseDocumentSyntax(source, options, undefined, this);
   }
 
   private selectOptions(key: string, recoveryMode: boolean): void {
