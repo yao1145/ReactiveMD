@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Component render benchmark: measures source-to-DOM cost for the default
 // component set through each checkout's public document entry.
-// Use --validate to compile every fixture without launching a browser.
+// Use --validate for a fixture smoke test or --compile to time compilation
+// separately from runtime creation and React.
 // --baseline-root=<checkout> adds an A/B run; --baseline-version=v2 compares
 // two V2 checkouts instead of V2 against V1.
 import assert from 'node:assert/strict';
@@ -122,6 +123,9 @@ function fixture(kind, count) {
 // Paired sizes give a marginal per-item cost; singles keep the matrix broad.
 const definitions = [
   { id: 'markdown-1000', kind: 'markdown', count: 1000 },
+  { id: 'input-1', kind: 'input', count: 1 },
+  { id: 'card-1', kind: 'card', count: 1 },
+  { id: 'select-1', kind: 'select', count: 1 },
   { id: 'slider-250', kind: 'slider', count: 250, pair: 'slider' },
   { id: 'slider-1000', kind: 'slider', count: 1000, pair: 'slider' },
   { id: 'select-100', kind: 'select', count: 100, pair: 'select' },
@@ -195,6 +199,60 @@ if (process.argv.includes('--validate')) {
   process.exit(0);
 }
 
+if (process.argv.includes('--compile')) {
+  const { rolldown } = await import('rolldown');
+  const directory = await mkdtemp(join(tmpdir(), 'rmd-component-compile-'));
+  try {
+    async function compiler(checkout, name, version) {
+      const v1File = await bundleCompiler(rolldown, checkout, 'src/local/compilation/session/incremental.ts', name + '-v1', directory);
+      const { createLocalCompileSession } = await import(pathToFileURL(v1File).href);
+      const v2 = version === 'v2' ? await import(pathToFileURL(await bundleCompiler(rolldown, checkout,
+        'src/local/compiler-v2/compiler.ts', name + '-v2', directory)).href) : undefined;
+      return source => {
+        const result = v2?.createCompilerV2SharedSession(source).compile();
+        if (result?.supported) return { path: 'v2', result: result.result };
+        const session = createLocalCompileSession();
+        try {
+          return { path: 'v1', result: session.compileShared(source, undefined, 'final') };
+        } finally {
+          session.dispose();
+        }
+      };
+    }
+    const entries = {
+      ...(baseline ? { baseline: await compiler(baseline, 'baseline', baselineVersion) } : {}),
+      candidate: await compiler(candidate, 'candidate', 'v2'),
+    };
+    const report = { mode: 'compile', baselineVersion, node: process.version, samples, cases: [] };
+    for (const scenario of cases) {
+      const runs = Object.fromEntries(Object.keys(entries).map(key => [key, []]));
+      for (let pass = -3; pass < samples; pass++) {
+        const order = Object.entries(entries);
+        if (pass % 2) order.reverse();
+        for (const [key, compile] of order) {
+          const start = performance.now();
+          const { path, result } = compile(scenario.source);
+          const compileMs = performance.now() - start;
+          assert.ok(result.ok, `${scenario.id}: ${key} compilation failed`);
+          if (pass >= 0) runs[key].push({ compileMs, path });
+        }
+      }
+      const stats = Object.fromEntries(Object.entries(runs).map(([key, times]) => [
+        key, { path: times[0].path, ...summarize(times).compileMs },
+      ]));
+      const result = { id: scenario.id, ...stats,
+        speedup: baseline ? stats.baseline.median / stats.candidate.median : null };
+      report.cases.push(result);
+      console.log(JSON.stringify({ id: result.id, baselineMs: stats.baseline?.median,
+        candidateMs: stats.candidate.median, speedup: result.speedup }));
+    }
+    if (option('output')) await writeFile(resolve(option('output')), JSON.stringify(report, null, 2) + '\n');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+  process.exit(0);
+}
+
 const host = version => `
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
@@ -206,7 +264,7 @@ const root = createRoot(container);
 function check(condition, message) {
   if (!condition) throw new Error(message);
 }
-const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now()))));
 function waitFor(read, description) {
   const ready = read();
   if (ready !== false) return Promise.resolve(ready);
@@ -226,6 +284,7 @@ function waitFor(read, description) {
   });
 }
 globalThis.measure = async input => {
+  const priorResources = performance.getEntriesByType('resource').length;
   const start = performance.now();
   flushSync(() => root.render(createElement(Document, { source: input.source })));
   const committed = await waitFor(() => {
@@ -238,14 +297,19 @@ globalThis.measure = async input => {
   const article = container.querySelector('article');
   check(article, 'Document article is missing');
   const firstFrame = await frame();
+  const lazyScripts = performance.getEntriesByType('resource').slice(priorResources)
+    .filter(entry => new URL(entry.name).pathname.endsWith('.js'));
   return { sourceToCommitMs: committed - start, sourceToFrameMs: firstFrame - start,
+    lazyScriptBytes: lazyScripts.reduce((total, entry) => total + entry.decodedBodySize, 0),
+    lazyScriptWindowMs: lazyScripts.length ? Math.max(...lazyScripts.map(entry => entry.responseEnd))
+      - Math.min(...lazyScripts.map(entry => entry.startTime)) : 0,
     domNodes: article.querySelectorAll('*').length,
     componentNodes: article.querySelectorAll(input.selector).length };
 };
 `;
 
 function summarize(entries) {
-  const metrics = Object.keys(entries[0]).filter(key => key.endsWith('Ms') || key.endsWith('Nodes'));
+  const metrics = Object.keys(entries[0]).filter(key => key.endsWith('Ms') || key.endsWith('Nodes') || key.endsWith('Bytes'));
   return Object.fromEntries(metrics.map(key => {
     const values = entries.map(entry => entry[key]);
     const sorted = [...values].sort((a, b) => a - b);
@@ -305,6 +369,16 @@ async function measure(browser, origin, version, scenario) {
     const layoutMs = (after.LayoutDuration - before.LayoutDuration) * 1000;
     assert.ok(Number.isFinite(styleMs) && Number.isFinite(layoutMs), 'Chromium must expose style and layout metrics');
     assert.equal(output.componentNodes, scenario.expect, `${scenario.id}: rendered component count`);
+    if (scenario.id === 'select-1') {
+      const trigger = page.getByRole('combobox', { name: 'select 0' });
+      await trigger.focus();
+      await trigger.press('b');
+      const shown = trigger.locator('[data-rmd-part="value"]');
+      await shown.getByText('Beta').waitFor();
+      await trigger.press('ArrowDown');
+      await page.getByRole('option', { name: 'Alpha' }).click();
+      await shown.getByText('Alpha').waitFor();
+    }
     assert.deepEqual(errors, []);
     return { initial: { startupMs, ...output, browserStyleMs: styleMs, browserLayoutMs: layoutMs,
       browserStyleLayoutMs: styleMs + layoutMs } };
