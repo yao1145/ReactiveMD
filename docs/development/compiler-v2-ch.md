@@ -38,6 +38,19 @@ node scripts/benchmark-render-components.mjs '--baseline-root=D:/path/to/v1-chec
 
 比较两版 V2 的渲染时，使用 `--baseline-version=v2 --mode=post-compile`。这个模式预先编译每个修订，单独计时运行时接入、React 提交及浏览器样式与布局。报告分别列出首屏和完整 DOM 的就绪时间。长文档中的默认滑块保留完整 DOM，浏览器可以跳过屏外滑轨的布局。用 `--layout=complete` 可在两版中关闭这项浏览器优化。
 
+## Worker 编译集成
+
+`reactive-md/compiler/session` 导出实验会话 `createCompilerV2CompileSession`。把它作为 `createSession` 传给 `startLocalCompileWorker` 后，Worker 内的完整编译和增量补丁编译都优先走 V2 解析器：完整结果、补丁和应用后的文档与 V1 严格相同，诊断、大纲与预览因此共享同一份编译产物。
+
+```ts
+import { startLocalCompileWorker } from 'reactive-md';
+import { createCompilerV2CompileSession } from 'reactive-md/compiler/session';
+
+startLocalCompileWorker(undefined, { maxDocuments: 1, createSession: createCompilerV2CompileSession });
+```
+
+V2 未迁移的语法、streaming 快照、无效 phase 和带 `observer` 的直接调用回退到 V1 增量会话；未声明 phase 的请求保持 legacy final 结果形状（不带 `status`）。Worker 指标中的 `incremental` 字段映射自 V2 语法工作计数：`compiledBlocks`/`reusedBlocks` 对应重新解析/复用的块，`compiledCharacters` 为扫描字符数，`mode` 在重复源码时为 `cached`。主线程同步回退（Worker 不可用）仍使用 V1 会话。
+
 ## 基准结果
 
 2026-12-08 重跑三组基准：V1 取固定 checkout `b87d44a`，V2 为 `95ca5b6`；Node v22.19.0，Edge 135 headless，Intel Core Ultra 5 125H。编译基准取 5 次冷进程样本、15 次热样本；浏览器基准取 5 个页面样本与 7 次测量编辑；组件基准取 3 个页面样本。以下均为中位数。原始 JSON 为本地忽略产物 `.reactive-md/compiler-v2/benchmark-rerun-20261208.json`、`compile-to-render-rerun-20261208.json` 与 `artifacts/render-components/components-v1-v2.json`。
