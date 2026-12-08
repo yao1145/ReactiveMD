@@ -93,6 +93,8 @@ export class BlockParser {
           const paired = !tag.selfClosing && (nativeDiv || schema?.form === 'container' && schema.structure.rule !== 'raw-body');
           if (paired && !BLANK.test(trailing)) {
             node = this.inlineContainer(line, tag, base, nativeDiv, host);
+          } else if (schema?.form === 'inline' && !host && !tag.selfClosing) {
+            node = this.standaloneInline(line, tag, base, open?.name);
           } else if (schema?.form === 'leaf' && BLANK.test(trailing)) {
             this.take();
             node = {
@@ -147,6 +149,31 @@ export class BlockParser {
       attrs: tag.attrs, children: paragraphs, lexical: true,
       ...(nativeDiv ? {} : { name: tag.name }),
       ...(host ? { hostForm: 'container' } : {}),
+    };
+  }
+
+  private standaloneInline(line: PhysicalLine, tag: ComponentTag, base: number, parent?: string): GreenNode {
+    const next = this.lines.peek(1);
+    if (next && !BLANK.test(next.text)) {
+      const close = parent && componentTag(next.text);
+      if (!close || !close.closing || close.name !== parent) {
+        throw new UnsupportedSyntax(line.from, 'Inline component in a multiline paragraph');
+      }
+    }
+    const closeAt = line.text.lastIndexOf('</');
+    const close = closeAt >= tag.end ? componentTag(line.text.slice(closeAt)) : undefined;
+    if (!close?.closing || close.name !== tag.name) throw new UnsupportedSyntax(line.from, 'Inline container close');
+    const body = line.text.slice(tag.end, closeAt);
+    if (/^[ \t]/.test(body) || startsBlock(body)) throw new UnsupportedSyntax(line.from + tag.end, 'Inline container body');
+    const children = this.inlines(line.text, tag.end, trimEnd(line.text, tag.end, closeAt), line.from, base);
+    const from = line.from - base;
+    this.take();
+    return {
+      type: 'paragraph', from, to: line.end - base,
+      children: [{
+        type: 'component', from, to: from + closeAt + close.end,
+        name: tag.name, attrs: tag.attrs, children, lexical: true, discardedParagraph: children.length > 0,
+      }],
     };
   }
 
@@ -208,6 +235,12 @@ export class BlockParser {
         break;
       }
       if (startsBlock(line.text)) {
+        if (line.text[0] === '<') {
+          const tag = componentTag(line.text, true);
+          if (tag && !tag.closing && this.options.components.get(tag.name)?.form === 'inline') {
+            throw new UnsupportedSyntax(line.from, 'Inline component in a multiline paragraph');
+          }
+        }
         const item = ITEM.exec(line.text);
         if (!RULE.test(line.text) && item && (item[2] === '' || item[1].length > 1 && Number.parseInt(item[1], 10) !== 1)) {
           throw new UnsupportedSyntax(line.from, 'List interruption of a paragraph');

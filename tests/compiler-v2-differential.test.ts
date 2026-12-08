@@ -68,6 +68,21 @@ describe(`experimental compiler against V1 ${corpus.baseline.slice(0, 8)}`, () =
     check('raw UTF-16 recovery ranges', source, expected, compileV2(source, options));
   });
 
+  it.each([
+    '<badge tone="success">Ready</badge>',
+    '# Build\n\n<badge>**Ready**</badge>  \n\n<badge></badge>\n\n# Next',
+    '<panel>\n<badge tone="success">Ready</badge>\n\n</panel>',
+  ])('keeps the paragraph wrapper and reserved IDs for a standalone inline component %s', source => {
+    check('standalone inline component', source, compileLocal(source), compileV2(source), true);
+  });
+
+  it.each([
+    'First line\n<badge>Ready</badge>',
+    '<badge>Ready</badge>\nContinuation',
+  ])('declines a standalone inline component mixed into a multiline paragraph %s', source => {
+    expect(compileV2(source).supported).toBe(false);
+  });
+
   it.each(corpus.traces)('$name', ({ name, source, options, edits, required }) => {
     let revision = source;
     const session = createCompilerV2Session(revision, options);

@@ -44,13 +44,14 @@ export function componentTag(text: string, allowTail = false): ComponentTag | un
     if (quote !== '"' && quote !== "'") return;
     offset = start + 1;
     while (offset < text.length && text[offset] !== quote) {
-      if (text.startsWith('{{', offset)) {
+      if (text[offset] === '{' && text[offset + 1] === '{') {
         offset = scanInterpolationEnd(text, offset, text.length);
         if (offset < 0) return;
       } else offset++;
     }
     if (text[offset] !== quote) return;
-    attrs[attribute] = text.slice(start + 1, offset).replace(/&(quot|apos|amp|lt|gt);/g, (_, key: string) => ENTITY[key]);
+    const value = text.slice(start + 1, offset);
+    attrs[attribute] = value.includes('&') ? value.replace(/&(quot|apos|amp|lt|gt);/g, (_, key: string) => ENTITY[key]) : value;
     offset++;
   }
 }

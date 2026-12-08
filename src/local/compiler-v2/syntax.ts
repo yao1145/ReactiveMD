@@ -20,6 +20,8 @@ export interface GreenNode extends Omit<Readonly<LocalNode>, 'id' | 'range' | 'c
   readonly align?: Readonly<NonNullable<LocalNode['align']>>;
   /** ReactiveMD nodes reserve their legacy IDs before their enclosing Markdown. */
   readonly lexical?: true;
+  /** V1 allocates the body paragraph before unwrapping it for an inline component. */
+  readonly discardedParagraph?: boolean;
   readonly lang?: string | null;
   readonly start?: number | null;
 }
@@ -58,7 +60,7 @@ export function syntaxFacts(node: GreenNode): Omit<GreenBlock, 'width' | 'node'>
   const pending = [node];
   while (pending.length) {
     const current = pending.pop()!;
-    syntaxNodes++;
+    syntaxNodes += current.discardedParagraph ? 2 : 1;
     hasLexical ||= isLexical(current);
     if (current.tableBody) {
       syntaxNodes += current.tableBody.syntaxNodes;
@@ -88,7 +90,7 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean): 
   function materialize(node: GreenNode, base: number): LocalNode {
     const existing = reserved?.get(node);
     if (existing) return existing;
-    const { type, from, to, lexical: _lexical, attrs, align, children, tableBody, ...fields } = node;
+    const { type, from, to, lexical: _lexical, discardedParagraph, attrs, align, children, tableBody, ...fields } = node;
     let lowered = children?.map(child => materialize(child, base));
     if (tableBody) {
       lowered ??= [];
@@ -98,6 +100,7 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean): 
         rowStart += row.width;
       }
     }
+    if (discardedParagraph) serial++;
     return {
       type,
       id: nextId(),
