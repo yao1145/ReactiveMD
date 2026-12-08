@@ -20,8 +20,8 @@ import { MAX_LOCAL_DATA_TABLE_ROWS } from '../../contracts/limits';
 import type { ReportForNode } from './compiler-embedding';
 
 export function validateExpressions(state: CompileState, rejectAttribute?: (node: LocalNode) => void, reportForNode?: ReportForNode): void {
-  const env = expressionEnv(state);
-  const names = Object.keys(env);
+  let expressionEnvironment: ReturnType<typeof expressionEnv> | undefined;
+  let names: string[] | undefined;
   let attributeOwner: LocalNode | undefined;
   let reportInterpolation: CompileState['report'] | undefined;
   const report: CompileState['report'] = (code, ...args) => {
@@ -69,6 +69,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
       return null;
     }
     if (!compiled) return null;
+    const env = expressionEnvironment ??= expressionEnv(state);
     let missing = false;
     for (const dependency of compiled.dependencies) {
       if (!Object.hasOwn(env, dependency)) {
@@ -80,7 +81,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
           missing = true;
           continue;
         }
-        const suggestion = suggestName(dependency, names);
+        const suggestion = suggestName(dependency, names ??= Object.keys(env));
         report('local.binding.unknown', suggestion
             ? { key: 'local.binding.unknown.suggestion', params: { name: dependency, suggestion } }
             : { key: 'local.binding.unknown', params: { name: dependency } }, base + Math.max(0, expression.indexOf(dependency)), undefined);
@@ -150,6 +151,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
           if (info.dynamic) validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string', attribute);
           continue;
         }
+        if (!info.raw.includes('{{')) continue;
         const scanned = scanInterpolations(info.raw);
         for (const offset of scanned.unterminated) {
           report('local.interpolation', { key: 'local.interpolation.unclosed' }, info.offset + offset, undefined);

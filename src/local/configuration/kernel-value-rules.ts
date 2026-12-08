@@ -34,8 +34,21 @@ function stripUndefined<T extends Record<string, unknown>>(value: T): T {
   return out as T;
 }
 
+const valueRuleCache = new WeakMap<KernelComponentSchema, readonly KernelValueRule[]>();
+
 /** Lower a component's runtime value rules; compile-time rules are ignored. */
 export function kernelValueRules(schema: KernelComponentSchema): readonly KernelValueRule[] {
+  // Normalized registry schemas are immutable and stable for the compiler's
+  // lifetime. Keep the legacy helper's mutable-schema behavior uncached.
+  if (!Object.isFrozen(schema)) return lowerValueRules(schema);
+  const cached = valueRuleCache.get(schema);
+  if (cached) return cached;
+  const lowered = lowerValueRules(schema);
+  valueRuleCache.set(schema, lowered);
+  return lowered;
+}
+
+function lowerValueRules(schema: KernelComponentSchema): readonly KernelValueRule[] {
   const rules: KernelValueRule[] = [];
   for (const rule of kernelRules(schema)) {
     switch (rule.kind) {

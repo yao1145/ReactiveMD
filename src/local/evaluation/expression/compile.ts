@@ -255,6 +255,7 @@ export function templateDependencies(template: string): string[] {
   if (typeof template !== 'string') {
     throw new LocalExpressionError('expression-interpolation', 'Interpolation template must be a string.', 0);
   }
+  if (template.length <= MAX_TEMPLATE_LENGTH && !template.includes('{{')) return [];
   const dependencies = new Set<string>();
   for (const part of splitTemplate(template)) {
     if (part.kind !== 'expression') continue;

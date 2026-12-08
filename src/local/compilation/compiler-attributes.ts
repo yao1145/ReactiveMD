@@ -1,5 +1,4 @@
 import type { CompileState } from './compiler-services';
-import type { LocalNode } from '../types';
 import type { AttrMap, AttrState, Entry } from './compiler-structure';
 import { MAX_LOCAL_DIAGNOSTICS, MAX_LOCAL_STRING_LENGTH } from '../../contracts/limits';
 import { closestName } from '../../contracts/schema-core';
@@ -35,34 +34,42 @@ export function openingTag(source: string, start: number, end: number): string {
   return source.slice(start, index);
 }
 
-function attributeOffset(state: CompileState, node: LocalNode, name: string): number {
-  if (name.length > MAX_LOCAL_NAME_LENGTH) return node.range.start;
-  const text = openingTag(state.source, node.range.start, node.range.end);
-  const pattern = new RegExp(`(?:^|[\\s"'/])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|=|/|>)`);
+const attributePatterns = new Map<string, RegExp>();
+const MAX_ATTRIBUTE_PATTERNS = 256;
+
+function attributeOffset(start: number, text: string, name: string): number {
+  if (name.length > MAX_LOCAL_NAME_LENGTH) return start;
+  let pattern = attributePatterns.get(name);
+  if (!pattern) {
+    pattern = new RegExp(`(?:^|[\\s"'/])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|=|/|>)`);
+    if (attributePatterns.size < MAX_ATTRIBUTE_PATTERNS) attributePatterns.set(name, pattern);
+  }
   const match = pattern.exec(text);
-  return match ? node.range.start + match.index + (match[0].length - name.length) : node.range.start;
+  return match ? start + match.index + (match[0].length - name.length) : start;
 }
 
 export function validateAttributes(entry: Entry, state: CompileState): AttrMap {
-  if(!state.semantic || entry.node.id.startsWith(MACRO_NODE_PREFIX))return validateAttributesUncached(entry,state);
+  const { start, end } = entry.node.range;
+  const tag = openingTag(state.source, start, end);
+  if (!state.semantic || entry.node.id.startsWith(MACRO_NODE_PREFIX)) return validateAttributesUncached(entry, state, tag);
   const fonts = entry.definition?.id === LOCAL_TEXT_COMPONENT_ID ? entry.kernel.props.font?.values?.join(',') ?? '' : '';
-  const key=entry.name+'\0'+fonts+'\0'+openingTag(state.source,entry.node.range.start,entry.node.range.end);
+  const key=entry.name+'\0'+fonts+'\0'+tag;
   const cached=state.semantic.attributes<AttrMap>(key);
   const clone=(attrs:AttrMap,delta:number):AttrMap=>Object.fromEntries(Object.entries(attrs).map(([name,info])=>[name,{...info,offset:info.offset+delta,...(info.expressionOffset===undefined?{}:{expressionOffset:info.expressionOffset+delta}),...(Array.isArray(info.value)?{value:cloneValue(info.value)}:{})}]));
   if(cached)return clone(cached.value,entry.node.range.start-cached.origin);
-  const count=state.diagnostics.length,value=validateAttributesUncached(entry,state);
+  const count=state.diagnostics.length,value=validateAttributesUncached(entry,state,tag);
   if(count<MAX_LOCAL_DIAGNOSTICS && state.diagnostics.length===count)state.semantic.rememberAttributes(key,entry.node.range.start,clone(value,0));
   return value;
 }
 
-function validateAttributesUncached(entry: Entry, state: CompileState): AttrMap {
+function validateAttributesUncached(entry: Entry, state: CompileState, tag: string): AttrMap {
   const attrs: AttrMap = {};
   const rawAttrs = entry.node.attrs ?? {};
   const props = entry.kernel.props;
   const legacy = entry.legacy;
   const bindingAttributes = legacy ? legacyBindingAttributes(entry) : undefined;
   for (const [name, raw] of Object.entries(rawAttrs)) {
-    const offset = attributeOffset(state, entry.node, name);
+    const offset = attributeOffset(entry.node.range.start, tag, name);
     if (legacy && raw.length > MAX_LOCAL_STRING_LENGTH) {
       state.report('local.budget.attribute', { key: 'local.budget.attribute', params: { name, component: entry.name, limit: MAX_LOCAL_STRING_LENGTH } }, offset, offset + name.length);
       continue;
@@ -384,7 +391,8 @@ export function validateBindingConstraintAttributes(entry: Entry, state: Compile
   const propName = step.prop;
   const prop = entry.kernel.props[propName];
   const info = attrs[propName];
-  const offset = info?.offset ?? attributeOffset(state, entry.node, propName);
+  const { start, end } = entry.node.range;
+  const offset = info?.offset ?? attributeOffset(start, openingTag(state.source, start, end), propName);
   if (!info) {
     const fallback = prop?.default;
     if (typeof fallback !== 'number') {
