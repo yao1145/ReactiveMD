@@ -126,6 +126,10 @@ const definitions = [
   { id: 'input-1', kind: 'input', count: 1 },
   { id: 'card-1', kind: 'card', count: 1 },
   { id: 'select-1', kind: 'select', count: 1 },
+  { id: 'chart-1', kind: 'chart', count: 1 },
+  { id: 'plot-1', kind: 'plot', count: 1 },
+  { id: 'diagram-1', kind: 'diagram', count: 1 },
+  { id: 'date-1', kind: 'date', count: 1 },
   { id: 'slider-250', kind: 'slider', count: 250, pair: 'slider' },
   { id: 'slider-1000', kind: 'slider', count: 1000, pair: 'slider' },
   { id: 'select-100', kind: 'select', count: 100, pair: 'select' },
@@ -385,6 +389,14 @@ async function measure(browser, origin, version, scenario) {
       await trigger.press('ArrowDown');
       await page.getByRole('option', { name: 'Alpha' }).click();
       await shown.getByText('Alpha').waitFor();
+    }
+    if (scenario.id === 'date-1') {
+      const trigger = page.locator('.local-date [data-rmd-part="trigger"]');
+      await trigger.press('ArrowDown');
+      await page.getByRole('dialog', { name: 'date 0 calendar' }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() =>
+        document.querySelector('.local-date [data-rmd-part="trigger"]')?.getAttribute('aria-expanded') === 'false');
     }
     assert.deepEqual(errors, []);
     return { initial: { startupMs, ...output, browserStyleMs: styleMs, browserLayoutMs: layoutMs,

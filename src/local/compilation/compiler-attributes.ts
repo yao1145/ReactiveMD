@@ -36,6 +36,7 @@ export function openingTag(source: string, start: number, end: number): string {
 
 const attributePatterns = new Map<string, RegExp>();
 const MAX_ATTRIBUTE_PATTERNS = 256;
+const requiredProperties = new WeakMap<Entry['kernel']['props'], readonly string[]>();
 
 function attributeOffset(start: number, text: string, name: string): number {
   if (name.length > MAX_LOCAL_NAME_LENGTH) return start;
@@ -55,10 +56,19 @@ export function validateAttributes(entry: Entry, state: CompileState): AttrMap {
   const fonts = entry.definition?.id === LOCAL_TEXT_COMPONENT_ID ? entry.kernel.props.font?.values?.join(',') ?? '' : '';
   const key=entry.name+'\0'+fonts+'\0'+tag;
   const cached=state.semantic.attributes<AttrMap>(key);
-  const clone=(attrs:AttrMap,delta:number):AttrMap=>Object.fromEntries(Object.entries(attrs).map(([name,info])=>[name,{...info,offset:info.offset+delta,...(info.expressionOffset===undefined?{}:{expressionOffset:info.expressionOffset+delta}),...(Array.isArray(info.value)?{value:cloneValue(info.value)}:{})}]));
-  if(cached)return clone(cached.value,entry.node.range.start-cached.origin);
+  if (cached) {
+    const delta = start - cached.origin;
+    if (delta === 0) return cached.value;
+    return Object.fromEntries(Object.entries(cached.value).map(([name, info]) => [name, {
+      ...info,
+      offset: info.offset + delta,
+      ...(info.expressionOffset === undefined ? {} : { expressionOffset: info.expressionOffset + delta }),
+      ...(Array.isArray(info.value) ? { value: cloneValue(info.value) } : {}),
+    }]));
+  }
   const count=state.diagnostics.length,value=validateAttributesUncached(entry,state,tag);
-  if(count<MAX_LOCAL_DIAGNOSTICS && state.diagnostics.length===count)state.semantic.rememberAttributes(key,entry.node.range.start,clone(value,0));
+  // Validated attribute records are compiler-internal and read-only after this pass.
+  if(count<MAX_LOCAL_DIAGNOSTICS && state.diagnostics.length===count)state.semantic.rememberAttributes(key,start,value);
   return value;
 }
 
@@ -113,9 +123,14 @@ function validateAttributesUncached(entry: Entry, state: CompileState, tag: stri
     }
     attrs[name] = info;
   }
-  for (const [name, prop] of Object.entries(props)) {
+  let required = requiredProperties.get(props);
+  if (!required) {
+    required = Object.entries(props).filter(([, prop]) => prop.required && prop.default === undefined).map(([name]) => name);
+    requiredProperties.set(props, required);
+  }
+  for (const name of required) {
     if (bindingAttributes?.bind.has(name) || bindingAttributes?.initial.has(name)) continue;
-    if (prop.required && prop.default === undefined && !Object.hasOwn(attrs, name)) {
+    if (!Object.hasOwn(attrs, name)) {
       if (legacy) {
         state.report('local.host.attribute', { key: 'local.host.attribute.required', params: { component: entry.name, name } }, entry.node.range.start, entry.node.range.end);
       } else {

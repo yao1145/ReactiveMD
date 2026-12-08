@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createDiagramLayoutFallback,
   diagramEdgePath,
@@ -71,6 +71,25 @@ function expectLabelsClear(result: DiagramLayoutResult): void {
 }
 
 describe('diagram layout (ELK layered)', () => {
+  it('shares one layout across simultaneous diagrams with identical geometry and different IDs', async () => {
+    const { default: elkEntry } = await import('elkjs/lib/elk.bundled.js');
+    const imported = elkEntry as typeof elkEntry & { default?: typeof elkEntry };
+    const layout = vi.spyOn((imported.default ?? imported).prototype, 'layout');
+    try {
+      const first = makeInput('right', ['one', 'two'], [['one', 'two']]);
+      const second = makeInput('right', ['source', 'target'], [['source', 'target']]);
+      second.edges[0].id = 'next';
+      const [a, b] = await Promise.all([layoutDiagram(first), layoutDiagram(second)]);
+      expect(layout).toHaveBeenCalledTimes(1);
+      expect(a.nodes.get('one')).toStrictEqual(b.nodes.get('source'));
+      expect(a.nodes.get('one')).not.toBe(b.nodes.get('source'));
+      expect(a.edges.get('edge-0')).toStrictEqual(b.edges.get('next'));
+      expect(b.nodes.has('one')).toBe(false);
+    } finally {
+      layout.mockRestore();
+    }
+  });
+
   it('uses continuous independent curves for parallel, reverse and return edges', async () => {
     for (const direction of ['right', 'down'] as const) {
       const result = await layoutDiagram(makeInput(direction,

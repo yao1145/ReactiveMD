@@ -1,4 +1,4 @@
-import ELK, { type ELK as ElkApi, type ElkExtendedEdge, type ElkNode } from 'elkjs/lib/elk.bundled.js';
+import type { ELK as ElkApi, ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk.bundled.js';
 
 /* Layered diagram geometry.
 
@@ -139,7 +139,7 @@ export function diagramLayoutKey(input: DiagramLayoutInput): string {
   ]);
 }
 
-let elkInstance: ElkApi | null | undefined;
+let elkInstance: Promise<ElkApi> | undefined;
 
 type ElkConstructor = new () => ElkApi;
 
@@ -148,22 +148,37 @@ type ElkConstructor = new () => ElkApi;
  * can hand back the module namespace. Support both so the same build works in
  * browsers, SSR and tests.
  */
-function createElk(): ElkApi {
-  const imported = ELK as unknown as ElkConstructor & { default?: ElkConstructor };
-  return new (imported.default ?? imported)();
-}
-
-function getElk(): ElkApi | null {
-  if (elkInstance !== undefined) return elkInstance;
-  try {
-    elkInstance = createElk();
-  } catch {
-    elkInstance = null;
-  }
-  return elkInstance;
+function getElk(): Promise<ElkApi> {
+  return elkInstance ??= import('elkjs/lib/elk.bundled.js').then(({ default: entry }) => {
+    const imported = entry as unknown as ElkConstructor & { default?: ElkConstructor };
+    return new (imported.default ?? imported)();
+  }).catch(error => {
+    elkInstance = undefined;
+    throw error;
+  });
 }
 
 const layoutCache = new Map<string, Promise<DiagramLayoutResult>>();
+const geometryCache = new Map<string, Promise<ElkNode>>();
+
+function rememberLayout<T>(cache: Map<string, Promise<T>>, key: string, pending: Promise<T>): Promise<T> {
+  cache.set(key, pending);
+  if (cache.size > LAYOUT_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+  return pending;
+}
+
+function layeredGeometry(graph: ElkNode): Promise<ElkNode> {
+  // ELK sees positional IDs. Diagrams with identical geometry can share
+  // an in-flight layout even when their authored node and edge IDs differ.
+  const key = JSON.stringify(graph);
+  const cached = geometryCache.get(key);
+  if (cached) return cached;
+  const pending = getElk().then(elk => elk.layout(graph)).catch(error => {
+    if (geometryCache.get(key) === pending) geometryCache.delete(key);
+    throw error;
+  });
+  return rememberLayout(geometryCache, key, pending);
+}
 
 /**
  * Resolves the layered layout. Failures (including an unsupported runtime)
@@ -174,18 +189,10 @@ export function layoutDiagram(input: DiagramLayoutInput): Promise<DiagramLayoutR
   const cached = layoutCache.get(key);
   if (cached) return cached;
   const pending = runElk(input).catch(() => createDiagramLayoutFallback(input));
-  layoutCache.set(key, pending);
-  if (layoutCache.size > LAYOUT_CACHE_LIMIT) {
-    const oldest = layoutCache.keys().next().value;
-    if (oldest !== undefined) layoutCache.delete(oldest);
-  }
-  return pending;
+  return rememberLayout(layoutCache, key, pending);
 }
 
 async function runElk(input: DiagramLayoutInput): Promise<DiagramLayoutResult> {
-  const elk = getElk();
-  if (!elk) return createDiagramLayoutFallback(input);
-
   const elkNodeIds = new Map<string, string>();
   const nodeIds = new Map<string, string>();
   input.nodes.forEach((node, index) => {
@@ -246,7 +253,7 @@ async function runElk(input: DiagramLayoutInput): Promise<DiagramLayoutResult> {
     edges,
   };
 
-  const result = await elk.layout(graph);
+  const result = await layeredGeometry(graph);
 
   const inputSizes = new Map(input.nodes.map((node) => [node.id, node]));
   const nodes = new Map<string, DiagramNodeLayout>();

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compileLocal, createLocalRuntime } from '../src/local';
 import { compileLocalDocument } from '../src/local/compilation/compiler';
 import { plainCompiledData } from '../src/local/transport/compiled-data';
+import { getLocalComponentDefinition } from '../src/assemblies/default-registry';
 
 function expectPlainData(value: unknown, path = 'result', seen = new Set<object>()): void {
   expect(typeof value, path).not.toBe('function');
@@ -26,6 +27,17 @@ const source = `<slider bind="n" label="Number" initial="2" min="0" max="10">
 </table>`;
 
 describe('public compiled data for React Server Components', () => {
+  it('reuses immutable component manifests and copies them for mutable transport snapshots', () => {
+    const definition = getLocalComponentDefinition('chart')!;
+    const output = plainCompiledData({ definition });
+    expectPlainData(output);
+    expect(output.definition).toBe(definition);
+    expect(Object.isFrozen(output.definition.props)).toBe(true);
+    const mutable = plainCompiledData(output, false);
+    expect(mutable.definition).not.toBe(definition);
+    expect(Object.isFrozen(mutable.definition.props)).toBe(false);
+  });
+
   it('returns only ordinary records and arrays at every depth', () => {
     const result = compileLocal(source);
     expect(result.ok, JSON.stringify(result.diagnostics)).toBe(true);

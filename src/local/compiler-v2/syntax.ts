@@ -88,6 +88,11 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean): 
   const reserved = hasLexical ? new Map<GreenNode, LocalNode>() : undefined;
   const nextId = () => 'local-' + serial++;
   function materialize(node: GreenNode, base: number): LocalNode {
+    if (node.type === 'text') {
+      return {
+        type: 'text', id: nextId(), range: { start: base + node.from, end: base + node.to }, value: node.value,
+      };
+    }
     const existing = reserved?.get(node);
     if (existing) return existing;
     const { type, from, to, lexical: _lexical, discardedParagraph, attrs, align, children, tableBody, ...fields } = node;

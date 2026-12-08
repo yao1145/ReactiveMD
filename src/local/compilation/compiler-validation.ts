@@ -500,6 +500,10 @@ function plotSamples(entry: Entry, attrs: AttrMap, rule: Extract<KernelRule, { k
 
 export function validatePlots(state: CompileState, reportForNode?: ReportForNode): void {
   const env = expressionEnv(state);
+  type PlotFormula = ReturnType<LocalCompilerPlotMath['compile']>;
+  type PlotKind = ReturnType<LocalCompilerPlotMath['kind']>;
+  let compiledFormulas: Map<string, PlotFormula> | undefined;
+  let formulaKinds: Map<string, PlotKind> | undefined;
   let totalPoints = 0;
   let pointsBudgetExceeded = false;
   for (const entry of state.entries) {
@@ -525,7 +529,15 @@ export function validatePlots(state: CompileState, reportForNode?: ReportForNode
     if (mathNodes.length > curveLimit) {
       state.report('local.budget.plot.curves', { key: 'local.budget.plot.curves', params: { limit: curveLimit, count: mathNodes.length } }, entry.node.range.start, entry.node.range.end);
     }
-    const kinds = mathNodes.map((node) => plotMath.kind(node.value ?? ''));
+    const recipes = mathNodes.map(node => (node.value ?? '').trim());
+    const kindCache = formulaKinds ??= new Map();
+    const kinds = recipes.map(recipe => {
+      const known = kindCache.get(recipe);
+      if (known !== undefined) return known;
+      const kind = plotMath.kind(recipe);
+      kindCache.set(recipe, kind);
+      return kind;
+    });
     const requested = kinds.reduce(
       (sum, kind) => sum + (kind === 'implicit' ? plotMath.gridSize(samples) ** 2 : samples),
       0,
@@ -539,16 +551,20 @@ export function validatePlots(state: CompileState, reportForNode?: ReportForNode
     // Once the shapes are known to exceed budget, do not spend work compiling
     // an unbounded number of formulas. The document is already rejected.
     if (mathNodes.length > curveLimit || pointsBudgetExceeded) continue;
+    const formulaCache = compiledFormulas ??= new Map();
     for (let index = 0; index < mathNodes.length; index += 1) {
       const node = mathNodes[index];
-      const recipe = (node.value ?? '').trim();
+      const recipe = recipes[index];
       if (kinds[index] === null) {
         report('local.math.formula', { key: 'local.math.formula.shape' }, node.range.start, node.range.end);
         continue;
       }
-      let compiled: ReturnType<LocalCompilerPlotMath['compile']> | null = null;
+      let compiled = formulaCache.get(recipe);
       try {
-        compiled = plotMath.compile(recipe);
+        if (compiled === undefined) {
+          compiled = plotMath.compile(recipe);
+          formulaCache.set(recipe, compiled);
+        }
       } catch (error) {
         report('local.math', {
             key: 'local.math.compute',

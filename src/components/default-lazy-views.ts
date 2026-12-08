@@ -1,7 +1,7 @@
 import type { LocalComponentRender } from '../react/component-api';
 
 const controls = {
-  toggle: 'ToggleView', checkbox: 'CheckboxView', date: 'DateView',
+  toggle: 'ToggleView', checkbox: 'CheckboxView',
   choices: 'ChoicesView', 'radio-group': 'RadioGroupView',
   'multi-select': 'MultiSelectView', progress: 'ProgressView', timer: 'TimerView',
   quiz: 'QuizView', counter: 'CounterView', checklist: 'ChecklistView',
@@ -15,7 +15,6 @@ const layouts = {
 const galleries = { gallery: 'GalleryView', 'gallery-item': 'GalleryItemView' } as const;
 const structural = { column: 'ColumnView', option: 'OptionView', edge: 'EdgeView' } as const;
 const dataVisuals = { table: 'TableView', timeline: 'TimelineView' } as const;
-const graphics = { chart: 'ChartView', plot: 'PlotView', diagram: 'DiagramView', node: 'NodeView' } as const;
 
 const loaders = new Map<string, () => Promise<LocalComponentRender>>();
 
@@ -35,6 +34,7 @@ function register<Module>(load: () => Promise<Module>, exports: Readonly<Record<
 }
 
 register(() => import('./controls/controls'), controls);
+register(() => import('./controls/date'), { date: 'DateView' });
 register(() => import('./controls/text-fields'), { input: 'InputView', textarea: 'TextareaView' });
 register(() => import('./controls/select'), { select: 'SelectView' });
 register(() => import('./controls/numeric-sliders'), { 'range-slider': 'RangeSliderView' });
@@ -44,7 +44,9 @@ register(() => import('./layout/structural-views'), structural);
 register(() => import('./gallery/gallery'), galleries);
 register(() => import('./table/data-table'), { 'data-table': 'DataTableView' });
 register(() => import('./shared/data-visuals'), dataVisuals);
-register(() => import('./shared/visuals'), graphics);
+register(() => import('./shared/chart-view'), { chart: 'ChartView' });
+register(() => import('./shared/plot-view'), { plot: 'PlotView' });
+register(() => import('./shared/diagram-view'), { diagram: 'DiagramView', node: 'NodeView' });
 
 export function loadDefaultComponentView(name: string): Promise<LocalComponentRender> | undefined {
   return loaders.get(name)?.();
