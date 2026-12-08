@@ -11,8 +11,9 @@ import { NO_PARSER_CAPABILITIES } from '../parsing/parser-capabilities';
 import { LocalSemanticCache } from '../compilation/session/semantic-cache';
 import { compilePlotFormula, implicitGridSize, plotFormulaKind } from '../evaluation/math/latex';
 import { sourceChange } from '../source/source-change';
+import { plainLocalComponentManifest } from '../../sdk/manifest';
 import { plainCompiledData } from '../transport/compiled-data';
-import type { LocalCompileOptions, LocalCompileResult } from '../types';
+import type { LocalCompileOptions, LocalCompileResult, LocalDocument } from '../types';
 import { UnsupportedSyntax, type BlockOptions } from './block-parser';
 import { parseRevision, unchangedWork, type SourceEdit, type SyntaxRevision, type SyntaxWork } from './revision';
 import { isFlatControlSnapshot, publishFlatControls } from './control-label';
@@ -21,6 +22,15 @@ import { SourceText } from './source-text';
 import { lowerSyntax } from './syntax';
 import { StaticMarkdownPublisher } from './static-markdown';
 import { proseSnapshot, publishReusedProse, reuseAfterProseEdit, type ProseSnapshot } from './semantic-reuse';
+
+function publishCompiled(result: LocalCompileResult): LocalCompileResult {
+  if (!result.ok || !result.document.componentDefinitions?.length) return plainCompiledData(result);
+  const { componentDefinitions } = result.document;
+  const published = plainCompiledData({ ...result, document: { ...result.document, componentDefinitions: undefined } });
+  const document: LocalDocument = published.document;
+  document.componentDefinitions = Object.freeze(componentDefinitions.map(plainLocalComponentManifest));
+  return published;
+}
 
 export type CompilerV2Result =
   | { readonly supported: true; readonly result: LocalCompileResult; readonly work: SyntaxWork & {
@@ -152,7 +162,7 @@ function createSession(initial: string, input: LocalCompileOptions | undefined, 
       display: (value, block) => semantic.display(value, block),
       plotMath: { kind: plotFormulaKind, gridSize: implicitGridSize, compile: compilePlotFormula },
     });
-    const published = plainCompiledData(compiled);
+    const published = publishCompiled(compiled);
     if (canReuseControls && isFlatControlSnapshot(published)) {
       if (shared) markControlRevision(published.document);
       return publishControls(published, work, 'evaluated');

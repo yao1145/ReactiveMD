@@ -1,5 +1,7 @@
 import { getDefaultLocalConfig } from '../../../assemblies/default-config';
 import { getLocalComponentDefinition } from '../../../assemblies/default-registry';
+import { localComponentDigest } from '../../../sdk/manifest';
+import type { LocalComponentDefinition } from '../../../sdk/types';
 import { NumberView } from '../../../components/controls/number';
 import { SliderView } from '../../../components/controls/numeric-sliders';
 import { PanelView } from '../../../components/layout/panel';
@@ -13,20 +15,34 @@ import { createDeferredReactConfigWithDefaults, type LocalReactConfig } from '..
 import type { LocalReactiveDocumentProps } from './LocalDocumentViewCore';
 import { LocalReactiveDocumentCore, type SharedCompileSession } from './LocalReactiveDocumentCore';
 
-let baseConfig: LocalReactConfig | undefined;
+type DefaultLocalConfig = ReturnType<typeof getDefaultLocalConfig>;
 
-function getBaseConfig(): LocalReactConfig {
-  return baseConfig ??= createDeferredReactConfigWithDefaults(getDefaultLocalConfig(), {
-    components: [],
-    async resolver({ name, definition }) {
-      const render = await loadDefaultComponentView(name);
-      return render ? defineReactComponent(definition, { render }) : null;
-    },
-  }, [
-    defineReactComponent(getLocalComponentDefinition('slider')!, { render: SliderView }),
-    defineReactComponent(getLocalComponentDefinition('number')!, { render: NumberView }),
-    defineReactComponent(getLocalComponentDefinition('panel')!, { render: PanelView }),
-  ]);
+const baseConfigs = new WeakMap<DefaultLocalConfig, LocalReactConfig>();
+
+function usesStockView(definition: LocalComponentDefinition): boolean {
+  const stock = getLocalComponentDefinition(definition.name);
+  return stock !== undefined && stock.id === definition.id && stock.version === definition.version
+    && localComponentDigest(stock) === localComponentDigest(definition);
+}
+
+const eagerViews = new Map([['slider', SliderView], ['number', NumberView], ['panel', PanelView]]);
+
+function getBaseConfig(config: DefaultLocalConfig = getDefaultLocalConfig()): LocalReactConfig {
+  let base = baseConfigs.get(config);
+  if (!base) {
+    base = createDeferredReactConfigWithDefaults(config, {
+      components: [],
+      async resolver({ name, definition }) {
+        const render = usesStockView(definition) ? await loadDefaultComponentView(name) : undefined;
+        return render ? defineReactComponent(definition, { render }) : null;
+      },
+    }, config.registry.flatMap(definition => {
+      const render = eagerViews.get(definition.name);
+      return render && usesStockView(definition) ? [defineReactComponent(definition, { render })] : [];
+    }));
+    baseConfigs.set(config, base);
+  }
+  return base;
 }
 
 function createSession(): SharedCompileSession {
@@ -71,6 +87,9 @@ function createSession(): SharedCompileSession {
 }
 
 /** Experimental source entry for the default interactive view. */
-export function LocalReactiveDocumentV2(props: LocalReactiveDocumentProps) {
-  return <LocalReactiveDocumentCore {...props} getBaseConfig={getBaseConfig} createCompileSession={createSession} />;
+export function LocalReactiveDocumentV2({ config, ...props }:
+  LocalReactiveDocumentProps & { config?: DefaultLocalConfig }) {
+  const reactConfig = props.reactConfig ?? (config ? getBaseConfig(config) : undefined);
+  return <LocalReactiveDocumentCore {...props} reactConfig={reactConfig}
+    getBaseConfig={getBaseConfig} createCompileSession={createSession} />;
 }

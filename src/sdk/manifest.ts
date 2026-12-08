@@ -1,3 +1,4 @@
+import { plainCompiledData } from '../contracts/plain-data';
 import { localHash } from './hash';
 import { isSafeLocalPattern } from './pattern';
 import { parsePositiveNumberLiteral } from '../contracts/number-literal';
@@ -1377,6 +1378,26 @@ export function localComponentDigest(definition: LocalComponentDefinition): stri
   const digest = localHash(JSON.stringify(canonicalLocalComponent(normalized)));
   digestCache.set(normalized, digest);
   return digest;
+}
+
+const plainManifests = new WeakMap<LocalComponentDefinition, LocalComponentDefinition>();
+
+/**
+ * Reuse the serializable form of a validated, deeply frozen manifest. A clone
+ * made by this function represents exactly the same contract; branding it
+ * avoids validating and hashing that contract for every rendered instance.
+ * Arbitrary input records still go through the manifest reader.
+ */
+export function plainLocalComponentManifest(definition: LocalComponentDefinition): LocalComponentDefinition {
+  const normalized = validatedDefinitions.has(definition) ? definition : readLocalComponentManifest(definition);
+  const known = plainManifests.get(normalized);
+  if (known) return known;
+  const plain = plainCompiledData(normalized);
+  validatedDefinitions.add(plain);
+  digestCache.set(plain, localComponentDigest(normalized));
+  plainManifests.set(normalized, plain);
+  plainManifests.set(plain, plain);
+  return plain;
 }
 
 /** Plain requirement record used by compiled documents and export checks. */

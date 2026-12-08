@@ -21,6 +21,8 @@ export interface GreenNode extends Omit<Readonly<LocalNode>, 'id' | 'range' | 'c
   readonly align?: Readonly<NonNullable<LocalNode['align']>>;
   /** ReactiveMD nodes reserve their legacy IDs before their enclosing Markdown. */
   readonly lexical?: true;
+  /** A leaf produced directly from a single-line component tag. */
+  readonly componentLeaf?: true;
   /** V1 allocates the body paragraph before unwrapping it for an inline component. */
   readonly discardedParagraph?: boolean;
   readonly lang?: string | null;
@@ -93,7 +95,18 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, w
   function materialize(node: GreenNode, base: number): LocalNode {
     const existing = reserved?.get(node);
     if (existing) return existing;
-    const { type, from, to, lexical: _lexical, discardedParagraph, attrs, align, children, tableBody, ...fields } = node;
+    if (node.componentLeaf) {
+      return {
+        type: node.type,
+        id: nextId(),
+        range: { start: base + node.from, end: base + node.to },
+        name: node.name!,
+        ...(node.hostForm ? { hostForm: node.hostForm } : {}),
+        attrs: Object.assign(Object.create(null), node.attrs) as Record<string, string>,
+        children: [],
+      };
+    }
+    const { type, from, to, lexical: _lexical, componentLeaf: _componentLeaf, discardedParagraph, attrs, align, children, tableBody, ...fields } = node;
     let lowered = children?.map(child => materialize(child, base));
     if (tableBody) {
       lowered ??= [];
