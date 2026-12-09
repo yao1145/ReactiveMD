@@ -5,6 +5,11 @@ if (!compilePath || !renderPath) throw new Error('Usage: report-v2-performance.m
 const compile = JSON.parse(await readFile(compilePath, 'utf8'));
 const render = JSON.parse(await readFile(renderPath, 'utf8'));
 const rows = [];
+for (const [version, head] of [['v1', compile.v1Reference], ['v2', compile.v2Reference]]) {
+  if (typeof head !== 'string' || head !== render.versions[version]?.head) {
+    throw new Error('Compile and render must report the same verified ' + version + ' commit');
+  }
+}
 function compare(scenario, metric, main, candidate, p50, p95) {
   if (![main?.[p50], main?.[p95], candidate?.[p50], candidate?.[p95]].every(Number.isFinite)) {
     throw new Error('Missing timing samples for ' + scenario + ' / ' + metric);
@@ -32,6 +37,7 @@ for (const run of render.cases) {
 }
 const fmt = values => values.map(x => x.toFixed(2)).join(' / ');
 const lines = ['## ReactiveMD V2 vs main (ms)', '',
+  'main: ' + compile.v1Reference + '; V2: ' + compile.v2Reference, '',
   'Each cell is P50 / P95. Frame is a scheduling proxy. Identical fixtures and machine; compare the distribution, not single runs.', '',
   '| Fixture | Metric | main | V2 | Watch |', '| --- | --- | ---: | ---: | --- |'];
 for (const row of rows) {

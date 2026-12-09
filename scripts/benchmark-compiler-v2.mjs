@@ -175,6 +175,11 @@ function subprocess(mode, version, bundle, index, hotCount) {
   return JSON.parse(child.stdout);
 }
 
+function checkoutHead(directory) {
+  const git = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: directory, encoding: 'utf8' });
+  return git.status === 0 ? git.stdout.trim() : null;
+}
+
 async function run() {
   const { rolldown } = await import('rolldown');
   const baselineArgument = process.argv.find(argument => argument.startsWith('--baseline-root='));
@@ -229,7 +234,9 @@ async function run() {
       };
     });
     return {
-      v1Reference: corpus.baseline,
+      fixtureReference: corpus.baseline,
+      v1Reference: checkoutHead(baselineRoot),
+      v2Reference: entries.length > 1 ? checkoutHead(root) : null,
       v1Source: baselinePath ? baselineRoot : 'benchmark checkout',
       node: process.version,
       platform: process.platform,
