@@ -10,8 +10,9 @@ const engine = process.env.PLAYWRIGHT_ENGINE ?? 'chromium';
 const browserType = { chromium, firefox, webkit }[engine];
 assert.ok(browserType, 'Expected chromium, firefox or webkit');
 const server = await createServer({
-  configFile: false, appType: 'custom', server: { host: '127.0.0.1', port: 0 },
-  optimizeDeps: { noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react-dom/client'] },
+  configFile: false, appType: 'custom', cacheDir: 'node_modules/.vite-v2-hydration',
+  server: { host: '127.0.0.1', port: 0 },
+  optimizeDeps: { noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'] },
 });
 const hydrate = '/tests/browser/v2-hydration-fixture.tsx';
 server.middlewares.use(async (request, response, next) => {
@@ -49,8 +50,14 @@ try {
   const page = await browser.newPage();
   const crashes = [];
   page.on('pageerror', error => crashes.push(String(error)));
+  page.on('console', message => { if (message.type() === 'error') crashes.push(message.text()); });
+  page.on('requestfailed', request => crashes.push(request.url() + ': ' + request.failure()?.errorText));
   await page.goto(base + 'v2-ssr');
-  await page.waitForFunction(() => !!window.v2Hydration);
+  try {
+    await page.waitForFunction(() => !!window.v2Hydration);
+  } catch (error) {
+    throw new Error('Unable to hydrate V2: ' + crashes.join('; '), { cause: error });
+  }
   const reader = page.getByRole('textbox', { name: 'Reader name' });
   await expect(reader).toHaveValue('Alice');
   await reader.fill('Ada');

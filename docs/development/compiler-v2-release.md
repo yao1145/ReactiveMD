@@ -6,4 +6,4 @@ Run `npm run build` and `PLAYWRIGHT_ENGINE=chromium npm run test:v2-hydration:br
 
 The PR performance job runs the compiler and integrated SSR-safe view against the same runner's checked-out PR base (`main` for a normal release PR). The summary and artifact record P50 and P95 for cold import, compile, edit, DOM commit and frame proxy. A warning requires at least 25% and 5 ms regression for the corresponding percentile. Timing warnings do not fail hosted-runner jobs; correctness assertions still fail. Compare artifacts before changing defaults.
 
-There is no default switch in this candidate. The optional V2 Worker still requires a host-provided `createCompilerV2CompileSession`; the normal engine fallback remains supported.
+There is no default switch in this candidate. The optional V2 Worker still requires a host-provided `createCompilerV2CompileSession`; set `LocalCompileScheduler.createFallbackSession` to the same factory to opt into V2 on the main thread when Worker is unavailable. The default fallback is unchanged.

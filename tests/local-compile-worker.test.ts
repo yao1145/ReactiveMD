@@ -61,6 +61,33 @@ describe('LocalCompileScheduler', () => {
     vi.useRealTimers();
   });
 
+  it('retains a host-selected fallback session when Worker is unavailable', () => {
+    const results: LocalCompileOutcome[] = [];
+    const sessions: { compile: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[] = [];
+    const createFallbackSession = vi.fn(() => {
+      const session = { compile: vi.fn((source: string) => okResult(source)), dispose: vi.fn() };
+      sessions.push(session);
+      return session;
+    });
+    const scheduler = new LocalCompileScheduler({
+      createWorker() { throw new Error('Workers are not supported'); },
+      createFallbackSession, onResult: (result) => results.push(result),
+    });
+    const dispatch = (source: string, documentId: string) => scheduler.schedule(
+      source, undefined, undefined, undefined, { documentId, immediate: true },
+    );
+    dispatch('first', 'same');
+    dispatch('edited', 'same');
+    expect(createFallbackSession).toHaveBeenCalledTimes(1);
+    expect(sessions[0]?.compile.mock.calls.map(call => call[0])).toEqual(['first', 'edited']);
+    expect(results.map(result => [result.source, result.mode])).toEqual([['first', 'fallback'], ['edited', 'fallback']]);
+    dispatch('second document', 'new');
+    expect(createFallbackSession).toHaveBeenCalledTimes(2);
+    expect(sessions[0]?.dispose).toHaveBeenCalledTimes(1);
+    scheduler.dispose();
+    expect(sessions[1]?.dispose).toHaveBeenCalledTimes(1);
+  });
+
   it('coalesces rapid edits into one compile after the debounce window', () => {
     const { worker, scheduler } = setup();
     scheduler.schedule('one');

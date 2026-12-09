@@ -234,17 +234,21 @@ export interface LocalCompileOutcome {
   sourcePhase?: LocalSourcePhase;
 }
 
+type LocalFallbackSession = Pick<LocalCompileSession, 'compile' | 'dispose'>;
+
 export interface LocalCompileSchedulerOptions {
   observer?: LocalObserver;
   timeoutMs?: number;
   includeAuthorAnalysis?: boolean;
   createWorker(): LocalCompileWorker;
   /**
-   * Defaults to compileLocal. Runs on the main thread only when the worker is
-   * unavailable or failed. One- and two-argument callbacks remain supported;
+   * Overrides the incremental session for main-thread fallback only. It takes
+   * precedence over createFallbackSession. One- and two-argument callbacks remain supported;
    * an explicit source phase is passed as the third argument.
    */
   fallbackCompile?(source: string, options?: LocalCompileOptions, sourcePhase?: LocalSourcePhase): LocalCompileResult;
+  /** Optional host-selected fallback engine. Sessions are retained by document and compile options. */
+  createFallbackSession?(): LocalFallbackSession;
   onResult(outcome: LocalCompileOutcome): void;
   onPendingChange?(pending: boolean): void;
   onModeChange?(mode: LocalCompileMode, detail?: string): void;
@@ -476,7 +480,7 @@ export class LocalCompileScheduler {
   private currentSourceRevision = 0;
   private cancelledThroughSourceRevision = 0;
   private pending = false;
-  private fallbackSession: { documentId?: string; optionsKey: string; session: LocalCompileSession } | null = null;
+  private fallbackSession: { documentId?: string; optionsKey: string; session: LocalFallbackSession } | null = null;
   private disposed = false;
   private timeout: ReturnType<typeof setTimeout> | null = null;
   private readonly requestContexts = new Map<number, { traceId: string; sourceRevision: number }>();
@@ -760,8 +764,11 @@ export class LocalCompileScheduler {
         sourcePhase?: LocalSourcePhase,
       ) => {
         if (this.fallbackSession?.documentId !== job.documentId || this.fallbackSession?.optionsKey !== job.optionsKey) {
-          this.fallbackSession?.session.dispose();
-          this.fallbackSession = { documentId: job.documentId, optionsKey: job.optionsKey, session: createLocalCompileSession() };
+          const previous = this.fallbackSession;
+          this.fallbackSession = null;
+          previous?.session.dispose();
+          this.fallbackSession = { documentId: job.documentId, optionsKey: job.optionsKey,
+            session: (this.options.createFallbackSession ?? createLocalCompileSession)() };
         }
         return this.fallbackSession.session.compile(source, options, sourcePhase);
       });
