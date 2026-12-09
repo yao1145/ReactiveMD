@@ -109,8 +109,8 @@ async function verifyDeferredComponents(url) {
 
 try {
   process.env.NODE_ENV = 'development';
-  // HMR is unnecessary here; current Chromium blocks the local WebSocket, which would fail the console check.
-  const dev = await createServer({ root, configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, ws: false } });
+  // Keep the test server websocket-free; Playwright reads browser errors directly.
+  const dev = await createServer({ root, configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, ws: false, forwardConsole: false } });
   try {
     await dev.listen();
     await verify(dev.resolvedUrls.local[0], 'development');
@@ -134,7 +134,7 @@ try {
 
   process.env.NODE_ENV = 'development';
   const fixture = await createServer({ root: fileURLToPath(new URL('../tests/fixtures/deferred-components/', import.meta.url)),
-    configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, ws: false } });
+    configFile: false, server: { host: '127.0.0.1', port: 0, hmr: false, ws: false, forwardConsole: false } });
   try {
     await fixture.listen();
     await verifyDeferredComponents(fixture.resolvedUrls.local[0]);
