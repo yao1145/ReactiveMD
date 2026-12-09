@@ -8,7 +8,17 @@ import type {
   AuthorWorkerInput,
   AuthorWorkerOutput,
 } from '../../../local/runtime/author-script-protocol';
-import AuthorScriptWorker from '../../../local/runtime/author-script.worker?worker&inline';
+
+/**
+ * The inline author interpreter is close to 1 MB of base64. Scripts are off
+ * by default, so load it only when a document actually runs author JavaScript.
+ */
+let authorWorker: Promise<new () => Worker> | undefined;
+const loadAuthorWorker = (): Promise<new () => Worker> =>
+  authorWorker ??= import('../../../local/runtime/author-script.worker?worker&inline').then(
+    (module) => module.default,
+    (cause) => { authorWorker = undefined; throw cause; },
+  );
 
 function applyRequest(runtime: LocalRuntime, request: AuthorBindingRequest): AuthorBindingReply {
   if (request.operation === 'get') {
@@ -86,7 +96,14 @@ export function useAuthorScript(
     };
     // Start after the commit and the runtime's state restoration. React effect
     // replay cancels the first startup before it can evaluate any source.
-    queueMicrotask(() => {
+    // The interpreter loads asynchronously, which also defers the start past
+    // the current microtask like the previous queueMicrotask did.
+    const failed = () => {
+      if (revoked) return;
+      reportFailure(0, 'Unable to create the isolated author JavaScript worker.');
+      close();
+    };
+    loadAuthorWorker().then((AuthorScriptWorker) => {
       if (revoked) return;
       try {
         const opened = new AuthorScriptWorker();
@@ -137,11 +154,9 @@ export function useAuthorScript(
         };
         send({ kind: 'start', blocks: JSON.parse(scriptsKey), targets: IDs });
       } catch {
-        if (revoked) return;
-        reportFailure(0, 'Unable to create the isolated author JavaScript worker.');
-        close();
+        failed();
       }
-    });
+    }, failed);
     return close;
   }, [runtime, scriptsKey]);
 

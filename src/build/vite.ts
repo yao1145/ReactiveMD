@@ -132,7 +132,10 @@ function validateOutput(output: Record<string, unknown>, diagnostics: Diagnostic
     return null;
   }
   for (const key of ['imports', 'dynamicImports', 'implicitlyLoadedBefore']) {
-    const value = chunk[key];
+    // An inlined dynamic import is reported as a reference to the chunk itself.
+    const value = Array.isArray(chunk[key])
+      ? (chunk[key] as unknown[]).filter((name) => name !== chunk.fileName)
+      : chunk[key];
     if (Array.isArray(value) && value.length > 0) {
       diagnostics.push(buildDiagnostic(
         'local.build.script',
@@ -238,6 +241,9 @@ export async function buildLocalStandaloneScript(
         input: VIRTUAL_HOST_ENTRY,
         output: {
           format: 'iife',
+          // The engine loads ELK and the author interpreter on demand. A
+          // standalone file has nowhere to load them from, so inline them.
+          codeSplitting: false,
           name: 'ReactiveMDStandaloneHost',
           entryFileNames: 'reactive-md-standalone-host.js',
         },

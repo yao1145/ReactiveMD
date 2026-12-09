@@ -144,14 +144,19 @@ let elkInstance: Promise<ElkApi> | undefined;
 type ElkConstructor = new () => ElkApi;
 
 /**
+ * ELK is about 1.4 MB of generated code that only a mounted diagram needs, and
+ * the synchronous fallback already covers SSR and first paint. Load it on the
+ * first layout so documents without diagrams never download or parse it.
+ *
  * Bundlers resolve the UMD default export directly, while Node's CJS interop
  * can hand back the module namespace. Support both so the same build works in
  * browsers, SSR and tests.
  */
 function getElk(): Promise<ElkApi> {
-  return elkInstance ??= import('elkjs/lib/elk.bundled.js').then(({ default: entry }) => {
-    const imported = entry as unknown as ElkConstructor & { default?: ElkConstructor };
-    return new (imported.default ?? imported)();
+  return elkInstance ??= import('elkjs/lib/elk.bundled.js').then(module => {
+    const imported = module as unknown as ElkConstructor & { default?: ElkConstructor & { default?: ElkConstructor } };
+    const constructor = imported.default?.default ?? imported.default ?? imported;
+    return new constructor();
   }).catch(error => {
     elkInstance = undefined;
     throw error;
