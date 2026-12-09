@@ -131,9 +131,12 @@ function splitTemplate(template: string): TemplatePart[] {
   return parts;
 }
 
-function compilePart(part: Extract<TemplatePart, { kind: 'expression' }>): LocalExpression {
+function compilePart(
+  part: Extract<TemplatePart, { kind: 'expression' }>,
+  read: (source: string) => LocalExpression = compileExpression,
+): LocalExpression {
   try {
-    return compileExpression(part.source);
+    return read(part.source);
   } catch (error) {
     if (error instanceof LocalExpressionError) {
       throw new LocalExpressionError(error.code, error.message, part.start + error.offset);
@@ -251,7 +254,9 @@ export function expressionValue(
  * first-occurrence order. Malformed templates or expressions throw; callers
  * that only need a static scan treat a throw as undecidable.
  */
-export function templateDependencies(template: string): string[] {
+export function templateDependencies(
+  template: string, read?: (source: string) => LocalExpression,
+): string[] {
   if (typeof template !== 'string') {
     throw new LocalExpressionError('expression-interpolation', 'Interpolation template must be a string.', 0);
   }
@@ -259,7 +264,7 @@ export function templateDependencies(template: string): string[] {
   const dependencies = new Set<string>();
   for (const part of splitTemplate(template)) {
     if (part.kind !== 'expression') continue;
-    for (const name of compilePart(part).dependencies) dependencies.add(name);
+    for (const name of compilePart(part, read).dependencies) dependencies.add(name);
   }
   return [...dependencies];
 }

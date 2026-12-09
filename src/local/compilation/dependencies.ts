@@ -72,6 +72,13 @@ function addAll(target: Set<string>, values: readonly string[]): void {
   for (const value of values) target.add(value);
 }
 
+function unionDependencies(target: Set<string> | undefined, source: readonly string[]): Set<string> | undefined {
+  if (source.length === 0) return target;
+  const union = target ?? new Set<string>();
+  addAll(union, source);
+  return union;
+}
+
 const NO_DEPENDENCIES: readonly string[] = Object.freeze([]);
 
 /**
@@ -120,12 +127,14 @@ function walkNodeDependencies(
     }
   }
   const selfRead = (node: LocalNode): string[] => bindingByNode.get(node.id) ?? [localKey(node)];
-  const addSlots = (target: Set<string>, node: LocalNode): void => {
+  const addSlots = (target: Set<string> | undefined, node: LocalNode): Set<string> | undefined => {
     const slots = document.bindingSlots?.[node.id];
-    if (slots === undefined) return;
+    if (slots === undefined) return target;
+    target ??= new Set<string>();
     // Multi-slot controls also expose the compiler-generated anonymous key.
     target.add(localKey(node));
     for (const key of Object.values(slots)) target.add(key);
+    return target;
   };
 
   const values = new WeakMap<LocalNode, NodeDependencies>();
@@ -136,7 +145,7 @@ function walkNodeDependencies(
       values.set(node, NO_DEPENDENCIES);
       continue;
     }
-    const dependencies = new Set<string>();
+    let dependencies: Set<string> | undefined;
     let undecidable = false;
 
     // Text interpolations are parsed into `interpolation` child nodes, so
@@ -146,7 +155,7 @@ function walkNodeDependencies(
       for (const [name, value] of Object.entries(node.attrs)) {
         if (node.macroLiteralAttrs?.includes(name)) continue;
         try {
-          addAll(dependencies, templateDependencies(value));
+          dependencies = unionDependencies(dependencies, templateDependencies(value, readExpression));
         } catch {
           undecidable = true;
           break;
@@ -157,14 +166,14 @@ function walkNodeDependencies(
     if (!undecidable) {
       if (node.type === 'interpolation') {
         try {
-          addAll(dependencies, readExpression(node.value ?? '').dependencies);
+          dependencies = unionDependencies(dependencies, readExpression(node.value ?? '').dependencies);
         } catch {
           undecidable = true;
         }
       } else if (node.type === 'math') {
         try {
           const reads = readLatex(node.value ?? '').dependencies;
-          addAll(dependencies, reads.map(name => node.macroMathScope?.[name] ?? name));
+          dependencies = unionDependencies(dependencies, reads.map(name => node.macroMathScope?.[name] ?? name));
         } catch {
           undecidable = true;
         }
@@ -176,7 +185,7 @@ function walkNodeDependencies(
             const attribute = rules.selfBinding.attribute;
             const present = rules.selfBinding.mode === 'always'
               || (attribute !== undefined && (node.attrs?.[attribute] ?? '').trim() !== '');
-            if (present) addAll(dependencies, selfRead(node));
+            if (present) dependencies = unionDependencies(dependencies, selfRead(node));
           }
           if (rules?.inlineMathReads) {
             for (const child of node.children ?? []) {
@@ -184,7 +193,7 @@ function walkNodeDependencies(
               const source = (child.value ?? '').trim();
               if (!/^y\s*=/u.test(source)) continue;
               try {
-                addAll(dependencies, readLatex(source).dependencies);
+                dependencies = unionDependencies(dependencies, readLatex(source).dependencies);
               } catch {
                 // The renderer shows the same formula failure without state.
               }
@@ -195,9 +204,9 @@ function walkNodeDependencies(
             // not own a binding and therefore read nothing. Multi-slot
             // controls also expose their anonymous key.
             const slots = document.bindingSlots?.[node.id];
-            if (slots !== undefined) dependencies.add(localKey(node));
-            if (nodesWithBinding.has(node.id)) addAll(dependencies, selfRead(node));
-            addSlots(dependencies, node);
+            if (slots !== undefined) (dependencies ??= new Set<string>()).add(localKey(node));
+            if (nodesWithBinding.has(node.id)) dependencies = unionDependencies(dependencies, selfRead(node));
+            dependencies = addSlots(dependencies, node);
           }
         } else {
           // Hand-built document without kernel metadata: resolve the rule set
@@ -209,9 +218,9 @@ function walkNodeDependencies(
           if (self) {
             const present = self.mode === 'always'
               || (self.attribute !== undefined && (node.attrs?.[self.attribute] ?? '').trim() !== '');
-            if (present) addAll(dependencies, selfRead(node));
+            if (present) dependencies = unionDependencies(dependencies, selfRead(node));
           } else if (!inlineMath && nodesWithBinding.has(node.id)) {
-            addAll(dependencies, selfRead(node));
+            dependencies = unionDependencies(dependencies, selfRead(node));
           }
           if (inlineMath) {
             for (const child of node.children ?? []) {
@@ -219,13 +228,13 @@ function walkNodeDependencies(
               const source = (child.value ?? '').trim();
               if (!/^y\s*=/u.test(source)) continue;
               try {
-                addAll(dependencies, readLatex(source).dependencies);
+                dependencies = unionDependencies(dependencies, readLatex(source).dependencies);
               } catch {
                 // The renderer shows the same formula failure without state.
               }
             }
           }
-          addSlots(dependencies, node);
+          dependencies = addSlots(dependencies, node);
         }
       }
     }
@@ -234,14 +243,14 @@ function walkNodeDependencies(
     for (const child of node.children ?? []) {
       const childDependencies = values.get(child)!;
       if (childDependencies === null) descendantUndecidable = true;
-      else addAll(dependencies, childDependencies);
+      else dependencies = unionDependencies(dependencies, childDependencies);
     }
 
     // Lazy parameters have no snapshot value. Track the values that feed
     // their argument plans, including forwarded parameters in parent scopes.
     let entry: NodeDependencies = null;
     if (!undecidable && !descendantUndecidable) {
-      if (dependencies.size === 0) {
+      if (dependencies === undefined) {
         entry = NO_DEPENDENCIES;
       } else {
         // Set iteration visits dependencies appended by forwarded arguments

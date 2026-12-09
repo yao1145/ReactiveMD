@@ -39,6 +39,26 @@ function attributeReports(state: CompileState, owner: LocalNode, reject?: (node:
   } };
 }
 
+type ExpressionEnvironment = ReturnType<typeof expressionEnv>;
+type RowItemKind = Extract<LocalValueKind, 'string' | 'number'>;
+
+/** A validation pass sees one fixed global environment and at most two row scopes. */
+function rowEnvironments(state: CompileState) {
+  let globalEnv: ExpressionEnvironment | undefined;
+  let numberRows: ExpressionEnvironment | undefined;
+  let stringRows: ExpressionEnvironment | undefined;
+  const global = () => globalEnv ??= expressionEnv(state);
+  return {
+    global,
+    row(kind: RowItemKind): ExpressionEnvironment {
+      // Keep row locals as own properties, shadowing globals of the same name.
+      return kind === 'number'
+        ? numberRows ??= { ...global(), item: kind, index: 'number' }
+        : stringRows ??= { ...global(), item: kind, index: 'number' };
+    },
+  };
+}
+
 /** True for an empty array literal or an alias chain ending in one. */
 function isEmptyOptionExpression(expression: string, document: CompileState): boolean {
   let current = expression.trim();
@@ -60,7 +80,7 @@ function isEmptyOptionExpression(expression: string, document: CompileState): bo
  * multi-select. Static option children are validated by the structure pass.
  */
 export function validateDynamicOptions(document: CompileState, reject?: (node: LocalNode) => void): void {
-  const env = expressionEnv(document);
+  let env: ExpressionEnvironment | undefined;
   for (const entry of document.entries) {
     if (!usesDynamicOptions(entry.definition)) continue;
     const attrs = document.attrs.get(entry.node.id) ?? {};
@@ -68,7 +88,7 @@ export function validateDynamicOptions(document: CompileState, reject?: (node: L
     const state = attributeReports(document, entry.node, reject);
     const options = fullExpressionAttribute(attrs.options, 'local.dynamic-options', entry.name, 'options', state);
     if (!options) continue;
-    const result = validateScopedExpression(state, options.expression, options.base, env, true, { node: entry.node, name: 'options' });
+    const result = validateScopedExpression(state, options.expression, options.base, env ??= expressionEnv(document), true, { node: entry.node, name: 'options' });
     if (result && result.kind !== 'array'
       && !(result.kind === 'number-array' && isEmptyOptionExpression(options.expression, document))) {
       state.report(
@@ -86,7 +106,7 @@ export function validateDynamicOptions(document: CompileState, reject?: (node: L
  * item/index scope as `data-table`.
  */
 export function validateGeneratedCharts(document: CompileState, reject?: (node: LocalNode) => void): void {
-  const env = expressionEnv(document);
+  const env = rowEnvironments(document);
   for (const entry of document.entries) {
     const attrs = document.attrs.get(entry.node.id) ?? {};
     if (!usesGeneratedChart(entry.definition, attrs.rows)) continue;
@@ -103,10 +123,10 @@ export function validateGeneratedCharts(document: CompileState, reject?: (node: 
     }
 
     const rows = fullExpressionAttribute(attrs.rows, 'local.data-table.rows', entry.name, 'rows', state);
-    let itemKind: LocalValueKind = 'string';
+    let itemKind: RowItemKind = 'string';
     let rowsInferred = false;
     if (rows) {
-      const result = validateScopedExpression(state, rows.expression, rows.base, env, true, { node: entry.node, name: 'rows' });
+      const result = validateScopedExpression(state, rows.expression, rows.base, env.global(), true, { node: entry.node, name: 'rows' });
       if (result?.kind === 'array') {
         itemKind = 'string';
         rowsInferred = true;
@@ -122,7 +142,7 @@ export function validateGeneratedCharts(document: CompileState, reject?: (node: 
       }
     }
 
-    const rowEnv: Record<string, LocalValueKind> = { ...env, item: itemKind, index: 'number' };
+    const rowEnv = env.row(itemKind);
     const labels: string[] = [];
     const stringColumns = new Map<string, LocalNode['range']>();
     for (const column of columns) {
@@ -227,7 +247,7 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
     generatedCharts.push([entry, maxRows, columnCount]);
   }
   if (!dataTables.length && !generatedCharts.length) return;
-  const env = expressionEnv(document);
+  const env = rowEnvironments(document);
   let totalRows = 0;
   let totalCells = 0;
   let rowsBudgetReported = false;
@@ -265,10 +285,10 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
     }
 
     const rows = fullExpressionAttribute(attrs[rule.rows], 'local.data-table.rows', entry.name, rule.rows, state);
-    let itemKind: LocalValueKind = 'string';
+    let itemKind: RowItemKind = 'string';
     let rowsInferred = false;
     if (rows) {
-      const result = validateScopedExpression(state, rows.expression, rows.base, env, true, { node: entry.node, name: rule.rows });
+      const result = validateScopedExpression(state, rows.expression, rows.base, env.global(), true, { node: entry.node, name: rule.rows });
       if (result?.kind === 'array') {
         itemKind = 'string';
         rowsInferred = true;
@@ -284,7 +304,7 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
       }
     }
 
-    const rowEnv: Record<string, LocalValueKind> = { ...env, item: itemKind, index: 'number' };
+    const rowEnv = env.row(itemKind);
     const rowAlign = fullExpressionAttribute(attrs['row-align'], 'local.data-table.row-align', entry.name, 'row-align', state);
     if (rowAlign) {
       const result = validateScopedExpression(state, rowAlign.expression, rowAlign.base, rowEnv, rowsInferred, { node: entry.node, name: 'row-align' });
@@ -308,7 +328,7 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
           if (dependency === 'item') continue;
           if (dependency === 'index') {
             state.report('local.data-table.key', `<${entry.name}> key cannot depend on index; use a stable item identifier.`, key.base);
-          } else if (Object.hasOwn(env, dependency)) {
+          } else if (Object.hasOwn(env.global(), dependency)) {
             state.report(
               'local.data-table.key',
               `<${entry.name}> key cannot depend on global parameter "${dependency}"; it must be derived from item only.`,
@@ -383,8 +403,8 @@ export function validateValidations(document: CompileState, reject?: (node: Loca
   const validations: LocalValidation[] = [];
   let declarations = 0;
   let budgetReported = false;
-  const writable = Object.keys(document.bindingKinds);
-  const env = expressionEnv(document);
+  let writable: string[] | undefined;
+  let env: ExpressionEnvironment | undefined;
 
   for (const entry of document.entries) {
     const rule = kernelRule(entry.kernel, 'validation-rule');
@@ -432,7 +452,7 @@ export function validateValidations(document: CompileState, reject?: (node: Loca
         );
       } else if (full.expression) {
         expression = full.expression;
-        const result = validateScopedExpression(state, expression, when.offset + full.start, env, true, { node, name: rule.when });
+        const result = validateScopedExpression(state, expression, when.offset + full.start, env ??= expressionEnv(document), true, { node, name: rule.when });
         if (result) {
           dependencies = [...result.compiled.dependencies];
           if (result.kind !== null && result.kind !== 'boolean') {
@@ -468,7 +488,7 @@ export function validateValidations(document: CompileState, reject?: (node: Loca
       }
       seen.add(field);
       if (!Object.hasOwn(state.bindingKinds, field)) {
-        const suggestion = suggestName(field, writable);
+        const suggestion = suggestName(field, writable ??= Object.keys(document.bindingKinds));
         state.report(
           'local.validation.fields',
           `Field "${field}" is not a public writable parameter.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
@@ -499,7 +519,7 @@ function plotSamples(entry: Entry, attrs: AttrMap, rule: Extract<KernelRule, { k
 }
 
 export function validatePlots(state: CompileState, reportForNode?: ReportForNode): void {
-  const env = expressionEnv(state);
+  let environment: ExpressionEnvironment | undefined;
   type PlotFormula = ReturnType<LocalCompilerPlotMath['compile']>;
   type PlotKind = ReturnType<LocalCompilerPlotMath['kind']>;
   let compiledFormulas: Map<string, PlotFormula> | undefined;
@@ -584,6 +604,7 @@ export function validatePlots(state: CompileState, reportForNode?: ReportForNode
         const key: string | undefined = node.macroMathScope
           ? (Object.hasOwn(node.macroMathScope, dependency) ? node.macroMathScope[dependency] : undefined)
           : dependency;
+        const env = environment ??= expressionEnv(state);
         if (key === undefined || !Object.hasOwn(env, key)) {
           report(node.macroMathScope ? 'local.macro.scope' : 'local.math.binding', { key: 'local.math.binding.unknown', params: { name: dependency } }, node.range.start, node.range.end);
         } else if (env[key] !== 'number') {

@@ -34,19 +34,25 @@ export function openingTag(source: string, start: number, end: number): string {
   return source.slice(start, index);
 }
 
-const attributePatterns = new Map<string, RegExp>();
-const MAX_ATTRIBUTE_PATTERNS = 256;
 const requiredProperties = new WeakMap<Entry['kernel']['props'], readonly string[]>();
+const bindingProperties = new WeakMap<Entry['kernel'], ReturnType<typeof legacyBindingAttributes>>();
+const whitespace = /\s/;
+
+function isAttributeSpace(character: string | undefined): boolean {
+  return character !== undefined && whitespace.test(character);
+}
 
 function attributeOffset(start: number, text: string, name: string): number {
-  if (name.length > MAX_LOCAL_NAME_LENGTH) return start;
-  let pattern = attributePatterns.get(name);
-  if (!pattern) {
-    pattern = new RegExp(`(?:^|[\\s"'/])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|=|/|>)`);
-    if (attributePatterns.size < MAX_ATTRIBUTE_PATTERNS) attributePatterns.set(name, pattern);
+  if (!name.length || name.length > MAX_LOCAL_NAME_LENGTH) return start;
+  // Retain the historical offset semantics, including a matching token
+  // inside quotes; this index lookup does not alter diagnostic locations.
+  for (let offset = text.indexOf(name); offset !== -1; offset = text.indexOf(name, offset + 1)) {
+    const before = text[offset - 1];
+    const after = text[offset + name.length];
+    if ((offset === 0 || before === '"' || before === "'" || before === '/' || isAttributeSpace(before))
+      && (after === '=' || after === '/' || after === '>' || isAttributeSpace(after))) return start + offset;
   }
-  const match = pattern.exec(text);
-  return match ? start + match.index + (match[0].length - name.length) : start;
+  return start;
 }
 
 export function validateAttributes(entry: Entry, state: CompileState): AttrMap {
@@ -77,7 +83,11 @@ function validateAttributesUncached(entry: Entry, state: CompileState, tag: stri
   const rawAttrs = entry.node.attrs ?? {};
   const props = entry.kernel.props;
   const legacy = entry.legacy;
-  const bindingAttributes = legacy ? legacyBindingAttributes(entry) : undefined;
+  let bindingAttributes = legacy ? bindingProperties.get(entry.kernel) : undefined;
+  if (legacy && bindingAttributes === undefined && !bindingProperties.has(entry.kernel)) {
+    bindingAttributes = legacyBindingAttributes(entry);
+    bindingProperties.set(entry.kernel, bindingAttributes);
+  }
   for (const [name, raw] of Object.entries(rawAttrs)) {
     const offset = attributeOffset(entry.node.range.start, tag, name);
     if (legacy && raw.length > MAX_LOCAL_STRING_LENGTH) {

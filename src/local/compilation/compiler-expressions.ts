@@ -374,7 +374,8 @@ export function validateScopedExpression(
     reportExpressionError(state, error, base);
     return null;
   }
-  const names = Object.keys(env);
+  // Only an undeclared-name suggestion needs the whole environment.
+  let names: string[] | undefined;
   let missing = false;
   for (const dependency of compiled.dependencies) {
     if (!Object.hasOwn(env, dependency)) {
@@ -386,7 +387,7 @@ export function validateScopedExpression(
         state.report('local.dataset.unknown', { key: 'dataset.unknown', params: { name: dataset } }, range?.start ?? start, range?.end ?? start + dataset.length);
         continue;
       }
-      const suggestion = suggestName(dependency, names);
+      const suggestion = suggestName(dependency, names ??= Object.keys(env));
       state.report(
         'local.binding.unknown',
         `Reference to undeclared parameter ${dependency}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
