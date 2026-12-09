@@ -380,7 +380,7 @@ try {
     server: { middlewareMode: true },
     appType: 'custom',
   });
-  const sessionModule = await server.ssrLoadModule('/src/local/compilation/session/incremental.ts');
+  const sessionModule = await server.ssrLoadModule('/src/compiler/session.ts');
   const compilerModule = await server.ssrLoadModule('/src/local/compilation/compiler.ts');
   const workerModule = await server.ssrLoadModule('/src/local/transport/worker-job.ts');
   const { LocalCompileSession } = sessionModule;

@@ -1231,6 +1231,11 @@ export function defineLocalComponent(input: LocalComponentDefinition): LocalComp
   return readLocalComponentManifest(input);
 }
 
+/** Validated manifests contain only deeply frozen ordinary data. */
+export function isValidatedLocalComponentManifest(value: object): boolean {
+  return validatedDefinitions.has(value);
+}
+
 function deepFreeze<T>(value: T): T {
   if (value === null || typeof value !== 'object') return value;
   for (const key of Object.keys(value as Record<string, unknown>)) {

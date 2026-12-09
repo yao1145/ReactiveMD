@@ -1,0 +1,79 @@
+name: Compiler acceptance and main performance
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ssr-browser:
+    name: SSR / ${{ matrix.engine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: chromium
+            os: ubuntu-latest
+          - engine: firefox
+            os: ubuntu-latest
+          - engine: webkit
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - env:
+          PLAYWRIGHT_ENGINE: ${{ matrix.engine }}
+        run: npm run test:v2-hydration:browser
+
+  performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || 'refs/heads/main' }}
+          path: baseline
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            candidate/package-lock.json
+            baseline/package-lock.json
+      - run: npm ci --prefix baseline
+      - run: npm ci --prefix candidate
+      - working-directory: candidate
+        run: npx playwright install --with-deps chromium
+      - working-directory: candidate
+        env:
+          RMD_COMPILER_BENCH_COLD: '9'
+          RMD_COMPILER_BENCH_HOT: '20'
+        run: |
+          mkdir -p perf-results
+          git -C ../baseline rev-parse HEAD > perf-results/baseline.txt
+          git rev-parse HEAD > perf-results/candidate.txt
+          node scripts/benchmark-compiler-v2.mjs --baseline-root=../baseline --stress > perf-results/compile.json
+          node scripts/benchmark-compiler-render-v2.mjs --baseline-root=../baseline --samples=7 --warmups=2 --edits=7 --cases=controls-1000,nested-controls-1000,article-600,static-article-600 --output=perf-results/render.json
+          node scripts/report-v2-performance.mjs perf-results/compile.json perf-results/render.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v2-performance
+          path: candidate/perf-results/

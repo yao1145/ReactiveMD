@@ -1,5 +1,5 @@
 import type { LocalCompileResult, LocalNode } from '../../types';
-import type { ParsedLocal } from '../../parsing/parser-core';
+import type { ParsedLocal } from '../../compiler-v2/document-parser';
 import type { sourceChange } from '../../source/source-change';
 
 type Success = Extract<LocalCompileResult, { ok: true }>;
@@ -58,16 +58,26 @@ function reconcile(before: LocalNode, after: LocalNode, offset: number, shared: 
 }
 
 /** Move source ranges for roots after the edit. Their semantic data is unchanged. */
-function shiftNodes(nodes: LocalNode[], start: number, offset: number): void {
-  const shiftRange = (range: LocalNode['range']) => ({ start: range.start + offset, end: range.end + offset });
+export function shiftNodes(nodes: LocalNode[], start: number, offset: number,
+  onRoot?: (before: LocalNode, after: LocalNode) => void): void {
+  function shift(node: LocalNode): LocalNode {
+    const { start, end } = node.range;
+    const next = { ...node, range: { start: start + offset, end: end + offset } };
+    if (node.children?.length) {
+      const children = new Array<LocalNode>(node.children.length);
+      for (let i = 0; i < children.length; i++) children[i] = shift(node.children[i]);
+      next.children = children;
+    } else if (node.children) next.children = [];
+    if (node.fallback) {
+      const { start, end } = node.fallback.range;
+      next.fallback = { ...node.fallback, range: { start: start + offset, end: end + offset } };
+    }
+    return next;
+  }
   for (let index = start; index < nodes.length; index++) {
     const node = nodes[index];
-    const next = { ...node, range: shiftRange(node.range) };
-    if (node.children) {
-      next.children = node.children.slice();
-      shiftNodes(next.children, 0, offset);
-    }
-    if (node.fallback) next.fallback = { ...node.fallback, range: shiftRange(node.fallback.range) };
+    const next = shift(node);
+    onRoot?.(node, next);
     nodes[index] = next;
   }
 }
@@ -76,7 +86,8 @@ function shiftNodes(nodes: LocalNode[], start: number, offset: number): void {
 export function editProseLine(
   previous: Success, source: string, edit: ReturnType<typeof sourceChange>, lastContextEnd: number, counts: Uint32Array,
   parse: (text: string) => ParsedLocal,
-): { result: Success; sharedNodes: number; characters: number } | undefined {
+  onShiftRoot?: (before: LocalNode, after: LocalNode) => void,
+): { result: Success; sharedNodes: number; characters: number; index: number } | undefined {
   if (edit.delta !== 0 && edit.from < lastContextEnd) return undefined;
   const before = previous.document.source;
   if (edit.oldTo - edit.from > 512 || edit.newTo - edit.from > 512
@@ -107,8 +118,8 @@ export function editProseLine(
   if (!replacement) return undefined;
   const nodes = roots.slice();
   nodes[low] = replacement;
-  if (edit.delta) shiftNodes(nodes, low + 1, edit.delta);
+  if (edit.delta) shiftNodes(nodes, low + 1, edit.delta, onShiftRoot);
   const sharedNodes = counts[low] + shared.count + (edit.delta ? 0 : counts[roots.length] - counts[low + 1]);
   const result = { ...previous, document: { ...previous.document, source, nodes } };
-  return { result, sharedNodes, characters: text.length };
+  return { result, sharedNodes, characters: text.length, index: low };
 }

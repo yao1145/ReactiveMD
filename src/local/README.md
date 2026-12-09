@@ -6,9 +6,10 @@
 | --- | --- |
 | `source/` | Source offsets and ranges, node traversal, editor analysis and syntax migration. |
 | `configuration/` | Option-check rules, manifest normalization and diagnostic templates. The validated default-option entry points live in `src/assemblies/`; shared component and runtime contracts live in `src/contracts/`. |
-| `parsing/` | CommonMark parsing, tag and region scanning, token conversion, parser caches and tolerant recovery. |
+| `parsing/` | Shared lexing, Markdown capabilities and caches, and recovery planning. |
 | `html/` | Native HTML grammar, sanitization, recovery, tables and disclosures. |
-| `compilation/` | Single-pass compilation, component validation, compiled metadata and dependency indexing. |
+| `compilation/` | Shared semantic checks, component validation, compiled metadata and dependency indexing. |
+| `compiler-v2/` | Document grammar, tag and region scanning, Markdown conversion, persistent source and syntax, and checkpoint edits. See the [V2 development notes](../../docs/development/compiler-v2-ch.md). |
 | `evaluation/` | Expressions and their built-ins in `expression/`, LaTeX and sampling in `math/`, plus computation graphs and validation rules. |
 | `transport/` | Worker scheduling and protocol, serialized documents, source edits and result patches. |
 | `runtime/` | Live document state, value checks, updates, state migration and retention. |
@@ -41,7 +42,9 @@ boundary script pins the list:
 | --- | --- |
 | `index.ts` | Public re-export of `localCompileOptionsKey`. |
 | `compilation/compiler.ts` | Full `compileLocal` entry validates options against the default preset. |
-| `compilation/session/incremental.ts` | Freezes a trusted config snapshot for per-block keys. |
+| `compiler-v2/compiler.ts` | V2 compiler validates options against the standard assembly. |
+| `compiler-v2/compile-session.ts` | Keys retained V2 revisions by their compile options. |
+| `compiler-v2/document-compile.ts` | Shared document-wide grammar, semantic tracking and recovery services. |
 | `configuration/portable-options.ts` | Copies validated config into portable payloads. |
 | `parsing/parse-session.ts`, `parsing/parser.ts` | Option key and option validation for parsing. |
 | `runtime/retention.ts`, `runtime/runtime-values.ts` | Resolve binding and value rules for hand-built documents from the public default manifests. |

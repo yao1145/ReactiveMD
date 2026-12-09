@@ -54,7 +54,9 @@ const rules = [
       assemblies: [
         'src/local/index.ts',
         'src/local/compilation/compiler.ts',
-        'src/local/compilation/session/incremental.ts',
+        'src/local/compiler-v2/compiler.ts',
+        'src/local/compiler-v2/document-compile.ts',
+        'src/local/compiler-v2/compile-session.ts',
         'src/local/configuration/portable-options.ts',
         'src/local/parsing/parse-session.ts',
         'src/local/parsing/parser.ts',

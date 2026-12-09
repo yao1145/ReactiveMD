@@ -1,5 +1,5 @@
-import { compileLocalTracked, type LocalCompilerServices } from './compiler';
-import { normalizeSourceRanges, type ParsedLocal } from '../parsing/parser-core';
+import { compileLocalTracked, type LocalCompilerServices } from '../compiler-v2/document-compile';
+import { normalizeSourceRanges, type ParsedLocal } from '../compiler-v2/document-parser';
 import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
 import type {
   Diagnostic,

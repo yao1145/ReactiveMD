@@ -18,11 +18,8 @@ import { createLocalObservabilityDiagnostic } from '../observability';
 import { createLocalTraceId, emitLocalDiagnostic, emitLocalTrace, type LocalObserver, type LocalTraceEvent } from '../observability-core';
 import type { AuthorAnalysis } from '../source/authoring';
 import { localCodeUnitPrefix } from '../source/source-context';
-import {
-  createLocalCompileSession,
-  type LocalCompileSession,
-  type LocalIncrementalStats,
-} from '../compilation/session/incremental';
+import { createLocalCompileSession, type LocalCompileSession } from '../compiler-v2/compile-session';
+import type { LocalIncrementalStats } from '../compilation/session/worker-session';
 import {
   analyzeResult,
   LOCAL_COMPILE_DELAY_MS,
@@ -234,14 +231,15 @@ export interface LocalCompileOutcome {
   sourcePhase?: LocalSourcePhase;
 }
 
+type LocalFallbackSession = Pick<LocalCompileSession, 'compile' | 'dispose'>;
+
 export interface LocalCompileSchedulerOptions {
   observer?: LocalObserver;
   timeoutMs?: number;
   includeAuthorAnalysis?: boolean;
   createWorker(): LocalCompileWorker;
   /**
-   * Defaults to compileLocal. Runs on the main thread only when the worker is
-   * unavailable or failed. One- and two-argument callbacks remain supported;
+   * Overrides the default V2 compiler on the main thread. One- and two-argument callbacks remain supported;
    * an explicit source phase is passed as the third argument.
    */
   fallbackCompile?(source: string, options?: LocalCompileOptions, sourcePhase?: LocalSourcePhase): LocalCompileResult;
@@ -476,7 +474,7 @@ export class LocalCompileScheduler {
   private currentSourceRevision = 0;
   private cancelledThroughSourceRevision = 0;
   private pending = false;
-  private fallbackSession: { documentId?: string; optionsKey: string; session: LocalCompileSession } | null = null;
+  private fallbackSession: { documentId?: string; optionsKey: string; session: LocalFallbackSession } | null = null;
   private disposed = false;
   private timeout: ReturnType<typeof setTimeout> | null = null;
   private readonly requestContexts = new Map<number, { traceId: string; sourceRevision: number }>();
@@ -760,8 +758,11 @@ export class LocalCompileScheduler {
         sourcePhase?: LocalSourcePhase,
       ) => {
         if (this.fallbackSession?.documentId !== job.documentId || this.fallbackSession?.optionsKey !== job.optionsKey) {
-          this.fallbackSession?.session.dispose();
-          this.fallbackSession = { documentId: job.documentId, optionsKey: job.optionsKey, session: createLocalCompileSession() };
+          const previous = this.fallbackSession;
+          this.fallbackSession = null;
+          previous?.session.dispose();
+          this.fallbackSession = { documentId: job.documentId, optionsKey: job.optionsKey,
+            session: createLocalCompileSession() };
         }
         return this.fallbackSession.session.compile(source, options, sourcePhase);
       });
@@ -1209,6 +1210,6 @@ export class LocalCompileScheduler {
 
 export { startLocalCompileWorker } from "./worker-handler";
 
-export type { LocalCompileWorkerScope, LocalCompileWorkerControlMessage, LocalCompileWorkerControl, LocalCompileWorkerOptions } from "./worker-handler";
+export type { LocalCompileWorkerScope, LocalCompileWorkerControlMessage, LocalCompileWorkerControl, LocalCompileWorkerOptions, LocalWorkerCompileSession } from "./worker-handler";
 
 export { LOCAL_COMPILE_DELAY_MS, LOCAL_COMPILE_PREPARATION_DELAY_MS, messageOf, now, safeDuration, analyzeResult, snapshotCompileOptions, localWorkerOptionsKey } from "./worker-job";

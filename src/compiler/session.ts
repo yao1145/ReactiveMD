@@ -13,7 +13,10 @@
  * does not depend on `reactive-md/compiler`, `reactive-md/compiler/standard`,
  * `reactive-md/authoring` or the root entry.
  */
-export { createLocalCompileSession, LocalCompileSession } from '../local/compilation/session/incremental';
-export type { LocalIncrementalStats } from '../local/compilation/session/incremental';
+export { createLocalCompileSession, LocalCompileSession } from '../local/compiler-v2/compile-session';
+export type { LocalIncrementalStats } from '../local/compilation/session/worker-session';
+/** Existing explicit checkpoint name, now an alias of the default compiler session. */
+export { createCompilerV2CompileSession } from '../local/compiler-v2/compile-session';
+export type { LocalWorkerCompileSession } from '../local/compilation/session/worker-session';
 export { localCompileOptionsKey } from '../assemblies/default-options';
 export { localCompileCacheKey, type LocalCompileCacheKeyOptions } from '../assemblies/compile-cache-key';

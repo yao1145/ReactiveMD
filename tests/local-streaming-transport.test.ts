@@ -4,7 +4,7 @@ import {
   LOCAL_RESULT_PATCH_PROTOCOL,
 } from '../src/local/transport/compile-patch';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { createLocalCompileSession } from '../src/local/compilation/session/incremental';
+import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../src/local/types';
 import {
   FakeWorker,

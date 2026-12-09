@@ -6,11 +6,8 @@ import type {
   LocalCompileResponse,
   LocalCompileWorkerMetrics,
 } from './worker';
-import {
-  createLocalCompileSession,
-  LocalCompileSession,
-  type LocalIncrementalStats,
-} from '../compilation/session/incremental';
+import { createLocalCompileSession } from '../compiler-v2/compile-session';
+import type { LocalIncrementalStats, LocalWorkerCompileSession } from '../compilation/session/worker-session';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
 import {
   encodeLocalResultPatchWithCost,
@@ -51,8 +48,6 @@ export interface LocalCompileWorkerControl {
 }
 
 export interface LocalCompileWorkerOptions {
-  /** Test seam; production uses `createLocalCompileSession`. */
-  createSession?(): LocalCompileSession;
   /** Idle delay before session preparation; defaults to `LOCAL_COMPILE_PREPARATION_DELAY_MS`. */
   preparationDelay?: number;
   /** Maximum number of isolated document baselines retained by one worker. */
@@ -61,14 +56,7 @@ export interface LocalCompileWorkerOptions {
 
 export const DEFAULT_LOCAL_WORKER_DOCUMENTS = 8;
 
-/** Optional session methods the main implementation may add later. */
-interface LocalCompileSessionExtensions {
-  compileShared?(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase, collectPerformance?: boolean): LocalCompileResult;
-  prepareAsync?(
-    signal?: { readonly aborted: boolean },
-    yieldTask?: () => Promise<void>,
-  ): Promise<boolean>;
-}
+export type { LocalWorkerCompileSession } from '../compilation/session/worker-session';
 
 interface WorkerState {
   documentId?: string;
@@ -88,15 +76,14 @@ interface WorkerState {
 }
 
 function compileWithSession(
-  session: LocalCompileSession,
+  session: LocalWorkerCompileSession,
   source: string,
   options?: LocalCompileOptions,
   sourcePhase?: LocalSourcePhase,
   collectPerformance?: boolean,
 ): LocalCompileResult {
-  const extended = session as LocalCompileSession & LocalCompileSessionExtensions;
-  return typeof extended.compileShared === 'function'
-    ? extended.compileShared(source, options, sourcePhase, collectPerformance)
+  return typeof session.compileShared === 'function'
+    ? session.compileShared(source, options, sourcePhase, collectPerformance)
     : session.compile(source, options, sourcePhase);
 }
 
@@ -105,7 +92,7 @@ function isSourcePhase(value: unknown): value is LocalSourcePhase {
   return value === 'streaming' || value === 'final';
 }
 
-function sessionStats(session: LocalCompileSession): Readonly<LocalIncrementalStats> {
+function sessionStats(session: LocalWorkerCompileSession): Readonly<LocalIncrementalStats> {
   return session.stats;
 }
 
@@ -173,6 +160,15 @@ export function startLocalCompileWorker(
   scope?: LocalCompileWorkerScope,
   options: LocalCompileWorkerOptions = {},
 ): LocalCompileWorkerControl {
+  return startLocalCompileWorkerWithSession(scope, options, createLocalCompileSession);
+}
+
+/** Internal test seam. The public worker always instantiates the V2 session. */
+export function startLocalCompileWorkerWithSession(
+  scope: LocalCompileWorkerScope | undefined,
+  options: LocalCompileWorkerOptions,
+  createSession: () => LocalWorkerCompileSession,
+): LocalCompileWorkerControl {
   const target = scope === undefined ? (globalThis as unknown as LocalCompileWorkerScope) : scope;
   if (!target || typeof target.postMessage !== 'function') {
     throw new TypeError('startLocalCompileWorker requires a worker scope with postMessage');
@@ -186,7 +182,7 @@ export function startLocalCompileWorker(
 
   function context(): Context {
     const inner: LocalCompileWorkerScope = { onmessage: null, postMessage: message => target.postMessage(message) };
-    return { scope: inner, control: startCompileContext(inner, options) };
+    return { scope: inner, control: startCompileContext(inner, options, createSession()) };
   }
 
   function cancelPreparation(): void {
@@ -240,9 +236,10 @@ export function startLocalCompileWorker(
   return { dispose, cancelPreparation, get disposed() { return disposed; } };
 }
 
-function startCompileContext(target: LocalCompileWorkerScope, options: LocalCompileWorkerOptions): LocalCompileWorkerControl {
-  const session = options.createSession ? options.createSession() : createLocalCompileSession();
-  const extensions = session as LocalCompileSession & LocalCompileSessionExtensions;
+function startCompileContext(
+  target: LocalCompileWorkerScope, options: LocalCompileWorkerOptions, session: LocalWorkerCompileSession,
+): LocalCompileWorkerControl {
+  const extensions = session;
   const requestedDelay = options.preparationDelay;
   const preparationDelay = typeof requestedDelay === 'number' && Number.isFinite(requestedDelay)
     ? Math.max(0, requestedDelay)
@@ -296,7 +293,7 @@ function startCompileContext(target: LocalCompileWorkerScope, options: LocalComp
   };
 
   const schedulePreparation = (): void => {
-    if (disposed || !canPrepareAsync) return;
+    if (disposed || !canPrepareAsync || ('hasPendingPreparation' in extensions && extensions.hasPendingPreparation === false)) return;
     cancelPreparation();
     const token = preparationToken;
     preparationTimer = setTimeout(() => {

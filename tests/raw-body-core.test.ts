@@ -469,8 +469,8 @@ describe('raw body structure validation', () => {
 describe('raw body dependency boundary', () => {
   it('keeps parsing, structure and manifest modules free of React and DOM imports', () => {
     for (const file of [
-      'src/local/parsing/parser-region.ts',
-      'src/local/parsing/parser-core.ts',
+      'src/local/compiler-v2/document-region.ts',
+      'src/local/compiler-v2/document-parser.ts',
       'src/local/compilation/compiler-structure.ts',
       'src/sdk/manifest.ts',
       'src/contracts/component-kernel.ts',

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform, type MotionStyle, type MotionValue } from "motion/react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { AnimatePresence, animate, cancelFrame, frame, motion, motionValue, useReducedMotion, type MotionValue } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./slider.module.css";
 
@@ -65,32 +65,32 @@ const STRETCH = 9, BUMP_PX = 150, SNAP_PX = 12;
 const rubber = (distance: number, limit = STRETCH) => Math.sign(distance) * (1 - 1 / (Math.abs(distance) * .55 / limit + 1)) * limit;
 /** Where a release is heading, from a scroll-like deceleration (rate .99), in the same units as the velocity. */
 const project = (velocity: number) => velocity * .099;
-/** The fill is cut on the same frame as the thumbs. Its corner follows the track radius
- *  token, so a squared track is not revealed with a capsule cut. */
-const fillClip = (from: number, to: number) => `inset(0 ${(100 - to).toFixed(3)}% 0 ${from.toFixed(3)}% round var(--rmd-slider-track-radius))`;
 const decimalsOf = (value: number) => (String(value).split(".")[1] ?? "").length;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const bubbleIn = { opacity: 0, scale: .6, y: 6, filter: `blur(${blur.subtle}px)` };
 const bubbleRest = { opacity: 1, scale: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } };
 const bubbleOut = { opacity: 0, scale: .8, y: 4, filter: `blur(${blur.subtle}px)`, transition: { duration: duration.instant, ease: exitEase } };
 const bubbleEnter = { ...spring.snappy, opacity: { duration: duration.fast, ease: enterEase }, filter: { duration: duration.fast, ease: enterEase } };
+const noMarks: readonly SliderMark[] = [];
 
-interface ThumbProps { quiet: boolean; index: number; shown: MotionValue<number>; value: number; text: string; low: number; high: number; ariaLabel?: string; labelledBy?: string; describedBy?: string; invalid?: boolean; active: boolean; lifted: boolean; bubble: boolean; disabled?: boolean; onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void; onFocus: (event: FocusEvent<HTMLDivElement>) => void; onBlur: () => void; }
+type ThumbMotion = { pos: MotionValue<number>; lag: MotionValue<number>; scale: MotionValue<number> };
 
-/** The thumb rides a layer as wide as the track, so a percentage transform places it with no measuring, on the server too. */
-function Thumb({ quiet, index, shown, value, text, low, high, ariaLabel, labelledBy, describedBy, invalid, active, lifted, bubble, disabled, onKeyDown, onFocus, onBlur }: ThumbProps) {
-  const reduced = useReducedMotion();
-  const x = useTransform(shown, current => `${current - 100}%`);
-  return <motion.div className={styles.thumbLayer} data-rmd-part="thumb-layer" style={{ x, zIndex: active ? 2 : 1, "--at": shown } as MotionStyle}>
-    <motion.div role="slider" data-rmd-part="thumb" data-thumb="" data-index={index} data-active={lifted || undefined} data-quiet={quiet || undefined} className={styles.thumb} tabIndex={disabled ? -1 : 0}
+interface ThumbProps { quiet: boolean; index: number; initial: number; value: number; text: string; low: number; high: number; ariaLabel?: string; labelledBy?: string; describedBy?: string; invalid?: boolean; active: boolean; lifted: boolean; bubble: boolean; reduced: boolean | null; disabled?: boolean; onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void; onFocus: (event: FocusEvent<HTMLDivElement>) => void; onBlur: () => void; }
+
+function Thumb({ quiet, index, initial, value, text, low, high, ariaLabel, labelledBy, describedBy, invalid, active, lifted, bubble, reduced, disabled, onKeyDown, onFocus, onBlur }: ThumbProps) {
+  const [hasShownBubble, setHasShownBubble] = useState(false);
+  if (bubble && !hasShownBubble) setHasShownBubble(true);
+  return <div className={styles.thumbLayer} data-rmd-part="thumb-layer" style={{ zIndex: active ? 2 : 1, "--at": initial } as CSSProperties}>
+    <div role="slider" data-rmd-part="thumb" data-thumb="" data-index={index} data-active={lifted || undefined} data-quiet={quiet || undefined} className={styles.thumb} tabIndex={disabled ? -1 : 0}
       aria-label={ariaLabel} aria-labelledby={ariaLabel ? undefined : labelledBy} aria-valuemin={low} aria-valuemax={high} aria-valuenow={value} aria-valuetext={text} aria-orientation="horizontal" aria-disabled={disabled || undefined} aria-describedby={describedBy} aria-invalid={invalid || undefined}
-      initial={false} animate={{ scale: lifted ? 1.16 : 1 }} transition={reduced ? { duration: 0 } : spring.snappy} onKeyDown={onKeyDown} onFocus={onFocus} onBlur={onBlur} />
-    <motion.span className={styles.bubbleAnchor} data-rmd-part="bubble-anchor">
-      <AnimatePresence>{bubble && <motion.span key="bubble" className={styles.bubble} data-rmd-part="bubble" aria-hidden="true" initial={reduced ? { opacity: 0 } : bubbleIn} animate={bubbleRest} exit={reduced ? { opacity: 0, transition: { duration: duration.instant } } : bubbleOut} transition={reduced ? { duration: duration.instant } : bubbleEnter}>
+      onKeyDown={onKeyDown} onFocus={onFocus} onBlur={onBlur} />
+    <span className={styles.bubbleAnchor} data-rmd-part="bubble-anchor">
+      {/* Mount on first use and stay mounted to animate subsequent exits. */}
+      {hasShownBubble && <AnimatePresence>{bubble && <motion.span key="bubble" className={styles.bubble} data-rmd-part="bubble" aria-hidden="true" initial={reduced ? { opacity: 0 } : bubbleIn} animate={bubbleRest} exit={reduced ? { opacity: 0, transition: { duration: duration.instant } } : bubbleOut} transition={reduced ? { duration: duration.instant } : bubbleEnter}>
         <span className={styles.number}>{text}</span>
-      </motion.span>}</AnimatePresence>
-    </motion.span>
-  </motion.div>;
+      </motion.span>}</AnimatePresence>}
+    </span>
+  </div>;
 }
 
 /**
@@ -118,8 +118,10 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
   const settle = (index: number, input: number, current: number[]) => clamp(snap(clamp(input, min, max)), lowOf(index, current), highOf(index, current));
 
   const trackRef = useRef<HTMLDivElement>(null);
+  const fillRef = useRef<HTMLDivElement>(null);
   const thumbsRef = useRef<HTMLDivElement>(null);
   const latest = useRef(values);
+  const initial = useRef([pct(values[0]!), pct(values[1] ?? values[0]!)]);
   const goal = useRef(values.map(pct));
   const drag = useRef<Drag | null>(null);
   const pointerFocus = useRef(false);
@@ -130,14 +132,47 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
   const [lastActive, setLastActive] = useState(isRange ? 1 : 0);
   const [quiet, setQuiet] = useState<number | null>(null);
 
-  // Each thumb is a committed position plus a catch-up offset: a pressed track springs the offset to zero while the pointer moves the
-  // position 1:1, so the thumb glides to the finger and never lags behind it.
-  const pos0 = useMotionValue(pct(values[0]!)), pos1 = useMotionValue(pct(values[1] ?? values[0]!));
-  const lag0 = useMotionValue(0), lag1 = useMotionValue(0);
-  const shown0 = useTransform(() => pos0.get() + lag0.get());
-  const shown1 = useTransform(() => pos1.get() + lag1.get());
-  const clipPath = useTransform(() => { const from = isRange ? clamp(shown0.get(), 0, 100) : 0; const to = clamp((isRange ? shown1 : shown0).get(), 0, 100); return fillClip(from, to); });
-  const thumbs = [{ pos: pos0, lag: lag0, shown: shown0 }, { pos: pos1, lag: lag1, shown: shown1 }];
+  const animated = useRef<(ThumbMotion | undefined)[]>([]);
+  const lifted = useRef<number | null>(null);
+  const paint = useRef<(() => void) | null>(null);
+
+  function getThumb(index: number, fallback = initial.current[index]!) {
+    const current = animated.current[index];
+    if (current) return current;
+
+    // Position and catch-up offset are separate so a track press can glide to
+    // the pointer while subsequent pointer movement still translates it 1:1.
+    const thumb = { pos: motionValue(goal.current[index] ?? fallback), lag: motionValue(0), scale: motionValue(1) };
+    animated.current[index] = thumb;
+    const render = paint.current ??= () => {
+      const count = latest.current.length;
+      const layers = thumbsRef.current?.children;
+      const positions = initial.current.slice(0, count);
+      for (let index = 0; index < count; index++) {
+        const thumb = animated.current[index];
+        if (!thumb) continue;
+        const position = thumb.pos.get() + thumb.lag.get();
+        const layer = layers?.item(index) as HTMLDivElement | undefined;
+        const element = layer?.firstElementChild as HTMLDivElement | undefined;
+        positions[index] = position;
+        layer?.style.setProperty("--at", String(position));
+        if (element) {
+          const scale = thumb.scale.get();
+          element.style.scale = scale === 1 ? "" : String(scale);
+        }
+      }
+      const fill = fillRef.current;
+      if (fill) {
+        fill.style.setProperty("--from", String(count === 2 ? clamp(positions[0]!, 0, 100) : 0));
+        fill.style.setProperty("--to", String(clamp(positions[count - 1]!, 0, 100)));
+      }
+    };
+    const schedule = () => frame.render(render);
+    thumb.pos.on("change", schedule);
+    thumb.lag.on("change", schedule);
+    thumb.scale.on("change", schedule);
+    return thumb;
+  }
 
   const emit = (next: number[]) => (isRange ? [next[0], next[1]] : next[0]) as T;
   function commit(index: number, next: number) {
@@ -153,16 +188,35 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
   useLayoutEffect(() => {
     latest.current = values;
     values.forEach((item, index) => {
-      const target = pct(item), thumb = thumbs[index]!;
+      const target = pct(item);
       if (drag.current?.index === index || goal.current[index] === target) return;
+      const thumb = getThumb(index, target);
       goal.current[index] = target;
       const from = thumb.pos.get() + thumb.lag.get();
       thumb.lag.jump(0);
       thumb.pos.jump(from);
       if (reduced) thumb.pos.jump(target); else animate(thumb.pos, target, thumbSpring);
     });
+    if (dragging !== lifted.current) {
+      if (lifted.current !== null) changeScale(lifted.current, 1);
+      if (dragging !== null) changeScale(dragging, 1.16);
+      lifted.current = dragging;
+    }
+    paint.current?.();
   });
-  useEffect(() => () => window.clearTimeout(lingerTimer.current), []);
+  function changeScale(index: number, target: number) {
+    const { scale } = getThumb(index);
+    if (reduced) scale.jump(target); else animate(scale, target, spring.snappy);
+  }
+  useEffect(() => () => {
+    window.clearTimeout(lingerTimer.current);
+    for (const thumb of animated.current) {
+      thumb?.pos.stop();
+      thumb?.lag.stop();
+      thumb?.scale.stop();
+    }
+    if (paint.current) cancelFrame(paint.current);
+  }, []);
   // A control that becomes disabled mid-gesture must not keep writing on pointer
   // movement or on the eventual release. Dropping the drag reference is enough:
   // the value stays at the last committed step and the controlled prop settles it.
@@ -210,7 +264,7 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
 
   /** Starts tracking one thumb. A press on the track springs the thumb over from where it was; a grabbed thumb keeps its grab offset. */
   function begin(state: Drag, index: number, at: number, press: boolean) {
-    const thumb = thumbs[index]!;
+    const thumb = getThumb(index);
     const from = thumb.pos.get() + thumb.lag.get();
     state.index = index;
     state.grab = press ? 0 : at - from;
@@ -230,7 +284,7 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
   function follow(state: Drag, at: number, time: number, press = false) {
     const index = state.index;
     if (index === null) return;
-    const thumb = thumbs[index]!, current = latest.current, width = trackWidth();
+    const thumb = getThumb(index), current = latest.current, width = trackWidth();
     const raw = at - state.grab;
     const low = pct(lowOf(index, current)), high = pct(highOf(index, current));
     const edge = clamp(raw, low, high);
@@ -264,7 +318,7 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
     // Stacked range thumbs wait for the first movement to decide which one the pointer means.
     if (grabbed && isRange && current[0] === current[1]) { focusFromPointer(Number(grabbed.dataset.index)); return; }
     begin(state, grabbed ? Number(grabbed.dataset.index) : nearest(at, current), at, !grabbed);
-    state.samples = [{ t: event.timeStamp, p: thumbs[state.index ?? 0]!.pos.get() }];
+    state.samples = [{ t: event.timeStamp, p: getThumb(state.index ?? 0).pos.get() }];
   }
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const state = drag.current;
@@ -297,7 +351,7 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
     }
     const index = state.index;
     if (index === null) return;
-    const thumb = thumbs[index]!, current = latest.current, width = trackWidth();
+    const thumb = getThumb(index), current = latest.current, width = trackWidth();
     // Velocity from the last few frames, in percent per second; a pointer that paused before letting go carries none.
     const samples = state.samples, first = samples[0], last = samples[samples.length - 1];
     const elapsed = last && first ? (last.t - first.t) / 1000 : 0;
@@ -336,7 +390,7 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
     // At a limit the thumb strains toward the press and springs home, so the key still answers.
     if (next === now) {
       const toward = Math.sign(wanted - now);
-      if (toward && !reduced) animate(thumbs[index]!.pos, goal.current[index]!, { ...kickSpring, velocity: (toward * BUMP_PX / trackWidth()) * 100 });
+      if (toward && !reduced) animate(getThumb(index).pos, goal.current[index]!, { ...kickSpring, velocity: (toward * BUMP_PX / trackWidth()) * 100 });
       return;
     }
     commit(index, next);
@@ -354,11 +408,11 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
     onValueCommit?.(emit(latest.current));
   }
 
-  const markList = (marks ?? []).map(mark => typeof mark === "number" ? { value: mark } as SliderMark : mark).filter(mark => mark.value >= min && mark.value <= max);
-  const ticks = markList.filter(mark => mark.value > min && mark.value < max);
-  const labelled = markList.filter(mark => mark.label);
+  const markList = marks?.map(mark => typeof mark === "number" ? { value: mark } as SliderMark : mark).filter(mark => mark.value >= min && mark.value <= max);
+  const ticks = markList?.filter(mark => mark.value > min && mark.value < max) ?? noMarks;
+  const labelled = markList?.filter(mark => mark.label) ?? noMarks;
   const inRange = (mark: number) => isRange ? mark >= values[0]! && mark <= values[1]! : mark <= values[0]!;
-  const names = thumbLabels ?? [`${label}, minimum`, `${label}, maximum`];
+  const names = isRange ? (thumbLabels ?? [`${label}, minimum`, `${label}, maximum`]) : undefined;
 
   return <div className={[styles.root, className].filter(Boolean).join(" ")} data-rmd-component="slider" data-rmd-part="root" data-rmd-slider="arc" data-disabled={disabled || undefined} data-dragging={dragging !== null || undefined} data-invalid={invalid || undefined} data-marks={labelled.length > 0 || undefined}>
     <div className={styles.header} data-rmd-part="header">
@@ -375,11 +429,12 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
       <div className={styles.control} data-rmd-part="control" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd} onMouseDown={event => event.preventDefault()}>
         <div ref={trackRef} className={styles.track} data-rmd-part="track">
           {ticks.map(mark => <span key={mark.value} className={styles.tick} data-rmd-part="tick" style={{ left: `${pct(mark.value)}%` }} />)}
-          <motion.div className={styles.fill} data-rmd-part="fill" style={{ clipPath }}>{ticks.map(mark => <span key={mark.value} className={styles.tick} data-rmd-part="tick" style={{ left: `${pct(mark.value)}%` }} />)}</motion.div>
+          <div ref={fillRef} className={ticks.length ? styles.fillWithTicks : styles.fill} data-rmd-part="fill"
+            style={{ "--from": isRange ? clamp(initial.current[0]!, 0, 100) : 0, "--to": clamp(initial.current[isRange ? 1 : 0]!, 0, 100) } as CSSProperties}>{ticks.map(mark => <span key={mark.value} className={styles.tick} data-rmd-part="tick" style={{ left: `${pct(mark.value)}%` }} />)}</div>
         </div>
         <div ref={thumbsRef} className={styles.thumbs} data-rmd-part="thumbs">
-          {values.map((item, index) => <Thumb key={index} quiet={quiet === index} index={index} shown={thumbs[index]!.shown} value={item} text={formatValue(item)} low={lowOf(index, values)} high={highOf(index, values)}
-            ariaLabel={isRange ? names[index] : undefined} labelledBy={labelId} describedBy={describedBy} invalid={invalid} active={lastActive === index} lifted={dragging === index} bubble={dragging === index || keyFocus === index || linger === index} disabled={disabled}
+          {values.map((item, index) => <Thumb key={index} quiet={quiet === index} index={index} initial={initial.current[index]!} value={item} text={formatValue(item)} low={lowOf(index, values)} high={highOf(index, values)}
+            ariaLabel={names?.[index]} labelledBy={labelId} describedBy={describedBy} invalid={invalid} active={lastActive === index} lifted={dragging === index} bubble={dragging === index || keyFocus === index || linger === index} reduced={reduced} disabled={disabled}
             onKeyDown={event => onKeyDown(index, event)} onFocus={event => { if (!pointerFocus.current && event.currentTarget.matches(":focus-visible")) setKeyFocus(index); }} onBlur={() => { setKeyFocus(current => current === index ? null : current); setQuiet(current => current === index ? null : current); }} />)}
         </div>
       </div>

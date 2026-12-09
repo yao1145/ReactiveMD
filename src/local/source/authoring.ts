@@ -2,7 +2,7 @@ import type { Diagnostic, LocalCompileOptions, LocalDocument, LocalNode, SourceR
 import { RESERVED_NAMES } from '../evaluation/expression/compile';
 import { ITERATION_NAMES } from '../evaluation/expression/syntax';
 import { activeLocalFontAliases, LOCAL_TEXT_COMPONENT_ID, localTextFontChoices } from '../../contracts/font-aliases';
-import { compileLocal } from '../compilation/compiler';
+import { compileDocumentForAnalysis } from '../compiler-v2/document-compile';
 import { readLocalCompileOptions } from '../../assemblies/default-options';
 import type { LocalComponentSchema, LocalPropSchema } from '../../assemblies/default-schema';
 import { requiresSourceAttribute } from './authoring-requirements';
@@ -144,7 +144,7 @@ function sortedRange(range: SourceRange): SourceRange {
 
 function compileDiagnostics(source: string, options?: LocalCompileOptions): Diagnostic[] {
   try {
-    return compileLocal(source, options).diagnostics;
+    return compileDocumentForAnalysis(source, options).diagnostics;
   } catch {
     // A compiler defect must not make the editor unusable; the caller still
     // gets an empty analysis rather than a rejected promise/exception.
@@ -917,7 +917,7 @@ export function renameLocalBinding(
     text: mathRanges.has(`${range.start}:${range.end}`) ? `\\mathrm{${newName}}` : newName,
   }));
   const renamed = applyEdits(source, edits);
-  if (compileLocal(source, options).ok && !compileLocal(renamed, options).ok) {
+  if (compileDocumentForAnalysis(source, options).ok && !compileDocumentForAnalysis(renamed, options).ok) {
     throw new Error('Rename could not preserve all binding references; the source was left unchanged.');
   }
   return { source: renamed, edits };
@@ -947,9 +947,9 @@ function formatOpeningTag(source: string, tag: RawTag): string {
 export function formatLocalSource(source: string, options?: LocalCompileOptions): string {
   if (typeof source !== 'string') return source;
   if (!validAuthoringOptions(options)) return source;
-  let compiled: ReturnType<typeof compileLocal>;
+  let compiled: ReturnType<typeof compileDocumentForAnalysis>;
   try {
-    compiled = compileLocal(source, options);
+    compiled = compileDocumentForAnalysis(source, options);
   } catch {
     return source;
   }

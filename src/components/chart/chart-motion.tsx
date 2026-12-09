@@ -150,6 +150,7 @@ export function ChartMotionPath(props: React.SVGProps<SVGPathElement>) {
       value.set(d);
       return;
     }
+    if (value.get() === d) return;
     const controls = animate(value, d, GEOMETRY_TRANSITION);
     return () => controls.stop();
   }, [d, reduced, value]);
@@ -251,7 +252,8 @@ export function ChartMotionArc(
       for (const [value, target] of targets) value.set(target);
       return;
     }
-    const controls = targets.map(([value, target]) => animate(value, target, GEOMETRY_TRANSITION));
+    const controls = targets.flatMap(([value, target]) =>
+      value.get() === target ? [] : [animate(value, target, GEOMETRY_TRANSITION)]);
     return () => controls.forEach((control) => control.stop());
   }, [
     cx,

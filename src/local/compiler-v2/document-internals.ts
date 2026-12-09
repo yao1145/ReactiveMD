@@ -1,7 +1,7 @@
 import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
 import type { LocalNode } from '../types';
 import type { LocalDiagnosticDetails } from '../configuration/diagnostics';
-import type { FastMarkdownContext } from './fast-markdown';
+import type { FastMarkdownContext } from '../parsing/fast-markdown';
 
 export const MARK_OPEN = String.fromCharCode(0xe000);
 

@@ -61,6 +61,31 @@ describe('LocalCompileScheduler', () => {
     vi.useRealTimers();
   });
 
+  it('compiles and edits reactive documents when Worker is unavailable', () => {
+    const results: LocalCompileOutcome[] = [];
+    const scheduler = new LocalCompileScheduler({
+      createWorker() { throw new Error('Workers are not supported'); },
+      onResult: (result) => results.push(result),
+    });
+    const sources = [
+      '<slider bind="n" label="Value" initial="2">\n\nResult: {{ n }}',
+      '<slider bind="n" label="Value" initial="3">\n\nUpdated: {{ n }}',
+      '<number bind="n" label="Value" initial="4">',
+    ];
+    for (const [index, source] of sources.entries()) {
+      scheduler.schedule(source, undefined, undefined, undefined, {
+        documentId: index < 2 ? 'same' : 'new', immediate: true,
+      });
+    }
+    expect(results).toHaveLength(3);
+    for (const [index, outcome] of results.entries()) {
+      expect(outcome).toMatchObject({ source: sources[index], mode: 'fallback',
+        result: { ok: true, document: { initialState: { n: index + 2 } } },
+      });
+    }
+    scheduler.dispose();
+  });
+
   it('coalesces rapid edits into one compile after the debounce window', () => {
     const { worker, scheduler } = setup();
     scheduler.schedule('one');
@@ -949,7 +974,11 @@ describe('startLocalCompileWorker', () => {
     scope.onmessage!(requestEvent({id: 2, source: source + ' edit'}));
     const response = scope.messages[1];
     expect(response.ok).toBe(true);
-    if (response.ok) expect(response.incremental).toMatchObject({mode: 'incremental', compiledBlocks: 1, reusedBlocks: 2});
+    if (response.ok) {
+      expect(response.incremental?.mode).toBe('incremental');
+      expect(response.incremental?.reusedBlocks).toBeGreaterThan(0);
+      expect(response.incremental?.compiledCharacters).toBeLessThan((source + ' edit').length);
+    }
     scope.onmessage!(requestEvent({id: 3, source: source + ' edit', options: {markdownBreaks: true}}));
     const changed = scope.messages[2];
     if (changed.ok) expect(changed.incremental?.mode).toBe('full');

@@ -1,4 +1,4 @@
-import { ChartView } from '../shared/visuals';
+import { ChartView } from '../shared/chart-view';
 import { ColumnView } from '../layout/structural-views';
 import { selectOfficialPreset } from '../../presets/plugin-packs';
 import { mountOfficialPreset } from '../mount-preset';

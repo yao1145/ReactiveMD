@@ -55,6 +55,7 @@ import {
 import { migrateRuntimeState } from './runtime-migration';
 import { readChoiceDomain, reconcileChoice } from './runtime-choices';
 import { sameControlRevision } from '../compilation/control-revision';
+import { samePresentationRevision } from '../compilation/presentation-revision';
 
 function cloneDiagnostic(diagnostic: Diagnostic): Diagnostic {
   return {
@@ -142,7 +143,7 @@ function freezeUpdate(result: LocalRuntimeDocumentUpdate): LocalRuntimeDocumentU
     ok: result.ok,
     changed: result.changed,
     revision: result.revision,
-    retained: Object.freeze([...result.retained]),
+    retained: Object.isFrozen(result.retained) ? result.retained : Object.freeze([...result.retained]),
     dropped: Object.freeze(result.dropped.map((entry) => Object.freeze({ ...entry }))),
     diagnostics: Object.freeze([...result.diagnostics]),
   });
@@ -318,6 +319,10 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     environment: Record<string, LocalValue>;
     snapshotState: Record<string, LocalValue>;
   } => {
+    if (loaded.computationNames.length === 0 && loaded.document.externals === undefined) {
+      const layer = { ...controlsState };
+      return { environment: layer, snapshotState: layer };
+    }
     const externalValues = externalValuesFor(loaded);
     const missing = new Map<string, LocalExpressionError>();
     for (const name of Object.keys(loaded.document.externals ?? {})) {
@@ -626,6 +631,14 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     return boundLocalDiagnosticMessage(value);
   };
 
+  const adoptPresentation = (next: LocalDocument, notify: boolean): LocalRuntimeDocumentUpdate => {
+    core = { ...core, document: next };
+    revision += 1;
+    if (snapshot) snapshot = { revision, state: snapshot.state };
+    if (notify) for (const listener of listeners) listener();
+    return freezeUpdate({ ok: true, changed: true, revision, retained: core.publicNames, dropped: [], diagnostics: [] });
+  };
+
   const update = (next: LocalDocument, notify: boolean): LocalRuntimeDocumentUpdate => {
     ensure();
     if (next === core.document) {
@@ -640,11 +653,24 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         const binding = core.bindingByNode.get(node.id)!;
         core.controls.get(binding)![0] = node;
       }
-      core = { ...core, document: next };
-      revision += 1;
-      if (snapshot) snapshot = { revision, state: snapshot.state };
-      if (notify) for (const listener of listeners) listener();
-      return freezeUpdate({ ok: true, changed: true, revision, retained: core.publicNames, dropped: [], diagnostics: [] });
+      return adoptPresentation(next, notify);
+    }
+    if (samePresentationRevision(core.document, next)) {
+      // Shared snapshots keep identity for untouched roots. Their entries
+      // (including descendants) are already current in the runtime index.
+      const previous = core.document.nodes;
+      for (let i = 0; i < next.nodes.length; i++) {
+        const root = next.nodes[i];
+        if (root === previous[i]) continue;
+        core.nodeIndex.set(root.id, root);
+        if (root.children) for (const child of walkLocalNodes(root.children)) core.nodeIndex.set(child.id, child);
+      }
+      for (const nodes of core.controls.values()) {
+        for (let index = 0; index < nodes.length; index++) {
+          nodes[index] = core.nodeIndex.get(nodes[index].id)!;
+        }
+      }
+      return adoptPresentation(next, notify);
     }
     if (runtimeDocumentProblem(next)) {
       return freezeUpdate({ ok: false, changed: false, revision, retained: [], dropped: [], diagnostics: [] });

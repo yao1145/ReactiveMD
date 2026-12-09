@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal, createLocalRuntime } from '../src/local';
 import { compileLocalDocument } from '../src/local/compilation/compiler';
+import { createCompilerV2SharedSession } from '../src/local/compiler-v2/compiler';
+import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
+import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
 import { plainCompiledData } from '../src/local/transport/compiled-data';
+import { getLocalComponentDefinition } from '../src/assemblies/default-registry';
 
 function expectPlainData(value: unknown, path = 'result', seen = new Set<object>()): void {
   expect(typeof value, path).not.toBe('function');
@@ -26,6 +30,17 @@ const source = `<slider bind="n" label="Number" initial="2" min="0" max="10">
 </table>`;
 
 describe('public compiled data for React Server Components', () => {
+  it('reuses immutable component manifests and copies them for mutable transport snapshots', () => {
+    const definition = getLocalComponentDefinition('chart')!;
+    const output = plainCompiledData({ definition });
+    expectPlainData(output);
+    expect(output.definition).toBe(definition);
+    expect(Object.isFrozen(output.definition.props)).toBe(true);
+    const mutable = plainCompiledData(output, false);
+    expect(mutable.definition).not.toBe(definition);
+    expect(Object.isFrozen(mutable.definition.props)).toBe(false);
+  });
+
   it('returns only ordinary records and arrays at every depth', () => {
     const result = compileLocal(source);
     expect(result.ok, JSON.stringify(result.diagnostics)).toBe(true);
@@ -44,6 +59,67 @@ describe('public compiled data for React Server Components', () => {
     const restored = JSON.parse(JSON.stringify(result.document));
     const restoredRuntime = createLocalRuntime(restored);
     try { expect(restoredRuntime.evaluate('total')).toBe(3); } finally { restoredRuntime.dispose(); }
+  });
+
+  it('publishes fresh checkpoint nodes without leaking mutable copies or shared kernel rules', () => {
+    const text = [
+      '<panel title="Measurements">',
+      '',
+      '<range-slider bind-start="low" bind-end="high" label="Range">',
+      '<date bind="day" label="Date">',
+      '',
+      '<table label="Values">',
+      '| Name | Value |',
+      '| --- | --- |',
+      '| Range start | {{ low }} |',
+      '</table>',
+      '',
+      '</panel>',
+    ].join('\n');
+    const options = { strict: true };
+    const v2 = createCompilerV2CompileSession();
+    const other = createCompilerV2CompileSession();
+    const reference = createLocalCompileSession();
+    try {
+      const canonical = reference.compile(text, options, 'final');
+      const first = v2.compileShared(text, options, 'final');
+      expect(first).toStrictEqual(canonical);
+      expectPlainData(first);
+      if (!first.ok || !canonical.ok) throw new Error('Expected a successful checkpoint compile');
+      expect(Object.isFrozen(first.document.dependencies)).toBe(true);
+      expect(Object.keys(first.document.dependencies!)).toEqual(Object.keys(canonical.document.dependencies!));
+      expect(first.document.bindingSlots).toBeDefined();
+      expect(first.document.tableShapes).toBeDefined();
+
+      const publicResult = v2.compile(text, options, 'final');
+      if (!publicResult.ok) throw new Error('Expected a mutable public result');
+      publicResult.document.nodes[0].attrs!.title = 'Changed';
+      publicResult.document.nodes[0].children!.pop();
+      expect(v2.compileShared(text, options, 'final')).toStrictEqual(canonical);
+
+      const date = first.document.nodes[0].children!.find(node => node.name === 'date')!;
+      const rules = first.document.kernel!.valueRules[date.id];
+      const dateRule = rules.find(rule => rule.kind === 'date');
+      expect(dateRule).toBeDefined();
+      if (dateRule?.kind === 'date') dateRule.min = 'changed';
+      expect(other.compileShared(text, options, 'final')).toStrictEqual(canonical);
+    } finally {
+      v2.dispose();
+      other.dispose();
+      reference.dispose();
+    }
+  });
+
+  it.each([
+    ['~~~reactive-md\nold state config\n~~~', 'local.legacy'],
+    ['<else>\n\nOtherwise.\n\n</else>', 'local.else'],
+    [String.raw`Unrenderable $x\tag{A}$.`, 'local.math.display'],
+  ])('retains the original diagnostic on an indexed checkpoint: %s', (suffix, code) => {
+    const text = '<slider bind="n" label="Number">\n\n' + suffix;
+    const result = createCompilerV2SharedSession(text).compile();
+    expect(result.work.scope).toBeUndefined();
+    expect(result.result).toStrictEqual(compileLocal(text));
+    expect(result.result.diagnostics.map(item => item.code)).toContain(code);
   });
 
   it('forwards compileLocalDocument to compileLocal with the same result', () => {

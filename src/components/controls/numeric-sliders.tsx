@@ -17,7 +17,6 @@ import {
   slotNumber,
   snapToStep,
   textAttr,
-  useComponentView,
   useAuthorComponentRoot,
   useDisabled,
   useResetToken,
@@ -32,16 +31,10 @@ function sliderNumber(value: number): string {
   return String(Number(value.toFixed(12)));
 }
 
-/** The legacy readout marker is kept so document contracts and print rules keep working. */
-function SliderReadout({ value }: { value: string }) {
-  return <span className="md-slider-value" aria-hidden="true">{value}</span>;
-}
-
 export function SliderView(context: LocalComponentContext) {
-  const view = useComponentView(context);
   const domId = useId();
   const sourceAttrs = useSourceAttributes(context);
-  const { content, mode, t } = view;
+  const { content, mode, resetToken, locale: { t } } = context;
   const authorRoot = useAuthorComponentRoot(context);
   const { write, error } = useWriter(context);
   const label = textAttr(context, 'label', t('Slider', '滑块'));
@@ -55,6 +48,7 @@ export function SliderView(context: LocalComponentContext) {
   const step = numberAttr(context, 'step', 1);
   const stored = currentValue(context);
   const rawValue = typeof stored === 'number' && Number.isFinite(stored) ? stored : min;
+  const readout = String(rawValue);
   const value = Math.min(max, Math.max(min, rawValue));
   const storedProblem = typeof stored === 'number' && Number.isFinite(stored)
     ? (stored < min ? t(`Must be at least ${min}`, `不能小于 ${min}`)
@@ -69,7 +63,7 @@ export function SliderView(context: LocalComponentContext) {
         authorRoot={authorRoot()}
         className="md-slider local-slider"
         label={label}
-        value={String(rawValue)}
+        value={readout}
       />
     );
   }
@@ -79,6 +73,7 @@ export function SliderView(context: LocalComponentContext) {
       className="md-control md-slider local-slider"
       {...authorRoot(accentStyle(localColor(content)))}
       {...sourceAttrs}
+      data-rmd-stock-slider=""
       data-rmd-part="control"
       aria-invalid={invalid || undefined}
       aria-describedby={validation.describedBy}
@@ -91,11 +86,11 @@ export function SliderView(context: LocalComponentContext) {
         step={step}
         disabled={disabled}
         className="local-slider-arc"
-        readout={<SliderReadout value={String(rawValue)} />}
+        readout={<span className="md-slider-value" aria-hidden="true">{readout}</span>}
         format={sliderNumber}
         invalid={invalid}
         describedBy={validation.describedBy}
-        resetSignal={view.resetToken}
+        resetSignal={resetToken}
         onValueChange={(next) => {
           write(next);
         }}
@@ -116,7 +111,7 @@ export function SliderView(context: LocalComponentContext) {
         style={{ display: 'none' }}
         onChange={() => {}}
       />
-      <PrintValue value={String(rawValue)} />
+      <PrintValue value={readout} />
       <FieldError message={disabledInvalid || constraintError ? t('Cannot compute', '无法计算') : (error ?? storedProblem)} />
     </div>
   );
@@ -125,8 +120,7 @@ export function SliderView(context: LocalComponentContext) {
 
 export function RangeSliderView(context: LocalComponentContext) {
   const authorRoot = useAuthorComponentRoot(context);
-  const view = useComponentView(context);
-  const { content, mode, t } = view;
+  const { content, mode, resetToken, locale: { t } } = context;
   const { writeMany, error, setError } = useWriter(context);
   const label = textAttr(context, 'label', t('Range', '范围'));
   const { disabled, invalid: disabledInvalid } = useDisabled(context);
@@ -182,11 +176,11 @@ export function RangeSliderView(context: LocalComponentContext) {
         disabled={disabled}
         className="local-slider-arc"
         thumbLabels={[`${label} ${startName}`, `${label} ${endName}`]}
-        readout={<SliderReadout value={`${start} – ${end}`} />}
+        readout={<span className="md-slider-value" aria-hidden="true">{`${start} – ${end}`}</span>}
         format={sliderNumber}
         invalid={validation.invalid}
         describedBy={validation.describedBy}
-        resetSignal={view.resetToken}
+        resetSignal={resetToken}
         onValueChange={(next) => {
           const [nextStart, nextEnd] = next;
           if (nextStart === start && nextEnd === end) return;

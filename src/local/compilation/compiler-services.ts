@@ -11,7 +11,7 @@ import type {
 } from '../types';
 import { localCodeUnitPrefix, type SourceContext } from '../source/source-context';
 import type { InlinePlanLookup } from '../parsing/fast-markdown';
-import type { ParsedLocal } from '../parsing/parser-core';
+import type { ParsedLocal } from '../compiler-v2/document-parser';
 import type { LocalExpression } from '../evaluation/expression/compile';
 import type { CompiledPlotFormula, LatexExpression, PlotFormulaKind } from '../evaluation/math/latex';
 import type { Entry, StructureState } from './compiler-structure';
@@ -95,6 +95,8 @@ export interface LocalCompilerPlotMath {
 /** Optional execution goods for one compile; all fields are independent. */
 export interface LocalCompilerCoreServices {
   parser?: LocalCompilerParserService;
+  /** The checkpoint parser owns a new, uniquely numbered node graph. */
+  ownedCheckpointNodes?: boolean;
   semantic?: LocalCompilerSemanticService;
   /**
    * Per-row inline plans from the previous revision. Checked before the

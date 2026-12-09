@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, FocusEvent, KeyboardEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Variants } from "motion/react";
@@ -37,6 +37,7 @@ export interface DatePickerProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
 }
 
 const monthStart = (date: Date) => { const start = new Date(date); start.setDate(1); start.setHours(0, 0, 0, 0); return start; };
+const defaultFormat: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
 const { spring, duration, ease, blur } = motionTokens;
 const instant = { duration: duration.instant };
 /** Each part of the date rolls with time: a later date rises from below, an earlier one drops from above. Parts that did not change stay still. */
@@ -54,32 +55,32 @@ const statusRise: Variants = {
   exit: { opacity: 0, y: "-0.3em", filter: `blur(${blur.subtle}px)`, transition: { duration: 0.14, ease: ease.standard } },
 };
 
-export function DatePicker({ label, value, onChange, description, placeholder = "Select a date", minDate, maxDate, disabledDates, locale = "en-US", format = { month: "short", day: "numeric", year: "numeric" }, showToday, invalid, describedBy, todayLabel, previousMonthLabel, nextMonthLabel, clearLabel = "Clear", calendarLabel, statusLabel, id, className, disabled, ...buttonProps }: DatePickerProps) {
+export function DatePicker({ label, value, onChange, description, placeholder = "Select a date", minDate, maxDate, disabledDates, locale = "en-US", format = defaultFormat, showToday, invalid, describedBy, todayLabel, previousMonthLabel, nextMonthLabel, clearLabel = "Clear", calendarLabel, statusLabel, id, className, disabled, ...buttonProps }: DatePickerProps) {
   const generatedId = useId();
   const controlId = id ?? generatedId;
   const hintId = description ? `${controlId}-description` : undefined;
   const described = [hintId, describedBy].filter(Boolean).join(" ") || undefined;
   const [open, setOpen] = useState(false);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
-  const [month, setMonth] = useState(monthStart(value ?? new Date()));
+  const [month, setMonth] = useState(() => monthStart(value ?? new Date()));
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | undefined>(undefined);
-  const formatter = new Intl.DateTimeFormat(locale, format);
   const reduce = useReducedMotion() ?? false;
   const time = value?.getTime() ?? null;
   const [previousTime, setPreviousTime] = useState(time);
   const [direction, setDirection] = useState(1);
   if (previousTime !== time) { setPreviousTime(time); setDirection(time === null || previousTime === null || time >= previousTime ? 1 : -1); }
-  const formatted = value ? formatter.format(value) : null;
+  const formatted = useMemo(() => time === null ? null : new Intl.DateTimeFormat(locale, format).format(time), [time, locale, format]);
   const shown = formatted ?? placeholder;
 
   useEffect(() => {
+    if (!open) return;
     const onPointerDown = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node)) { window.clearTimeout(closeTimer.current); setOpen(false); } };
     document.addEventListener("pointerdown", onPointerDown);
     return () => { document.removeEventListener("pointerdown", onPointerDown); window.clearTimeout(closeTimer.current); };
-  }, []);
+  }, [open]);
 
   /** Opening moves focus to the day that owns the tab stop, so arrows work at once; a pointer open shows no ring. */
   useEffect(() => {

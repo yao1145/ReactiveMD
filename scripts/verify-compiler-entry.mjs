@@ -126,6 +126,7 @@ const narrowRuntimeForbiddenModules = {
     [/^src\/local\/transport\/worker/, 'compile worker transport'],
     [/^src\/local\/compilation\/session\//, 'incremental compile session'],
     [/^src\/local\/parsing\/parse-session\.ts$/, 'incremental parse session'],
+    [/^src\/local\/compiler-v2\/(?:compile-session|compiler)\.ts$/, 'checkpoint compiler'],
     [/^src\/standalone\//, 'standalone host'],
     [/^src\/export\//, 'export planning'],
     [/^src\/themes\/default\//, 'default theme implementation'],
@@ -134,7 +135,7 @@ const narrowRuntimeForbiddenModules = {
 };
 /** Domain markers that prove each narrow graph still owns its core modules. */
 const narrowRuntimeRequiredModules = {
-  session: ['src/local/compilation/session/incremental.ts', 'src/local/parsing/parser.ts'],
+  session: ['src/local/compiler-v2/compile-session.ts', 'src/local/compiler-v2/document-parser.ts'],
   scan: ['src/local/source/authoring.ts', 'src/local/parsing/parser.ts'],
 };
 /** The authoring entry owns these modules; it proves the forbidden patterns detect real code. */
@@ -149,7 +150,13 @@ const authoringEvidenceModules = [
  * the pure parser and analyzer. Neither may carry authoring UI, React,
  * stylesheets or Worker scheduling.
  */
+function assertNoRetiredCompiler(graph) {
+  const retired = graph.modules.filter(module => /\/compilation\/session\/(?:incremental|row-reuse)\.ts$/.test(module));
+  assert.deepEqual(retired, [], 'Retired block-index compiler code leaked into a public entry');
+}
+
 function assertNarrowRuntimeBoundaries(name, graph) {
+  assertNoRetiredCompiler(graph);
   assert.deepEqual(graph.externals, [], `Narrow ${name} bundle must be self-contained, found ${JSON.stringify(graph.externals)}`);
   assert.deepEqual(graph.cssImports, [], `CSS import reached the narrow ${name} graph: ${JSON.stringify(graph.cssImports)}`);
   assert.equal(graph.workerConstruction, 0, `Worker construction leaked into the narrow ${name} graph`);
@@ -171,6 +178,7 @@ function assertNarrowRuntimeBoundaries(name, graph) {
  * styleless, self-contained ESM graph. Domain presence is reported, not denied.
  */
 function assertRootRuntimeBoundaries(graph) {
+  assertNoRetiredCompiler(graph);
   assert.deepEqual(graph.externals, [], `Root bundle must be self-contained, found ${JSON.stringify(graph.externals)}`);
   assert.deepEqual(graph.cssImports, [], `CSS import reached the root graph: ${JSON.stringify(graph.cssImports)}`);
 }
@@ -195,7 +203,8 @@ const rootOnlyDomains = [
 /** The same domains in the declaration graph, where module paths are visible. */
 const rootOnlyDeclarationPaths = [
   [/(?:^|\/)transport\/worker\.d\.ts$/, 'compile worker protocol'],
-  [/(?:^|\/)compilation\/(?:compiler-cache|incremental|row-reuse)\.d\.ts$/, 'incremental compile session'],
+  [/(?:^|\/)compiler-v2\/compile-session\.d\.ts$/, 'incremental compile session'],
+  [/(?:^|\/)compilation\/session\/(?:incremental|row-reuse)\.d\.ts$/, 'retired compiler declaration'],
   [/(?:^|\/)parsing\/parse-session\.d\.ts$/, 'incremental parse session'],
   [/(?:^|\/)runtime\/retention\.d\.ts$/, 'state retention'],
   [/(?:^|\/)shareable\.d\.ts$/, 'shareable HTML envelope'],
@@ -231,7 +240,7 @@ const narrowDeclarationForbiddenPaths = {
   ],
 };
 const narrowDeclarationRequiredFiles = {
-  session: ['dist-library/types/local/compilation/session/incremental.d.ts'],
+  session: ['dist-library/types/local/compiler-v2/compile-session.d.ts'],
   scan: ['dist-library/types/local/source/authoring.d.ts'],
 };
 

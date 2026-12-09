@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LocalCompileSession, LocalIncrementalStats } from '../src/local/compilation/session/incremental';
+import type { LocalIncrementalStats, LocalWorkerCompileSession } from '../src/local/compilation/session/worker-session';
+import { startLocalCompileWorker, startLocalCompileWorkerWithSession } from '../src/local/transport/worker-handler';
 import type { LocalCompileResult } from '../src/local/types';
 import {
-  startLocalCompileWorker,
   type LocalCompileRequest,
   type LocalCompileWorkerControl,
   type LocalCompileWorkerResponse,
@@ -76,10 +76,9 @@ function requestEvent(data: unknown): MessageEvent<LocalCompileRequest> {
 function setup(delay = 30) {
   const scope = createScope();
   const session = new FakeSession();
-  const control: LocalCompileWorkerControl = startLocalCompileWorker(scope, {
-    createSession: () => session as unknown as LocalCompileSession,
-    preparationDelay: delay,
-  });
+  const control: LocalCompileWorkerControl = startLocalCompileWorkerWithSession(
+    scope, { preparationDelay: delay }, () => session as unknown as LocalWorkerCompileSession,
+  );
   return { scope, session, control };
 }
 
@@ -90,6 +89,15 @@ describe('worker idle preparation', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('does not schedule work for the default V2 session after synchronous checkpointing', () => {
+    const scope = createScope();
+    const control = startLocalCompileWorker(scope);
+    scope.onmessage!(requestEvent({ id: 1, source: '<slider bind="n" label="Value" initial="2">' }));
+    expect(scope.messages[0]?.ok).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    control.dispose();
   });
 
   it('waits for a short idle delay before calling prepareAsync', () => {

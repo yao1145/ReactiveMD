@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
 import { compileLocalStreamingTracked } from '../src/local/compilation/streaming';
-import { createLocalCompileSession } from '../src/local/compilation/session/incremental';
+import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
 import {
   analyzeLocalSource,
   completeLocalSource,
@@ -237,30 +237,30 @@ describe('raw body catalog metadata and insertion templates', () => {
 
 /* ----------------------------------------------------------- incremental */
 
-describe('raw body incremental compile sessions', () => {
+describe('raw body document-scoped compile sessions', () => {
   const document = (body: string) => `<raw-box>\n${body}\n</raw-box>\n\nFirst paragraph.\n\nSecond paragraph.`;
 
-  it('recompiles only the raw block for a body edit and reuses both paragraphs', () => {
+  it('preserves raw body and paragraph IR across body edits', () => {
     const options = rawOptions();
     const session = createLocalCompileSession();
     try {
       const first = canonical(session.compile(document('alpha'), options));
       expect(session.stats.mode).toBe('full');
-      expect(session.stats.totalBlocks).toBe(3);
+      expect(session.stats.compiledCharacters).toBe(document('alpha').length);
       expect(canonical(session.compile(document('alpha'), options))).toEqual(first);
       expect(session.stats.mode).toBe('cached');
 
       const edited = document('beta');
       const result = session.compile(edited, options);
       expect(canonical(result)).toEqual(canonical(compileLocal(edited, options)));
-      expect(session.stats).toMatchObject({ mode: 'incremental', totalBlocks: 3, compiledBlocks: 1, reusedBlocks: 2 });
+      expect(session.stats).toMatchObject({ mode: 'full', compiledCharacters: edited.length });
       expect(rawChild(result).value).toBe('\nbeta\n');
     } finally {
       session.dispose();
     }
   });
 
-  it('reuses the raw block for an edit outside it and keeps raw-looking text verbatim', () => {
+  it('keeps raw-looking text verbatim for an edit outside the raw block', () => {
     const options = rawOptions();
     const body = '# not a heading\n<fake bind="x">\n- not a list';
     const session = createLocalCompileSession();
@@ -270,7 +270,7 @@ describe('raw body incremental compile sessions', () => {
       const after = before.replace('Second paragraph.', 'Second paragraph edited.');
       const result = session.compile(after, options);
       expect(canonical(result)).toEqual(canonical(compileLocal(after, options)));
-      expect(session.stats).toMatchObject({ mode: 'incremental', totalBlocks: 3, compiledBlocks: 1, reusedBlocks: 2 });
+      expect(session.stats).toMatchObject({ mode: 'full', compiledCharacters: after.length });
       expect(rawChild(result).value).toBe(`\n${body}\n`);
     } finally {
       session.dispose();
@@ -286,7 +286,7 @@ describe('raw body incremental compile sessions', () => {
       const after = source('Lead paragraph grows.');
       const result = session.compile(after, options);
       expect(canonical(result)).toEqual(canonical(compileLocal(after, options)));
-      expect(session.stats).toMatchObject({ mode: 'incremental', totalBlocks: 3, compiledBlocks: 1, reusedBlocks: 2 });
+      expect(session.stats).toMatchObject({ mode: 'full', compiledCharacters: after.length });
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       const block = '<raw-box>\nalpha\n</raw-box>';

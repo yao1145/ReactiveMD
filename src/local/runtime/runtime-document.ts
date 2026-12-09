@@ -119,10 +119,21 @@ export function loadRuntimeCore(document: LocalDocument, expressions: Map<string
       nodeIndex.set(node.id, node);
     }
 
+  /** Canonical node id -> slot -> binding key, for range-slider and coordinate. */
+  const slotKeys = new Map<string, Record<string, string>>();
+  for (const [id, slots] of Object.entries(document.bindingSlots ?? {})) {
+    slotKeys.set(id, { ...slots });
+  }
+
   const initial: Record<string, LocalValue> = {};
   /** Registered controls per binding; caller-supplied node metadata is ignored. */
   const controls = new Map<string, LocalNode[]>();
+  // Scalar binding key per owner node. Custom bindings may not use attrs.bind.
+  const bindingByNode = new Map<string, string>();
+  const publicNames: string[] = [];
   for (const [key, binding] of Object.entries(document.bindings)) {
+    const privateBinding = key.startsWith('@');
+    if (!privateBinding) publicNames.push(key);
     const budget = localValueBudgetIssue(binding.initial);
     if (budget) {
       throw new LocalExpressionError('expression-budget', `Parameter "${key}": ${diagnosticEnglish(budget)}`, 0);
@@ -132,15 +143,13 @@ export function loadRuntimeCore(document: LocalDocument, expressions: Map<string
     for (const id of binding.nodeIds) {
       const node = nodeIndex.get(id);
       if (node) nodes.push(node);
+      if (slotKeys.has(id)) continue;
+      const current = bindingByNode.get(id);
+      if (current === undefined || (current.startsWith('@') && !privateBinding)) bindingByNode.set(id, key);
     }
     controls.set(key, nodes);
   }
-
-  /** Canonical node id -> slot -> binding key, for range-slider and coordinate. */
-  const slotKeys = new Map<string, Record<string, string>>();
-  for (const [id, slots] of Object.entries(document.bindingSlots ?? {})) {
-    slotKeys.set(id, { ...slots });
-  }
+  Object.freeze(publicNames.sort());
 
   const metadata = kernelDocumentMetadata(document);
   const valueRules = new Map<string, readonly KernelValueRule[]>(
@@ -165,23 +174,6 @@ export function loadRuntimeCore(document: LocalDocument, expressions: Map<string
       slotRelations.set(id, [{ lower: slots.start, upper: slots.end }]);
     }
   }
-
-  // Scalar binding key per owner node. Custom `bind` attribute names make the
-  // legacy `attrs.bind` convention insufficient.
-  const bindingByNode = new Map<string, string>();
-  for (const [key, binding] of Object.entries(document.bindings)) {
-    for (const id of binding.nodeIds) {
-      if (slotKeys.has(id)) continue;
-      const current = bindingByNode.get(id);
-      if (current === undefined || (current.startsWith('@') && !key.startsWith('@'))) {
-        bindingByNode.set(id, key);
-      }
-    }
-  }
-
-  const publicNames = Object.freeze(
-    Object.keys(document.bindings).filter((key) => !key.startsWith('@')).sort(),
-  );
 
   /** Public slot binding key -> ids of the components that own it. */
   const publicSlotOwners = new Map<string, Set<string>>();

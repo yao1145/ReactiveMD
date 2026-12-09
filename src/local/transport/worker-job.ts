@@ -4,7 +4,7 @@ import { MAX_LOCAL_HOST_COMPONENTS, MAX_LOCAL_HOST_ENUM_VALUES } from '../../con
 import { LOCAL_HTML_FLAGS, localCompileOptionsKey } from '../../assemblies/default-options';
 import { snapshotLocalConfig } from '../../assemblies/default-config';
 import { readEmbedding } from '../configuration/embedding';
-import type { LocalIncrementalStats } from '../compilation/session/incremental';
+import type { LocalIncrementalStats } from '../compilation/session/worker-session';
 
 /** Editors are coalesced for this long before a compile is dispatched. */
 export const LOCAL_COMPILE_DELAY_MS = 150;

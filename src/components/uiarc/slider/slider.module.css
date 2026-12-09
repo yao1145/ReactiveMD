@@ -22,14 +22,15 @@
    of hanging over the header or the marks. */
 .control { position: relative; grid-area: 1 / 2; height: var(--rmd-slider-height, max(var(--control-height), var(--rmd-slider-thumb-height))); cursor: pointer; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
 .track { position: absolute; top: 50%; right: calc(var(--rmd-slider-thumb-width) / 2); left: calc(var(--rmd-slider-thumb-width) / 2); height: var(--rmd-slider-track-height); margin-top: calc(var(--rmd-slider-track-height) / -2); border-radius: var(--rmd-slider-track-radius); background: var(--rmd-slider-track-background, var(--control-track)); }
-/* The fill spans the track and is revealed by a clip that follows the thumbs on the same frame. Ticks inside it are the "on" set, cut exactly at the thumb. */
-.fill { position: absolute; inset: 0; border-radius: inherit; background: var(--rmd-slider-fill-background, var(--control-selected)); }
+/* With ticks, the second set stays aligned to the full track and the fill reveals it between the thumbs. */
+.fill, .fillWithTicks { position: absolute; inset-block: 0; border-radius: inherit; background: var(--rmd-slider-fill-background, var(--control-selected)); }
+.fill { left: calc(var(--from) * 1%); right: calc((100 - var(--to)) * 1%); }
+.fillWithTicks { inset-inline: 0; clip-path: inset(0 calc((100 - var(--to)) * 1%) 0 calc(var(--from) * 1%) round var(--rmd-slider-track-radius)); }
 .tick { position: absolute; top: 50%; width: var(--rmd-slider-tick-size); height: var(--rmd-slider-tick-size); margin: calc(var(--rmd-slider-tick-size) / -2) 0 0 calc(var(--rmd-slider-tick-size) / -2); border-radius: var(--rmd-slider-tick-radius, var(--radius-pill)); background: var(--rmd-slider-tick-background, color-mix(in oklab, var(--ink) 30%, transparent)); }
-.fill .tick { background: var(--rmd-slider-fill-tick-background, color-mix(in oklab, var(--control-selected-ink) 60%, transparent)); }
+.fillWithTicks .tick { background: var(--rmd-slider-fill-tick-background, color-mix(in oklab, var(--control-selected-ink) 60%, transparent)); }
 .thumbs { position: absolute; inset: 0 calc(var(--rmd-slider-thumb-width) / 2); container-type: inline-size; pointer-events: none; }
-/* Each layer is as wide as the track and slides by a percentage of itself; it only ever overflows to the left, which never scrolls. */
-.thumbLayer { position: absolute; inset: 0; }
-/* Centering uses the translate property, so Motion's scale on transform composes with it instead of replacing it. */
+.thumbLayer { position: absolute; inset-block: 0; left: calc(var(--at) * 1%); width: 0; }
+/* Individual transform properties let the scale animation keep the thumb centered. */
 .thumb { position: absolute; top: 50%; right: 0; box-sizing: border-box; width: var(--rmd-slider-thumb-width); height: var(--rmd-slider-thumb-height); translate: 50% -50%; border: var(--rmd-slider-thumb-border-width) solid var(--rmd-slider-thumb-border-color, var(--accent)); border-radius: var(--rmd-slider-thumb-radius); background: var(--rmd-slider-thumb-background, var(--control-thumb)); box-shadow: var(--rmd-slider-thumb-shadow, var(--rmd-uiarc-thumb-shadow, var(--shadow-sm))); pointer-events: auto; cursor: grab; transition: box-shadow var(--motion-fast) var(--ease-standard); }
 /* Keep the larger pointer target inside the field at either endpoint. The
    target shifts inward while the visual thumb stays centered on the rail. */

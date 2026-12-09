@@ -25,7 +25,7 @@ import {
   parameterRecordsEqual,
   themesSignature,
 } from './view-revision';
-import { createLocalCompileSession, type LocalCompileSession } from '../../../local/compilation/session/incremental';
+import { createLocalCompileSession } from '../../../local/compiler-v2/compile-session';
 import { resolveLocalTheme } from '../../../themes/document-theme';
 import { localize } from '../../localization';
 import { formatLocalDiagnostic } from '../../../local/configuration/diagnostics';
@@ -43,9 +43,10 @@ type LocalReactiveDocumentCoreProps = LocalReactiveDocumentProps & BaseConfigPro
  * public `compile` protocol is unaffected. The optional phase lets streaming
  * hosts reuse the same session without changing the compile identity.
  */
-interface SharedCompileSession {
+export interface SharedCompileSession {
   compileShared?(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult;
-  compile?(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult;
+  compile(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult;
+  dispose(): void;
 }
 
 export function LocalReactiveDocumentCore({
@@ -180,7 +181,7 @@ export function LocalReactiveDocumentCore({
       ? created.setParameters(cloneParameterValues(initial)) : [];
     return created;
   };
-  const compileSession = useRef<LocalCompileSession | null>(null);
+  const compileSession = useRef<SharedCompileSession | null>(null);
   const sessionOptionsKey = useRef<string | null>(null);
   const result = useMemo(() => {
     // Option changes start a fresh session; ordinary source edits reuse it so
@@ -190,7 +191,7 @@ export function LocalReactiveDocumentCore({
       compileSession.current = createLocalCompileSession();
       sessionOptionsKey.current = optionsKey;
     }
-    const session = compileSession.current as LocalCompileSession & SharedCompileSession;
+    const session = compileSession.current;
     // `compileShared` keeps object identity for unchanged nodes. Until it is
     // available the public compile path still produces a valid document.
     // The phase is explicit so `optionsKey` stays phase-free and a phase

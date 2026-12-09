@@ -29,20 +29,7 @@ for(const {kind,edit} of cases){
     return `${dynamic?'<slider bind="n" label="N" initial="2">\n\n':''}Before\n\n${body}\n\nAfter`;
   };
   const scope={onmessage:null,postMessage(response){this.response=response;}};
-  let compileMs=0;
-  const control=api.startLocalCompileWorker(scope,{
-    preparationDelay:60000,
-    createSession() {
-      const session=api.createLocalCompileSession();
-      const compile=session.compileShared.bind(session);
-      session.compileShared=(...args)=>{
-        const started=performance.now();
-        try { return compile(...args); }
-        finally { compileMs=performance.now()-started; }
-      };
-      return session;
-    },
-  });
+  const control=api.startLocalCompileWorker(scope);
   let previousSource=source(0),base;
   scope.onmessage({data:{id:1,revision:1,protocol:api.LOCAL_RESULT_PATCH_PROTOCOL,source:previousSource,options:{limits:{maxSyntaxNodes:50000}}}});
   assert.ok(scope.response.ok&&scope.response.result?.ok);
@@ -55,6 +42,8 @@ for(const {kind,edit} of cases){
         edit:api.diffSourceEdit(previousSource,nextSource),targetLength:nextSource.length}});
       const response=scope.response,workerMs=performance.now()-started;
       assert.ok(response.ok&&!response.retryFull);
+      const compileMs=response.metrics?.compileMs;
+      assert.ok(Number.isFinite(compileMs), 'Missing production Worker compile telemetry');
       const cloneStarted=performance.now(),cloned=structuredClone(response),cloneMs=performance.now()-cloneStarted,applyStarted=performance.now();
       const next=cloned.patch?api.applyLocalResultPatch(base,cloned.patch):cloned.result;
       const applyMs=performance.now()-applyStarted;
@@ -75,7 +64,7 @@ for(const {kind,edit} of cases){
 await mkdir(dirname(output),{recursive:true});
 await writeFile(output,JSON.stringify({modulePath,warmups,samples,results,notes:[
   'Production bundle, in-process Worker handler: no browser rendering, scheduling delay or thread message latency.',
-  'Compile time is measured at the actual session call, before rounding in Worker metrics.',
+  'Compile time is the rounded production Worker metric, without substituting a custom compiler.',
   'Every response crosses structuredClone before application. UTF-8 JSON bytes estimate payload size, not structured-clone size.',
   'P95 is exploratory with 15 measured edits. Each case has one persistent compiler session.',
 ]},null,2)+'\n');

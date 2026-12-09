@@ -38,14 +38,15 @@ async function cacheEviction(){
   const retained=memory();result=null;session.dispose();const disposed=memory();
   return{iterations:260,before,retained,disposed,parseEntries:stats.parse?.entries,semanticEntries:stats.semantic?.entries};
 }
-async function rapidCancel(){
+async function rapidDocumentReset(){
   const {createLocalCompileSession}=await import('reactive-md'),session=createLocalCompileSession(),before=memory(),base=sourceFixture(80);let result=null;
   for(let i=0;i<120;i++){
-    const controller=new AbortController();
-    const preparation=session.prepareAsync(controller.signal,()=>new Promise(resolveYield=>setTimeout(resolveYield,0)));
-    controller.abort();
-    if(i%3===0){result=session.compileShared(base+`\n\nRevision ${i}`);assert.ok(result.ok);}
-    assert.equal(await preparation,false);
+    session.clear();
+    if(i%3===0){
+      result=session.compileShared(base+'\n\nRevision '+i);
+      assert.ok(result.ok);
+      assert.equal(session.stats.reusedBlocks,0);
+    }
   }
   const retained=memory();result=null;session.dispose();const disposed=memory();
   return{iterations:120,before,retained,disposed};
@@ -84,7 +85,7 @@ async function longRows(){
   const retained=memory();result=null;session.dispose();const disposed=memory();
   return{iterations:500,dynamic,before,checkpoints,retained,disposed,heapGrowthAfterWarmupMiB:mib(checkpoints.at(-1).heapUsed-checkpoints[0].heapUsed)};
 }
-const cases={longEdit,longRows,cacheEviction,rapidCancel,longText,manyComponents,deepContainers};
+const cases={longEdit,longRows,cacheEviction,rapidDocumentReset,longText,manyComponents,deepContainers};
 async function runChild(name){
   const started=performance.now(),result=await cases[name]();process.send({name,status:'completed',wallMs:round(performance.now()-started),...result});
 }

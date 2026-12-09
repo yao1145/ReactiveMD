@@ -1,5 +1,5 @@
 import { EdgeView } from '../layout/layout';
-import { DiagramView, NodeView } from '../shared/visuals';
+import { DiagramView, NodeView } from '../shared/diagram-view';
 import { selectOfficialPreset } from '../../presets/plugin-packs';
 import { mountOfficialPreset } from '../mount-preset';
 import visualsCss from '../shared/visuals.css?inline';

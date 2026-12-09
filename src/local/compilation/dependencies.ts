@@ -11,6 +11,9 @@ import {
 import { kernelDocumentMetadata } from '../configuration/kernel-value-rules';
 import {walkLocalNodes} from '../source/source-context';
 import type { LocalComponentDefinition } from '../../sdk/types';
+import type { LocalCompilerSemanticService } from './compiler-services';
+
+type DependencySemanticReaders = Pick<LocalCompilerSemanticService, 'expression' | 'latex'>;
 
 /**
  * Binding keys a node subtree reads. `null` marks nodes whose reads cannot be
@@ -69,6 +72,13 @@ function addAll(target: Set<string>, values: readonly string[]): void {
   for (const value of values) target.add(value);
 }
 
+function unionDependencies(target: Set<string> | undefined, source: readonly string[]): Set<string> | undefined {
+  if (source.length === 0) return target;
+  const union = target ?? new Set<string>();
+  addAll(union, source);
+  return union;
+}
+
 const NO_DEPENDENCIES: readonly string[] = Object.freeze([]);
 
 /**
@@ -79,21 +89,32 @@ const NO_DEPENDENCIES: readonly string[] = Object.freeze([]);
 export function collectNodeDependencies(
   document: LocalDocument,
   installed?: readonly LocalComponentDefinition[],
+  semantic?: DependencySemanticReaders,
 ): DependencyIndex {
   const cached = dependencyIndexCache.get(document);
   if (cached !== undefined && cached.definitions === installed) return cached.index;
 
   const persisted = document.dependencies;
-  if (persisted !== undefined) {
-    const stored = new Map<string, NodeDependencies>(Object.entries(persisted));
-    dependencyIndexCache.set(document, { definitions: installed, index: stored });
-    return stored;
+  const index = new Map<string, NodeDependencies>(persisted === undefined ? undefined : Object.entries(persisted));
+  if (persisted === undefined) {
+    walkNodeDependencies(document, installed, semantic, (id, dependencies) => index.set(id, dependencies));
   }
+  dependencyIndexCache.set(document, { definitions: installed, index });
+  return index;
+}
 
+function walkNodeDependencies(
+  document: LocalDocument,
+  installed: readonly LocalComponentDefinition[] | undefined,
+  semantic: DependencySemanticReaders | undefined,
+  emit: (id: string, dependencies: NodeDependencies) => void,
+  checkpoint?: { postorder: readonly LocalNode[]; record: Record<string, NodeDependencies> },
+): void {
+  const readExpression = semantic === undefined ? compileExpression : semantic.expression.bind(semantic);
+  const readLatex = semantic === undefined ? compileLatex : semantic.latex.bind(semantic);
   const definitions = installed
     ?? (Array.isArray(document.componentDefinitions) ? document.componentDefinitions : []);
 
-  const index = new Map<string, NodeDependencies>();
   const kernelMetadata = kernelDocumentMetadata(document);
   const bindingByNode = new Map<string, string[]>();
   const nodesWithBinding = new Set<string>();
@@ -107,17 +128,27 @@ export function collectNodeDependencies(
     }
   }
   const selfRead = (node: LocalNode): string[] => bindingByNode.get(node.id) ?? [localKey(node)];
-  const addSlots = (target: Set<string>, node: LocalNode): void => {
+  const addSlots = (target: Set<string> | undefined, node: LocalNode): Set<string> | undefined => {
     const slots = document.bindingSlots?.[node.id];
-    if (slots === undefined) return;
+    if (slots === undefined) return target;
+    target ??= new Set<string>();
     // Multi-slot controls also expose the compiler-generated anonymous key.
     target.add(localKey(node));
     for (const key of Object.values(slots)) target.add(key);
+    return target;
   };
 
-  const values=new WeakMap<LocalNode,NodeDependencies>();
-  for(const node of walkLocalNodes(document.nodes,true)){
-    const dependencies = new Set<string>();
+  // A checkpoint publishes unique node ids in postorder. Its output already
+  // stores every child's dependencies, so don't allocate a second index.
+  const values = checkpoint ? undefined : new WeakMap<LocalNode, NodeDependencies>();
+  for (const node of checkpoint?.postorder ?? walkLocalNodes(document.nodes, true)) {
+    if (!node.children?.length && node.attrs === undefined && node.name === undefined
+      && node.type !== 'interpolation' && node.type !== 'math') {
+      emit(node.id, NO_DEPENDENCIES);
+      values?.set(node, NO_DEPENDENCIES);
+      continue;
+    }
+    let dependencies: Set<string> | undefined;
     let undecidable = false;
 
     // Text interpolations are parsed into `interpolation` child nodes, so
@@ -127,7 +158,7 @@ export function collectNodeDependencies(
       for (const [name, value] of Object.entries(node.attrs)) {
         if (node.macroLiteralAttrs?.includes(name)) continue;
         try {
-          addAll(dependencies, templateDependencies(value));
+          dependencies = unionDependencies(dependencies, templateDependencies(value, readExpression));
         } catch {
           undecidable = true;
           break;
@@ -138,14 +169,14 @@ export function collectNodeDependencies(
     if (!undecidable) {
       if (node.type === 'interpolation') {
         try {
-          addAll(dependencies, compileExpression(node.value ?? '').dependencies);
+          dependencies = unionDependencies(dependencies, readExpression(node.value ?? '').dependencies);
         } catch {
           undecidable = true;
         }
       } else if (node.type === 'math') {
         try {
-          const reads = compileLatex(node.value ?? '').dependencies;
-          addAll(dependencies, reads.map(name => node.macroMathScope?.[name] ?? name));
+          const reads = readLatex(node.value ?? '').dependencies;
+          dependencies = unionDependencies(dependencies, reads.map(name => node.macroMathScope?.[name] ?? name));
         } catch {
           undecidable = true;
         }
@@ -157,7 +188,7 @@ export function collectNodeDependencies(
             const attribute = rules.selfBinding.attribute;
             const present = rules.selfBinding.mode === 'always'
               || (attribute !== undefined && (node.attrs?.[attribute] ?? '').trim() !== '');
-            if (present) addAll(dependencies, selfRead(node));
+            if (present) dependencies = unionDependencies(dependencies, selfRead(node));
           }
           if (rules?.inlineMathReads) {
             for (const child of node.children ?? []) {
@@ -165,7 +196,7 @@ export function collectNodeDependencies(
               const source = (child.value ?? '').trim();
               if (!/^y\s*=/u.test(source)) continue;
               try {
-                addAll(dependencies, compileLatex(source).dependencies);
+                dependencies = unionDependencies(dependencies, readLatex(source).dependencies);
               } catch {
                 // The renderer shows the same formula failure without state.
               }
@@ -176,9 +207,9 @@ export function collectNodeDependencies(
             // not own a binding and therefore read nothing. Multi-slot
             // controls also expose their anonymous key.
             const slots = document.bindingSlots?.[node.id];
-            if (slots !== undefined) dependencies.add(localKey(node));
-            if (nodesWithBinding.has(node.id)) addAll(dependencies, selfRead(node));
-            addSlots(dependencies, node);
+            if (slots !== undefined) (dependencies ??= new Set<string>()).add(localKey(node));
+            if (nodesWithBinding.has(node.id)) dependencies = unionDependencies(dependencies, selfRead(node));
+            dependencies = addSlots(dependencies, node);
           }
         } else {
           // Hand-built document without kernel metadata: resolve the rule set
@@ -190,9 +221,9 @@ export function collectNodeDependencies(
           if (self) {
             const present = self.mode === 'always'
               || (self.attribute !== undefined && (node.attrs?.[self.attribute] ?? '').trim() !== '');
-            if (present) addAll(dependencies, selfRead(node));
+            if (present) dependencies = unionDependencies(dependencies, selfRead(node));
           } else if (!inlineMath && nodesWithBinding.has(node.id)) {
-            addAll(dependencies, selfRead(node));
+            dependencies = unionDependencies(dependencies, selfRead(node));
           }
           if (inlineMath) {
             for (const child of node.children ?? []) {
@@ -200,29 +231,29 @@ export function collectNodeDependencies(
               const source = (child.value ?? '').trim();
               if (!/^y\s*=/u.test(source)) continue;
               try {
-                addAll(dependencies, compileLatex(source).dependencies);
+                dependencies = unionDependencies(dependencies, readLatex(source).dependencies);
               } catch {
                 // The renderer shows the same formula failure without state.
               }
             }
           }
-          addSlots(dependencies, node);
+          dependencies = addSlots(dependencies, node);
         }
       }
     }
 
     let descendantUndecidable = false;
     for (const child of node.children ?? []) {
-      const childDependencies = values.get(child)!;
+      const childDependencies = checkpoint ? checkpoint.record[child.id] : values!.get(child)!;
       if (childDependencies === null) descendantUndecidable = true;
-      else addAll(dependencies, childDependencies);
+      else dependencies = unionDependencies(dependencies, childDependencies);
     }
 
     // Lazy parameters have no snapshot value. Track the values that feed
     // their argument plans, including forwarded parameters in parent scopes.
     let entry: NodeDependencies = null;
     if (!undecidable && !descendantUndecidable) {
-      if (dependencies.size === 0) {
+      if (dependencies === undefined) {
         entry = NO_DEPENDENCIES;
       } else {
         // Set iteration visits dependencies appended by forwarded arguments
@@ -233,11 +264,9 @@ export function collectNodeDependencies(
         entry = [...dependencies].filter(key => !isMacroArgument(key));
       }
     }
-    index.set(node.id, entry);
-    values.set(node,entry);
+    emit(node.id, entry);
+    values?.set(node, entry);
   }
-  dependencyIndexCache.set(document, { definitions: installed, index });
-  return index;
 }
 
 /**
@@ -248,13 +277,24 @@ export function collectNodeDependencies(
 export function attachNodeDependencies(
   document: LocalDocument,
   installed?: readonly LocalComponentDefinition[],
+  semantic?: DependencySemanticReaders,
+  syntaxPostorder?: readonly LocalNode[],
 ): void {
   if (document.dependencies !== undefined) return;
-  const index = collectNodeDependencies(document, installed);
   const record: Record<string, NodeDependencies> = Object.create(null);
-  for (const [id, dependencies] of index) {
+  const write = (id: string, dependencies: NodeDependencies): void => {
     record[id] = dependencies === null ? null
-      : dependencies.length === 0 ? NO_DEPENDENCIES : Object.freeze([...dependencies]);
+      : dependencies.length === 0 ? NO_DEPENDENCIES : Object.freeze(dependencies);
+  };
+  const cached = dependencyIndexCache.get(document);
+  if (cached !== undefined && cached.definitions === installed) {
+    for (const [id, dependencies] of cached.index) {
+      write(id, dependencies?.length ? [...dependencies] : dependencies);
+    }
+  } else {
+    const checkpoint = syntaxPostorder && { postorder: syntaxPostorder, record };
+    walkNodeDependencies(document, installed, semantic, write, checkpoint);
+    if (checkpoint) Object.setPrototypeOf(record, Object.prototype);
   }
   document.dependencies = Object.freeze(record);
 }

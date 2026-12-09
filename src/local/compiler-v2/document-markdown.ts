@@ -1,6 +1,6 @@
-import { ParseWorkBudget } from './parse-budget';
+import { ParseWorkBudget } from '../parsing/parse-budget';
 import { MappedSource, SourceContext } from '../source/source-context';
-import type { ParserWork } from './parser-core';
+import type { ParserWork } from './document-parser';
 import {
   BLOCK_HTML_RESULTS,
   LocalBudgetError,
@@ -12,10 +12,10 @@ import {
   type ParseDiagnostic,
   type ParseMarkdown,
   type Token,
-} from './parser-internals';
-import type { FastMarkdownPlan } from './fast-markdown';
+} from './document-internals';
+import type { FastMarkdownPlan } from '../parsing/fast-markdown';
 import type { LocalNode } from '../types';
-import { normalizeFootnoteIdentifier } from './footnotes';
+import { normalizeFootnoteIdentifier } from '../parsing/footnotes';
 
 const MARKER_PREFIX = '![';
 const MARKER_SUFFIX = '](rmd-internal:placeholder)';

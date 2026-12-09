@@ -114,7 +114,9 @@ interface ScanSegment {
 export function scanInterpolations(value: string): { segments: ScanSegment[]; unterminated: number[] } {
   const segments: ScanSegment[] = [];
   const unterminated: number[] = [];
-  for (let i = 0; i < value.length; ) {
+  const first = value.indexOf('{{');
+  if (first === -1) return { segments, unterminated };
+  for (let i = Math.max(0, first - 1); i < value.length; ) {
     if (value[i] === '\\' && value.startsWith('{{', i + 1)) {
       i += 3;
       continue;

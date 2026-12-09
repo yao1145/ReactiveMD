@@ -12,16 +12,19 @@ import { datasetName } from '../evaluation/expression/internal-names';
 import type { LocalBinding, LocalDocument, LocalNode, LocalValue, LocalValueKind } from '../types';
 import { decodedAttribute, readTagAt } from '../source/authoring-syntax';
 import { walkLocalNodes } from '../source/source-context';
-import { kernelRule, kernelRules, type KernelRule } from '../../contracts/component-kernel';
-import { isKernelAnchorId, kernelNavigationIssues } from '../configuration/kernel-value-rules';
+import { kernelRules, type KernelRule } from '../../contracts/component-kernel';
+import { isKernelAnchorId, kernelNavigationIssues, type KernelNavigationTarget } from '../configuration/kernel-value-rules';
 import { createHeadingAnchors } from '../parsing/heading-anchors';
 import type { AttrMap, AttrState } from './compiler-structure';
 import { MAX_LOCAL_DATA_TABLE_ROWS } from '../../contracts/limits';
 import type { ReportForNode } from './compiler-embedding';
 
-export function validateExpressions(state: CompileState, rejectAttribute?: (node: LocalNode) => void, reportForNode?: ReportForNode): void {
-  const env = expressionEnv(state);
-  const names = Object.keys(env);
+export function validateExpressions(
+  state: CompileState, rejectAttribute?: (node: LocalNode) => void, reportForNode?: ReportForNode,
+  interpolations?: readonly LocalNode[],
+): void {
+  let expressionEnvironment: ReturnType<typeof expressionEnv> | undefined;
+  let names: string[] | undefined;
   let attributeOwner: LocalNode | undefined;
   let reportInterpolation: CompileState['report'] | undefined;
   const report: CompileState['report'] = (code, ...args) => {
@@ -69,6 +72,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
       return null;
     }
     if (!compiled) return null;
+    const env = expressionEnvironment ??= expressionEnv(state);
     let missing = false;
     for (const dependency of compiled.dependencies) {
       if (!Object.hasOwn(env, dependency)) {
@@ -80,7 +84,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
           missing = true;
           continue;
         }
-        const suggestion = suggestName(dependency, names);
+        const suggestion = suggestName(dependency, names ??= Object.keys(env));
         report('local.binding.unknown', suggestion
             ? { key: 'local.binding.unknown.suggestion', params: { name: dependency, suggestion } }
             : { key: 'local.binding.unknown', params: { name: dependency } }, base + Math.max(0, expression.indexOf(dependency)), undefined);
@@ -107,7 +111,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
     return kind;
   };
 
-    for (const node of walkLocalNodes(state.nodes)) {
+    for (const node of interpolations ?? walkLocalNodes(state.nodes)) {
       if (node.type === 'interpolation') {
         const raw = state.source.slice(node.range.start + 2, Math.max(node.range.start + 2, node.range.end - 2));
         const value = node.value ?? '';
@@ -150,6 +154,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
           if (info.dynamic) validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string', attribute);
           continue;
         }
+        if (!info.raw.includes('{{')) continue;
         const scanned = scanInterpolations(info.raw);
         for (const offset of scanned.unterminated) {
           report('local.interpolation', { key: 'local.interpolation.unclosed' }, info.offset + offset, undefined);
@@ -179,10 +184,27 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
   }
 }
 
+/** Heading targets exclude explicit anchors so collisions are order independent. */
+function navigationHeadingSlugs(
+  state: CompileState,
+  bindings: Record<string, LocalBinding>,
+  initialState: Record<string, LocalValue>,
+): ReadonlySet<string> {
+  const document: LocalDocument = {
+    syntax: 'local', source: state.source, nodes: state.nodes, initialState, bindings,
+    ...(Object.keys(state.computations).length ? { computations: state.computations } : {}),
+  };
+  const namespace = '__local_core_check__';
+  const anchors = createHeadingAnchors(document, namespace, false);
+  const slugs = new Set<string>();
+  for (const id of anchors.ids.values()) slugs.add(id.slice(namespace.length + 1));
+  return slugs;
+}
+
 /**
- * Validate static navigation targets after bindings are known: heading slugs
+ * Validate static navigation targets after bindings are known. Heading slugs
  * can depend on initial interpolation values, and explicit anchors must be
- * unique with each other and with heading targets.
+ * unique with each other and with headings.
  */
 export function validateNavigation(
   state: CompileState,
@@ -190,61 +212,54 @@ export function validateNavigation(
   initialState: Record<string, LocalValue>,
   reportForNode?: ReportForNode,
 ): void {
-  const document: LocalDocument = {
-    syntax: 'local', source: state.source, nodes: state.nodes, initialState, bindings,
-    ...(Object.keys(state.computations).length ? { computations: state.computations } : {}),
-  };
-  const namespace = '__local_core_check__';
-  // Ignore explicit anchors while assigning heading slugs so collisions are
-  // rejected regardless of whether the explicit anchor appears first.
-  const anchors = createHeadingAnchors(document, namespace, false);
-  const headingSlugs = new Set<string>();
-    for (const node of walkLocalNodes(state.nodes)) {
-      if (node.type === 'heading') {
-        const id = anchors.ids.get(node);
-        if (id && id.startsWith(`${namespace}-`)) headingSlugs.add(id.slice(namespace.length + 1));
+  let headingSlugs: ReadonlySet<string> | undefined;
+  let explicit: Set<string> | undefined;
+  let targets: KernelNavigationTarget[] | undefined;
+  let targetOwners: Map<number, LocalNode> | undefined;
+  for (const entry of state.entries) {
+    let anchorAttribute: string | undefined;
+    let targetAttribute: string | undefined;
+    for (const rule of kernelRules(entry.kernel)) {
+      if (rule.kind === 'anchor') anchorAttribute ??= rule.id;
+      else if (rule.kind === 'navigation') targetAttribute ??= rule.target;
+      if (anchorAttribute !== undefined && targetAttribute !== undefined) break;
+    }
+    if (anchorAttribute === undefined && targetAttribute === undefined) continue;
+    const attrs = state.attrs.get(entry.node.id);
+    if (!attrs) continue;
+    const anchor = anchorAttribute === undefined ? undefined : attrs[anchorAttribute];
+    if (anchor) {
+      const report = reportForNode?.(entry.node) ?? state.report;
+      const id = typeof anchor.value === 'string' ? anchor.value : '';
+      if (!id || !isKernelAnchorId(id)) {
+        report('local.anchor.id', { key: 'local.anchor.id', params: { id } }, anchor.offset, undefined);
+      } else {
+        explicit ??= new Set();
+        if (explicit.has(id)) {
+          report('local.anchor.duplicate', { key: 'local.anchor.duplicate', params: { id } }, anchor.offset, undefined);
+        } else {
+          explicit.add(id);
+        }
+        headingSlugs ??= navigationHeadingSlugs(state, bindings, initialState);
+        if (headingSlugs.has(id)) {
+          report('local.anchor.duplicate', { key: 'local.anchor.heading-collision', params: { id } }, anchor.offset, undefined);
+        }
       }
     }
-
-  const explicit = new Set<string>();
-  for (const entry of state.entries) {
-    const rule = kernelRule(entry.kernel, 'anchor');
-    if (!rule) continue;
-    const attrs = state.attrs.get(entry.node.id) ?? {};
-    const info = attrs[rule.id];
-    if (!info) continue;
-    const report = reportForNode?.(entry.node) ?? state.report;
-    const id = typeof info.value === 'string' ? info.value : '';
-    if (!id || !isKernelAnchorId(id)) {
-      report('local.anchor.id', { key: 'local.anchor.id', params: { id } }, info.offset, undefined);
-      continue;
-    }
-    if (explicit.has(id)) {
-      report('local.anchor.duplicate', { key: 'local.anchor.duplicate', params: { id } }, info.offset, undefined);
-    } else {
-      explicit.add(id);
-    }
-    if (headingSlugs.has(id)) {
-      report('local.anchor.duplicate', { key: 'local.anchor.heading-collision', params: { id } }, info.offset, undefined);
+    const target = targetAttribute === undefined ? undefined : attrs[targetAttribute];
+    if (target) {
+      if (reportForNode) (targetOwners ??= new Map()).set(target.offset, entry.node);
+      (targets ??= []).push({
+        name: entry.name,
+        target: typeof target.value === 'string' ? target.value : '',
+        offset: target.offset,
+      });
     }
   }
 
-  const targets: { name: string; target: string; offset: number }[] = [];
-  const targetOwners = reportForNode ? new Map<number, LocalNode>() : undefined;
-  for (const entry of state.entries) {
-    const rule = kernelRule(entry.kernel, 'navigation');
-    if (!rule) continue;
-    const attrs = state.attrs.get(entry.node.id) ?? {};
-    const info = attrs[rule.target];
-    if (!info) continue;
-    targetOwners?.set(info.offset, entry.node);
-    targets.push({
-      name: entry.name,
-      target: typeof info.value === 'string' ? info.value : '',
-      offset: info.offset,
-    });
-  }
-  for (const issue of kernelNavigationIssues(targets, explicit, headingSlugs)) {
+  if (!targets) return;
+  headingSlugs ??= navigationHeadingSlugs(state, bindings, initialState);
+  for (const issue of kernelNavigationIssues(targets, explicit ?? new Set(), headingSlugs)) {
     const owner = targetOwners?.get(issue.start);
     const report = owner && reportForNode ? reportForNode(owner) : state.report;
     report(
@@ -362,7 +377,8 @@ export function validateScopedExpression(
     reportExpressionError(state, error, base);
     return null;
   }
-  const names = Object.keys(env);
+  // Only an undeclared-name suggestion needs the whole environment.
+  let names: string[] | undefined;
   let missing = false;
   for (const dependency of compiled.dependencies) {
     if (!Object.hasOwn(env, dependency)) {
@@ -374,7 +390,7 @@ export function validateScopedExpression(
         state.report('local.dataset.unknown', { key: 'dataset.unknown', params: { name: dataset } }, range?.start ?? start, range?.end ?? start + dataset.length);
         continue;
       }
-      const suggestion = suggestName(dependency, names);
+      const suggestion = suggestName(dependency, names ??= Object.keys(env));
       state.report(
         'local.binding.unknown',
         `Reference to undeclared parameter ${dependency}.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,

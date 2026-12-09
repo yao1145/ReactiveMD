@@ -498,16 +498,16 @@ function renderExtensionNode(
   const implementation = resolved ?? index.byName.get(name);
   if (!implementation) throw new LocalReactExtensionMissingError(name);
   let source: string | undefined;
-  try {
-    source = environment.runtime.document.source;
-  } catch {
-    source = undefined;
-  }
   const view = createElement(LocalExtensionView, { implementation, node, environment });
   // Builtin views keep the document's historical error surface (the outer
   // LocalErrorBoundary renders the same `local-error` span as before). SDK
   // extension components keep their own isolated placeholder.
   if (implementation.definition.id.startsWith('reactive-md/')) return view;
+  try {
+    source = environment.runtime.document.source;
+  } catch {
+    source = undefined;
+  }
   return createElement(
     LocalReactBoundary,
     {

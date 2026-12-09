@@ -1,4 +1,8 @@
 export { LocalDocumentView, LocalReactiveDocument } from './rendering/document/LocalDocumentView';
+/** Compatibility name with synchronous, SSR-safe stock views. */
+export { LocalReactiveDocumentV2, type LocalReactiveDocumentV2Props } from './rendering/document/LocalReactiveDocumentV2';
+/** Client-only rendering option with deferred stock views. */
+export { LocalReactiveDocumentV2Lazy } from './rendering/document/LocalReactiveDocumentV2Lazy';
 export { LocalStaticDocumentView } from './rendering/document/LocalStaticDocumentView';
 export type { LocalStaticDocumentViewProps, LocalStaticHostDataResolver } from './rendering/document/LocalStaticDocumentView';
 export { LocalPooledDocumentView } from './rendering/document/LocalPooledDocumentView';

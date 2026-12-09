@@ -15,7 +15,7 @@
 ### 当前耦合与迁移顺序
 
 1. 编译器以 `htmlActive` 把整篇源码交给 HTML 净化器，生成单个 `htmlDocument` 节点和空绑定。渲染器按 `document.html` 选择整页 iframe，编译失败分支也受它控制。先切断分流，保留当时的三项默认值，验证显式打开任一项仍能编译并操作绑定。 [编译入口](../../src/local/compilation/compiler-core.ts) · [文档视图](../../src/react/rendering/document/LocalDocumentViewCore.tsx) · [源文档视图](../../src/react/rendering/document/LocalReactiveDocumentCore.tsx) · [旧契约测试](../../tests/html-mode-contract.test.tsx)
-2. 同一阶段移除其他 `htmlActive` 消费端的语言分流。组件目录持续可用，补全、格式化和重命名继续识别 RMD。增量编译由实际节点与元数据的更新能力决定。静态、交互和 standalone 使用统一的编译结果及 RMD 状态。 [组件目录](../../src/authoring/catalog.ts) · [源码工具](../../src/local/source/authoring.ts) · [增量编译](../../src/local/compilation/session/incremental.ts) · [导出](../../src/shareable.ts) · [standalone 准备](../../src/standalone/prepare.ts)
+2. 同一阶段移除其他 `htmlActive` 消费端的语言分流。组件目录持续可用，补全、格式化和重命名继续识别 RMD。增量编译由实际节点与元数据的更新能力决定。静态、交互和 standalone 使用统一的编译结果及 RMD 状态。 [组件目录](../../src/authoring/catalog.ts) · [源码工具](../../src/local/source/authoring.ts) · [增量编译](../../src/local/compiler-v2/compile-session.ts) · [导出](../../src/shareable.ts) · [standalone 准备](../../src/standalone/prepare.ts)
 3. 接入三项能力并验证新旧数据路径。引擎与 Demo 在集成候选中切换 CSS 缺省值，同时保留显式 `false`。重新执行八组合、默认值和关停回归，再包装最终候选。 [选项归一化](../../src/local/configuration/options-core.ts) · [可移植选项](../../src/local/configuration/portable-options.ts)
 
 ## 编译、传输与兼容

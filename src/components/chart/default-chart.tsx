@@ -210,8 +210,8 @@ export function DefaultChart(props: DefaultChartProps) {
     formatChartValue(value, valueFormats?.[position]);
 
   const isSliceKind = kind === 'donut' || kind === 'pie';
-  const [hiddenSeries, setHiddenSeries] = useState<Set<number>>(new Set());
-  const [hiddenSlices, setHiddenSlices] = useState<Set<number>>(new Set());
+  const [hiddenSeries, setHiddenSeries] = useState<Set<number>>(() => new Set());
+  const [hiddenSlices, setHiddenSlices] = useState<Set<number>>(() => new Set());
   const [highlight, setHighlight] = useState<number | null>(null);
   const [active, setActive] = useState<ActiveState | null>(null);
   const [width, setWidth] = useState(FALLBACK_WIDTH);
@@ -229,8 +229,10 @@ export function DefaultChart(props: DefaultChartProps) {
     const update = (next: number) => {
       if (Number.isFinite(next) && next > 0) setWidth(Math.round(next));
     };
-    update(element.getBoundingClientRect().width);
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') {
+      update(element.getBoundingClientRect().width);
+      return;
+    }
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (entry) update(entry.contentRect.width);
@@ -240,8 +242,8 @@ export function DefaultChart(props: DefaultChartProps) {
   }, []);
 
   useEffect(() => {
-    setHiddenSeries(new Set());
-    setHiddenSlices(new Set());
+    setHiddenSeries(current => current.size ? new Set() : current);
+    setHiddenSlices(current => current.size ? new Set() : current);
   }, [resetToken, rowSignature, seriesSignature]);
 
   useEffect(() => {
@@ -266,13 +268,15 @@ export function DefaultChart(props: DefaultChartProps) {
     return () => observer.disconnect();
   }, [active, width, height, rows]);
 
+  const hasReadout = active !== null;
   useEffect(() => {
+    if (!hasReadout) return;
     const dismiss = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') setActive(null);
     };
     window.addEventListener('keydown', dismiss);
     return () => window.removeEventListener('keydown', dismiss);
-  }, []);
+  }, [hasReadout]);
 
   const hiddenSet = isSliceKind ? hiddenSlices : hiddenSeries;
   const visibleShareTotal = isSliceKind
