@@ -162,6 +162,8 @@ function createSession(
     if (invalidSource || !checked.ok || !blockOptions || source.length > MAX_LOCAL_DOCUMENT_LENGTH || documentResult) {
       return compileDocument();
     }
+    // A definition edit can change a paragraph anywhere in the document.
+    if (previous?.hasDocumentReferences) { previous = undefined; edit = undefined; }
     let work: SyntaxWork;
     try {
       if (revision) work = unchangedWork(revision);

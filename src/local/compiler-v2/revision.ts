@@ -1,4 +1,5 @@
-import { BlockParser, type BlockOptions } from './block-parser';
+import { checkpointReferences } from './checkpoint-references';
+import { BlockParser, DocumentContextRequired, type BlockOptions } from './block-parser';
 import {
   concatSequence, locateSequence, sequenceItems, sequenceOf, sizeOfSequence, splitSequence, type Sequence,
 } from './sequence';
@@ -17,6 +18,7 @@ export interface SyntaxWork {
 
 export interface SyntaxRevision {
   readonly tree: Sequence<GreenBlock>;
+  readonly hasDocumentReferences?: true;
   readonly syntaxNodes: number;
   readonly lexicalSpans: number;
   readonly semanticSpans: number;
@@ -56,7 +58,8 @@ export function parseRevision(
     }
   }
 
-  const parser = new BlockParser(source, restart, options);
+  const references = previous === undefined ? checkpointReferences(source) : undefined;
+  const parser = new BlockParser(source, restart, options, references);
   const blocks: GreenBlock[] = [];
   let syntaxNodes = previous?.syntaxNodes ?? 0;
   let lexicalSpans = previous?.lexicalSpans ?? 0;
@@ -94,6 +97,9 @@ export function parseRevision(
     authorSpans += Number(next.hasAuthorOrDeclarations);
   }
 
+  if (references && references.seen !== references.definitions.size) {
+    throw new DocumentContextRequired(0, 'Reference definition in an opaque or nested block');
+  }
   const middle = sequenceOf(blocks, block => block.width);
   const [prefix, remaining] = splitSequence(old, prefixCount);
   const [removed, tail] = splitSequence(remaining, suffixIndex - prefixCount);
@@ -104,6 +110,7 @@ export function parseRevision(
     authorSpans -= Number(block.hasAuthorOrDeclarations);
   }
   return {
+    ...(references ? { hasDocumentReferences: true as const } : {}),
     tree: concatSequence(concatSequence(prefix, middle), tail),
     syntaxNodes,
     lexicalSpans,

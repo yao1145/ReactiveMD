@@ -2,6 +2,7 @@ import type { NormalizedComponent } from '../../contracts/component-kernel';
 import { MAX_LOCAL_STRING_LENGTH } from '../../contracts/limits';
 import type { GreenBlock, GreenNode } from './syntax';
 import { shiftNodes, syntaxFacts } from './syntax';
+import { checkpointReference, type CheckpointReferences } from './checkpoint-references';
 import { componentTag, type ComponentTag } from './component-tags';
 import { parseInline } from './inline-parser';
 import { LineCursor, type PhysicalLine } from './lines';
@@ -45,7 +46,9 @@ export class BlockParser {
   private readonly lines: LineCursor;
   position: number;
 
-  constructor(private readonly source: SourceText, from: number, private readonly options: BlockOptions) {
+  constructor(private readonly source: SourceText, from: number, private readonly options: BlockOptions,
+    private readonly references?: CheckpointReferences,
+  ) {
     this.lines = new LineCursor(source, from);
     this.position = from;
   }
@@ -61,6 +64,17 @@ export class BlockParser {
       return {
         width: this.position - base, syntaxNodes: 0, hasLexical: false, hasSemantics: false, hasAuthorOrDeclarations: false,
       };
+    }
+
+    const definition = this.references?.definitions.get(base);
+    if (definition) {
+      const after = this.lines.peek(1);
+      if (definition.to !== first.text.length || after && !BLANK.test(after.text)) {
+        throw new DocumentContextRequired(base, 'Multiline reference definition');
+      }
+      this.take();
+      this.references!.seen++;
+      return { width: this.position - base, ...syntaxFacts(definition), node: definition };
     }
 
     const frames: ContainerFrame[] = [];
@@ -121,7 +135,7 @@ export class BlockParser {
           }
         }
       } else {
-        node = this.markdown(line, base);
+        node = this.markdown(line, base, frames.length === 0);
       }
       const parent = frames.at(-1);
       if (parent) parent.children.push(node);
@@ -198,7 +212,7 @@ export class BlockParser {
     return tag !== undefined && !tag.closing && this.options.components.get(tag.name)?.form === 'inline';
   }
 
-  private markdown(line: PhysicalLine, base: number): GreenNode {
+  private markdown(line: PhysicalLine, base: number, atRoot: boolean): GreenNode {
     const from = line.from - base;
     const to = line.end - base;
     const heading = HEADING.exec(line.text);
@@ -224,10 +238,10 @@ export class BlockParser {
         return this.table(line, base);
       }
     }
-    return this.paragraph(base);
+    return this.paragraph(base, atRoot);
   }
 
-  private paragraph(base: number): GreenNode {
+  private paragraph(base: number, atRoot: boolean): GreenNode {
     const first = this.lines.peek()!;
     let last = first;
     let depth = 0;
@@ -261,7 +275,9 @@ export class BlockParser {
 
     const text = textEnd === first.end ? first.text : this.source.slice(first.from, textEnd);
     const end = trimEnd(text);
-    const children = this.inlines(text, 0, end, first.from, base);
+    const reference = atRoot && !depth && last === first && end === text.length && this.references
+      && checkpointReference(text, this.references.labels);
+    const children = reference || this.inlines(text, 0, end, first.from, base);
     if (!children.length) throw new DocumentContextRequired(first.from, 'Empty Markdown paragraph');
     return { type: depth ? 'heading' : 'paragraph', from: first.from - base, to: last.end - base,
       ...(depth ? { depth } : {}), children };

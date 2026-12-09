@@ -111,6 +111,22 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, w
         children: [],
       };
     }
+    // Common parser nodes have fixed shapes; avoid copying Green-only fields
+    // and building temporary rest objects for every row cell and prose node.
+    switch (node.type) {
+      case 'paragraph': case 'heading': case 'strong': case 'emphasis':
+      case 'delete': case 'blockquote': case 'linkReference':
+      case 'tableCell': case 'tableRow': {
+        const children = node.children!.map(child => materialize(child, base));
+        const id = nextId();
+        const range = { start: base + node.from, end: base + node.to };
+        return node.type === 'heading'
+          ? { type: node.type, id, range, depth: node.depth, children }
+          : { type: node.type, id, range, children };
+      }
+      case 'interpolation': case 'math': case 'inlineMath': case 'inlineCode':
+        return { type: node.type, id: nextId(), range: { start: base + node.from, end: base + node.to }, value: node.value };
+    }
     const { type, from, to, lexical: _lexical, componentLeaf: _componentLeaf, discardedParagraph, attrs, align, children, tableBody, ...fields } = node;
     let lowered = children?.map(child => materialize(child, base));
     if (tableBody) {
