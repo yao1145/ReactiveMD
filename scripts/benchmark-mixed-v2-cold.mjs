@@ -92,13 +92,19 @@ if (arg('fixture-out')) {
 } else {
   const baseline = entry(arg('baseline-dist') ?? 'dist-library');
   const candidate = arg('candidate-dist') && entry(arg('candidate-dist'));
+  const prior = arg('prior-dist') && entry(arg('prior-dist'));
   const count = Number(arg('samples') ?? 21);
   assert(Number.isInteger(count) && count > 0);
   const output = picked.map(name => {
     const engines = {};
     for (let i = 0; i < count; i++) {
-      const order = [ ['baseline', baseline], ...(candidate ? [['candidate', candidate]] : []) ];
-      if (i % 2) order.reverse();
+      const builds = [['baseline', baseline], ...(prior ? [['prior', prior]] : []),
+        ...(candidate ? [['candidate', candidate]] : [])];
+      // Rotate start positions, then reverse direction; three-way reports
+      // should not always place the intermediate build in the middle.
+      const offset = i % builds.length;
+      const order = [...builds.slice(offset), ...builds.slice(0, offset)];
+      if (Math.floor(i / builds.length) % 2) order.reverse();
       for (const [label, module] of order) {
         const p = spawnSync(process.execPath, [self, '--entry=' + module, '--cases=' + name], {
           encoding: 'utf8', timeout: 60_000,

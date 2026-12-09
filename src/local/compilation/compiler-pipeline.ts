@@ -1,4 +1,5 @@
 import type { ParsedLocal } from '../compiler-v2/document-parser';
+import type { CheckpointNodeFacts } from '../compiler-v2/syntax';
 import {
   LOCAL_SYNTAX_VERSION,
   type Diagnostic,
@@ -13,6 +14,7 @@ import {
 import type { NormalizedComponent } from '../../contracts/component-kernel';
 import { activeLocalFontAliases, LOCAL_TEXT_COMPONENT_ID, localTextFontChoices } from '../../contracts/font-aliases';
 import type { LocalComponentDefinition } from '../../sdk/types';
+import { readEmbedding } from '../configuration/embedding';
 import { compilerComponentConfigKey, type LocalOptionCheck } from '../configuration/options-core';
 import {
   reportWarning,
@@ -112,7 +114,11 @@ function documentSchemas(check: Extract<LocalOptionCheck, { ok: true }>, theme: 
   });
 }
 
-type PipelineSyntax = ParsedLocal & { readonly hasAuthorOrDeclarations?: boolean };
+type PipelineSyntax = ParsedLocal & {
+  readonly hasAuthorOrDeclarations?: boolean;
+  /** Proven by lowering before any author/embedding rewrites. */
+  readonly checkpointFacts?: Readonly<CheckpointNodeFacts>;
+};
 
 type ParseSource = (
   source: string,
@@ -279,13 +285,13 @@ export function compileLocalWithParser(
       parsed.syntaxNodes ?? 0, optionCheck.maxSyntaxNodes, report);
     if (!expanded) return withRecoveries({ ok: false, diagnostics }, recoveries);
     macroExpansion = expanded;
-    parsed = { ...parsed, nodes: expanded.nodes, hasAuthorOrDeclarations: true };
+    parsed = { ...parsed, nodes: expanded.nodes, hasAuthorOrDeclarations: true, checkpointFacts: undefined };
   }
 
   // A fenced `reactive-md` block keeps the legacy configuration language name
   // (state/actions/data/computed). Ordinary markdown/text code fences stay
   // literal and are not diagnosed.
-  for (const code of collectLegacyFences(parsed.nodes)) {
+  for (const code of parsed.checkpointFacts?.hasLegacyFence === false ? [] : collectLegacyFences(parsed.nodes)) {
     report(
       'local.legacy',
       'Legacy reactive-md configuration fences (state/data/computed/actions, etc.) are not part of the local interaction syntax; select legacy mode explicitly in the host.',
@@ -360,7 +366,7 @@ function compileParsedLocal(
   const rejectAttribute = reportForNode && ((node: LocalNode) =>
     reportForNode(node)('local.embedding.attribute', { key: 'local.embedding.attribute' }, node.range.start, node.range.end));
 
-  validateConditionalBranches(state);
+  if (parsed.checkpointFacts?.hasElse !== false) validateConditionalBranches(state);
   if (fallbacks?.size) state.nodes = replaceEmbeddingNodes(state.nodes, node => {
     const reason = fallbacks.get(node.id);
     return reason && embeddingFallback(state, node, optionCheck.embedding, reason.code, reason.message, reason.details);
@@ -374,7 +380,11 @@ function compileParsedLocal(
     && (item.code.startsWith('local.budget') || item.code === 'local.parse'))) {
     return withRecoveries({ ok: false, diagnostics }, recoveries);
   }
-  collectEntries(state.nodes, null, state.entries, state);
+  // No publication index spans an embedding replay or a declaration strip.
+  const publication = services?.ownedCheckpointNodes && !processAuthorNodes && !rejected
+    && optionCheck.embedding === readEmbedding(undefined) ? { postorder: [] as LocalNode[] } : undefined;
+  const { interpolations, hostNodes, usedComponentNames } =
+    collectEntries(state.nodes, null, state.entries, state, publication);
   compileEmbeddingAttributes(state, rejectAttribute);
   mark?.('attributesMs');
   if (rejected?.size) return;
@@ -398,7 +408,7 @@ function compileParsedLocal(
   mark?.('computationsMs');
   collectDynamicConstraints(state);
 
-  validateExpressions(state, rejectAttribute, reportForNode);
+  validateExpressions(state, rejectAttribute, reportForNode, interpolations);
   mark?.('expressionsMs');
   validateDynamicOptions(state, rejectAttribute);
   validateGeneratedCharts(state, rejectAttribute);
@@ -418,9 +428,10 @@ function compileParsedLocal(
   for (const [key, binding] of Object.entries(bindings)) initialState[key] = cloneValue(binding.initial);
   validateNavigation(state, bindings, initialState, reportForNode);
   if (rejected?.size) return;
-  reportUnmatchedHostComponents(state.nodes, state);
+  reportUnmatchedHostComponents(state.nodes, state, hostNodes);
   mark?.('hostAndNavigationMs');
-  const displayNodes = [...state.nodes];
+  const displayNodes = state.display && parsed.checkpointFacts?.hasDisplayMath !== false
+    ? [...state.nodes] : [];
   while (displayNodes.length && diagnostics.length < MAX_LOCAL_DIAGNOSTICS) {
     const node = displayNodes.pop()!;
     if (node.type === 'math' || node.type === 'inlineMath') {
@@ -448,7 +459,7 @@ function compileParsedLocal(
   const dynamicConstraints = Object.keys(state.dynamicConstraints).length
     ? state.dynamicConstraints
     : undefined;
-  const extensions = extensionRequirements(state.nodes, optionCheck.sdkByName);
+  const extensions = extensionRequirements(state.nodes, optionCheck.sdkByName, hostNodes);
   const kernelMetadata = compileKernelMetadata(state, bindings);
   const usedDefinitions = componentDefinitionsFor(state);
   const nodes = processAuthorNodes ? stripDeclarationNodes(state.nodes) : state.nodes;
@@ -469,7 +480,7 @@ function compileParsedLocal(
     ...(macroConfigKey ? { macroConfigKey } : {}),
     ...(parsed.versionDeclaration ? { versionDeclaration: parsed.versionDeclaration } : {}),
     nodes,
-    usedComponents: collectUsedComponents(nodes),
+    usedComponents: usedComponentNames ? Object.freeze([...usedComponentNames]) : collectUsedComponents(nodes),
     ...(capabilities ? { capabilities } : {}),
     initialState,
     bindings,
@@ -486,7 +497,7 @@ function compileParsedLocal(
     kernel: kernelMetadata,
     ...(usedDefinitions.length ? { componentDefinitions: Object.freeze(usedDefinitions) } : {}),
   };
-  attachNodeDependencies(document, optionCheck.registry, state.semantic);
+  attachNodeDependencies(document, optionCheck.registry, state.semantic, publication?.postorder);
   attachTableShapes(document, state.tableShapes);
   document.requiresRuntime = localDocumentRequiresRuntime(document);
   mark?.('publicationMs');

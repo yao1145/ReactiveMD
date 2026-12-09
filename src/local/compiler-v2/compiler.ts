@@ -8,6 +8,7 @@ import { editControlLabel } from '../compilation/session/control-label-edit';
 import { compileLocalWithParser } from '../compilation/compiler-pipeline';
 import { compileLocalCore, invalidOptionsResult } from '../compilation/compiler-core';
 import { compileLocalRecoveringTracked, compileLocalStreamingTracked } from '../compilation/streaming';
+import { readEmbedding } from '../configuration/embedding';
 import { compilerComponentConfigKey } from '../configuration/options-core';
 import { LocalParseSession } from '../parsing/parse-session';
 import { LocalSemanticCache } from '../compilation/session/semantic-cache';
@@ -15,7 +16,7 @@ import { compilePlotFormula, implicitGridSize, plotFormulaKind } from '../evalua
 import { sanitizeLocalHtmlFragment } from '../html/html';
 import { sourceChange } from '../source/source-change';
 import { plainCompiledData } from '../transport/compiled-data';
-import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
+import type { LocalCompileOptions, LocalCompileResult, LocalNode, LocalSourcePhase } from '../types';
 import { DocumentContextRequired, type BlockOptions } from './block-parser';
 import { parseRevision, unchangedWork, type SourceEdit, type SyntaxRevision, type SyntaxWork } from './revision';
 import { isFlatControlSnapshot, publishFlatControls } from './control-label';
@@ -223,9 +224,30 @@ function createSession(
     }
     const hasLexical = revision.lexicalSpans !== 0;
     const hasAuthorOrDeclarations = revision.authorSpans !== 0;
-    const parse = () => ({ nodes: lowerSyntax(tree, hasLexical), diagnostics: [], syntaxNodes, hasAuthorOrDeclarations });
-    const compiled = compileLocalWithParser(text, options, checked, parse, semanticServices());
-    const published = plainCompiledData(compiled);
+    // Checkpoint nodes and attribute records are freshly lowered. For the
+    // read-only shared path, publish these nodes instead of copying them a
+    // second time. Generic parsing/rewrites and mutable retained sessions keep
+    // the defensive copy. Other metadata still needs it (e.g. cached rules).
+    const ownsNodes = shared && !hasAuthorOrDeclarations && checked.embedding === readEmbedding(undefined) && options?.embedding === undefined;
+    const attrs = ownsNodes ? [] as Record<string, string>[] : undefined;
+    const checkpointFacts = { hasElse: false, hasLegacyFence: false, hasDisplayMath: false };
+    let lowered: LocalNode[] | undefined;
+    const parse = () => ({
+      nodes: lowered = lowerSyntax(tree, hasLexical, undefined, false, { ownedAttrs: attrs, facts: checkpointFacts }),
+      diagnostics: [], syntaxNodes, hasAuthorOrDeclarations, checkpointFacts,
+    });
+    const compiled = compileLocalWithParser(text, options, checked, parse,
+      { ...semanticServices(), ownedCheckpointNodes: ownsNodes });
+    let owned: Set<object> | undefined;
+    if (attrs && compiled.ok && compiled.diagnostics.length === 0 && compiled.document.nodes === lowered) {
+      // Normalize these fresh dictionaries only after semantics, keeping
+      // inherited properties out of every validation/diagnostic lookup.
+      for (const attributeMap of attrs) Object.setPrototypeOf(attributeMap, Object.prototype);
+      owned = new Set([compiled.document.nodes]);
+      const dependencies = compiled.document.dependencies;
+      if (dependencies && Object.getPrototypeOf(dependencies) === Object.prototype) owned.add(dependencies);
+    }
+    const published = plainCompiledData(compiled, true, owned);
     if (canReuseControls && isFlatControlSnapshot(published)) {
       if (shared) markControlRevision(published.document);
       return publishControls(published, work, 'evaluated');

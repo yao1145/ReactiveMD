@@ -750,15 +750,37 @@ export function collectLegacyFences(nodes: LocalNode[]): LocalNode[] {
   return found;
 }
 
-export function collectEntries(nodes: LocalNode[], parent: Entry | null, out: Entry[], state: CompileState): void {
-  const pending=[{nodes,parent,index:0}];
-  while(pending.length){
-    const frame=pending[pending.length-1];
-    if(frame.index===frame.nodes.length){pending.pop();continue;}
+interface EntryNodeIndex {
+  /** Authored preorder, matching the independent walk used in expression validation. */
+  interpolations: readonly LocalNode[];
+  /** Includes unmatched and unnamed host nodes for diagnostics and SDK requirements. */
+  hostNodes: readonly LocalNode[];
+  usedComponentNames?: ReadonlySet<string>;
+}
+
+export function collectEntries(
+  nodes: LocalNode[], parent: Entry | null, out: Entry[], state: CompileState,
+  publication?: { postorder: LocalNode[] },
+): EntryNodeIndex {
+  const interpolations: LocalNode[] = [];
+  const hostNodes: LocalNode[] = [];
+  const usedComponentNames = publication && new Set<string>();
+  const pending: { nodes: LocalNode[]; parent: Entry | null; index: number; owner?: LocalNode }[] =
+    [{ nodes, parent, index: 0 }];
+  while (pending.length) {
+    const frame = pending[pending.length - 1];
+    if (frame.index === frame.nodes.length) {
+      pending.pop();
+      if (publication && frame.owner) publication.postorder.push(frame.owner);
+      continue;
+    }
     const node=frame.nodes[frame.index++],parent=frame.parent;
     let nextParent=parent;
+    if (node.type === 'interpolation') interpolations.push(node);
+    else if (node.type === 'hostComponent') hostNodes.push(node);
     const isComponent = (node.type === 'component' || node.type === 'hostComponent') && !!node.name;
     if (isComponent) {
+      if (node.type === 'component' || node.hostForm !== undefined) usedComponentNames?.add(node.name!);
       const kernel = state.schemaByName.get(node.name!);
       if (kernel) {
         const definition = state.definitionsByName.get(node.name!);
@@ -785,8 +807,10 @@ export function collectEntries(nodes: LocalNode[], parent: Entry | null, out: En
       // An unmatched hostComponent warns in reportUnmatchedHostComponents; it
       // owns no binding or runtime state.
     }
-    if(node.children)pending.push({nodes:node.children,parent:nextParent,index:0});
+    if (node.children?.length) pending.push({ nodes: node.children, parent: nextParent, index: 0, owner: node });
+    else publication?.postorder.push(node);
   }
+  return { interpolations, hostNodes, usedComponentNames };
 }
 
 /**
@@ -797,10 +821,11 @@ export function collectEntries(nodes: LocalNode[], parent: Entry | null, out: En
 export function extensionRequirements(
   nodes: LocalNode[],
   sdkByName: ReadonlyMap<string, LocalComponentDefinition>,
+  hostNodes?: readonly LocalNode[],
 ): LocalExtensionRequirements | undefined {
   if (sdkByName.size === 0) return undefined;
   const used = new Map<string, LocalComponentRequirement>();
-  for (const node of walkLocalNodes(nodes)) {
+  for (const node of hostNodes ?? walkLocalNodes(nodes)) {
     if (node.type !== 'hostComponent' || !node.name) continue;
     const definition = sdkByName.get(node.name);
     if (definition !== undefined) used.set(definition.id, localComponentRequirement(definition));
@@ -908,8 +933,10 @@ export function componentDefinitionsFor(state: CompileState): LocalComponentDefi
 }
 
 /** Host-shaped nodes with no registry entry warn instead of failing the document. */
-export function reportUnmatchedHostComponents(nodes: LocalNode[], state: CompileState): void {
-  for (const node of walkLocalNodes(nodes)) {
+export function reportUnmatchedHostComponents(
+  nodes: LocalNode[], state: CompileState, hostNodes?: readonly LocalNode[],
+): void {
+  for (const node of hostNodes ?? walkLocalNodes(nodes)) {
     if (node.type !== 'hostComponent') continue;
     if (node.name && state.schemaByName.has(node.name)) continue;
     const name = node.name ?? '';

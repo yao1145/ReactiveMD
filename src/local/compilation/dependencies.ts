@@ -108,6 +108,7 @@ function walkNodeDependencies(
   installed: readonly LocalComponentDefinition[] | undefined,
   semantic: DependencySemanticReaders | undefined,
   emit: (id: string, dependencies: NodeDependencies) => void,
+  checkpoint?: { postorder: readonly LocalNode[]; record: Record<string, NodeDependencies> },
 ): void {
   const readExpression = semantic === undefined ? compileExpression : semantic.expression.bind(semantic);
   const readLatex = semantic === undefined ? compileLatex : semantic.latex.bind(semantic);
@@ -137,12 +138,14 @@ function walkNodeDependencies(
     return target;
   };
 
-  const values = new WeakMap<LocalNode, NodeDependencies>();
-  for (const node of walkLocalNodes(document.nodes, true)) {
+  // A checkpoint publishes unique node ids in postorder. Its output already
+  // stores every child's dependencies, so don't allocate a second index.
+  const values = checkpoint ? undefined : new WeakMap<LocalNode, NodeDependencies>();
+  for (const node of checkpoint?.postorder ?? walkLocalNodes(document.nodes, true)) {
     if (!node.children?.length && node.attrs === undefined && node.name === undefined
       && node.type !== 'interpolation' && node.type !== 'math') {
       emit(node.id, NO_DEPENDENCIES);
-      values.set(node, NO_DEPENDENCIES);
+      values?.set(node, NO_DEPENDENCIES);
       continue;
     }
     let dependencies: Set<string> | undefined;
@@ -241,7 +244,7 @@ function walkNodeDependencies(
 
     let descendantUndecidable = false;
     for (const child of node.children ?? []) {
-      const childDependencies = values.get(child)!;
+      const childDependencies = checkpoint ? checkpoint.record[child.id] : values!.get(child)!;
       if (childDependencies === null) descendantUndecidable = true;
       else dependencies = unionDependencies(dependencies, childDependencies);
     }
@@ -262,7 +265,7 @@ function walkNodeDependencies(
       }
     }
     emit(node.id, entry);
-    values.set(node, entry);
+    values?.set(node, entry);
   }
 }
 
@@ -275,6 +278,7 @@ export function attachNodeDependencies(
   document: LocalDocument,
   installed?: readonly LocalComponentDefinition[],
   semantic?: DependencySemanticReaders,
+  syntaxPostorder?: readonly LocalNode[],
 ): void {
   if (document.dependencies !== undefined) return;
   const record: Record<string, NodeDependencies> = Object.create(null);
@@ -288,7 +292,9 @@ export function attachNodeDependencies(
       write(id, dependencies?.length ? [...dependencies] : dependencies);
     }
   } else {
-    walkNodeDependencies(document, installed, semantic, write);
+    const checkpoint = syntaxPostorder && { postorder: syntaxPostorder, record };
+    walkNodeDependencies(document, installed, semantic, write, checkpoint);
+    if (checkpoint) Object.setPrototypeOf(record, Object.prototype);
   }
   document.dependencies = Object.freeze(record);
 }

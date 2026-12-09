@@ -19,7 +19,10 @@ import type { AttrMap, AttrState } from './compiler-structure';
 import { MAX_LOCAL_DATA_TABLE_ROWS } from '../../contracts/limits';
 import type { ReportForNode } from './compiler-embedding';
 
-export function validateExpressions(state: CompileState, rejectAttribute?: (node: LocalNode) => void, reportForNode?: ReportForNode): void {
+export function validateExpressions(
+  state: CompileState, rejectAttribute?: (node: LocalNode) => void, reportForNode?: ReportForNode,
+  interpolations?: readonly LocalNode[],
+): void {
   let expressionEnvironment: ReturnType<typeof expressionEnv> | undefined;
   let names: string[] | undefined;
   let attributeOwner: LocalNode | undefined;
@@ -108,7 +111,7 @@ export function validateExpressions(state: CompileState, rejectAttribute?: (node
     return kind;
   };
 
-    for (const node of walkLocalNodes(state.nodes)) {
+    for (const node of interpolations ?? walkLocalNodes(state.nodes)) {
       if (node.type === 'interpolation') {
         const raw = state.source.slice(node.range.start + 2, Math.max(node.range.start + 2, node.range.end - 2));
         const value = node.value ?? '';

@@ -85,13 +85,24 @@ function isLexical(node: GreenNode): boolean {
   return node.lexical === true || node.type === 'interpolation' || node.type === 'inlineMath' || node.type === 'math';
 }
 
+export interface CheckpointNodeFacts {
+  hasElse: boolean;
+  hasLegacyFence: boolean;
+  hasDisplayMath: boolean;
+}
+
 /** Project source coordinates and compatibility IDs only at the existing semantic boundary. */
 export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, window?: {
   firstSpan: number; from: number; to: number; firstId: number;
-}, markStatic = false): LocalNode[] {
+}, markStatic = false, output?: { ownedAttrs?: Record<string, string>[]; facts: CheckpointNodeFacts }): LocalNode[] {
   let serial = window?.firstId ?? 0;
   const reserved = hasLexical ? new Map<GreenNode, LocalNode>() : undefined;
   const nextId = () => 'local-' + serial++;
+  function copyAttrs(node: GreenNode): Record<string, string> {
+    const attrs = Object.assign(Object.create(null), node.attrs) as Record<string, string>;
+    output?.ownedAttrs?.push(attrs);
+    return attrs;
+  }
   function materialize(node: GreenNode, base: number): LocalNode {
     if (node.type === 'text') {
       return {
@@ -100,6 +111,12 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, w
     }
     const existing = reserved?.get(node);
     if (existing) return existing;
+    if (output) {
+      if (node.type === 'component' && node.name === 'else') output.facts.hasElse = true;
+      else if (node.type === 'code' && (node.lang ?? '').trim().toLowerCase() === 'reactive-md') {
+        output.facts.hasLegacyFence = true;
+      } else if (node.type === 'math' || node.type === 'inlineMath') output.facts.hasDisplayMath = true;
+    }
     if (node.componentLeaf) {
       return {
         type: node.type,
@@ -107,7 +124,7 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, w
         range: { start: base + node.from, end: base + node.to },
         name: node.name!,
         ...(node.hostForm ? { hostForm: node.hostForm } : {}),
-        attrs: Object.assign(Object.create(null), node.attrs) as Record<string, string>,
+        attrs: copyAttrs(node),
         children: [],
       };
     }
@@ -143,7 +160,7 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, w
       id: nextId(),
       range: { start: base + from, end: base + to },
       ...fields,
-      ...(attrs ? { attrs: Object.assign(Object.create(null), attrs) as Record<string, string> } : {}),
+      ...(attrs ? { attrs: copyAttrs(node) } : {}),
       ...(align ? { align: [...align] } : {}),
       ...(lowered ? { children: lowered } : {}),
     } as LocalNode;
