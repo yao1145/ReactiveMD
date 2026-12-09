@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Component render benchmark: measures source-to-DOM cost for the default
-// component set through each checkout's public document entry.
+// component set through each checkout's React document entry.
+// Use --all-builtins for the extended matrix (structural children are timed in their parents).
 // Use --validate for a fixture smoke test or --compile to time compilation
 // separately from runtime creation and React.
 // --baseline-root=<checkout> adds an A/B run; --baseline-version=v2 compares
@@ -38,6 +39,53 @@ function fixture(kind, count) {
     case 'markdown':
       return { source: repeat(count, index => `Paragraph ${index} with **bold** and _emphasis_ text.`),
         selector: 'p', expect: count, text: `Paragraph ${count - 1}` };
+    case 'textarea':
+      return { source: repeat(count, index => control('textarea', index, ' rows="3" initial="Notes"')),
+        selector: 'textarea', expect: count };
+    case 'choices':
+    case 'radio-group':
+    case 'multi-select':
+    case 'quiz':
+      return { source: repeat(count, index => (kind === 'quiz'
+        ? `<quiz label="quiz ${index}" answer="b">` : control(kind, index)) + '\n'
+          + `<option value="a">Alpha</option>\n<option value="b">Beta</option>\n</${kind}>`),
+        selector: `.local-${kind}`, expect: count, text: `${kind} ${count - 1}` };
+    case 'timer':
+    case 'counter':
+    case 'progress':
+      return { source: repeat(count, index => kind === 'progress'
+        ? `<progress label="progress ${index}" value="35">`
+        : control(kind, index, kind === 'timer' ? ' duration="60"' : ' initial="2"')),
+        selector: `.local-${kind}`, expect: count, text: `${kind} ${count - 1}` };
+    case 'checklist':
+      return { source: repeat(count, index => control(kind, index) + '\n- [x] First\n- [ ] Second\n</checklist>'),
+        selector: '.local-checklist', expect: count, text: `checklist ${count - 1}` };
+    case 'anchor-jump':
+      return { source: repeat(count, index => `<jump to="target-${index}">Jump ${index}</jump>\n\n<anchor id="target-${index}">`),
+        selector: '.local-jump', expect: count, text: `Jump ${count - 1}`,
+        additional: [['.local-anchor', count]] };
+    case 'text':
+    case 'tooltip':
+      return { source: repeat(count, index => `<${kind} ${kind === 'text' ? 'color="#000000"' : 'text="Tooltip detail"'}>Content ${index}</${kind}>`),
+        selector: `.local-${kind}`, expect: count, text: `Content ${count - 1}` };
+    case 'section':
+    case 'grid':
+      return { source: repeat(count, index => kind === 'section' ? `<section color="#000000">\nLayout ${index}.\n</section>`
+        : `<grid>\n<card>\nLayout ${index}.\n</card>\n</grid>`),
+        selector: `.local-${kind}`, expect: count, text: `Layout ${count - 1}` };
+    case 'if-else':
+      return { source: '<number bind="state" label="State" initial="1">\n\n'
+          + repeat(count, index => `<if when="{{ state > 0 }}">\nShown ${index}.\n</if>\n<else>\nHidden.\n</else>`),
+        selector: '.local-if:not(.local-else)', expect: count, text: `Shown ${count - 1}`,
+        additional: [['.local-else[hidden]', count]] };
+    case 'validation':
+      return { source: '<number bind="state" label="State" initial="1">\n\n'
+          + repeat(count, index => `<validation when="{{ state < 0 }}" fields="state" message="Problem ${index}">`),
+        selector: '.local-validation-hint', expect: count, text: `Problem ${count - 1}` };
+    case 'data-table':
+      return { source: repeat(count, index => `<data-table label="Data ${index}" rows="{{ ['Jan', 'Feb', 'Mar'] }}" key="{{ item }}" max-rows="3">\n`
+          + '<column label="Month" value="{{ item }}">\n<column label="Fee" value="{{ index * 100 + 100 }}">\n</data-table>'),
+        selector: '.local-data-table', expect: count, text: 'Feb' };
     case 'slider':
       return { source: repeat(count, index => control('slider', index, ' initial="2" min="0" max="100"')),
         selector: '[data-rmd-slider="arc"]', expect: count, text: `slider ${count - 1}` };
@@ -156,14 +204,18 @@ const definitions = [
   { id: 'diagram-30', kind: 'diagram', count: 30 },
   { id: 'coordinate-30', kind: 'coordinate', count: 30 },
   { id: 'gallery-20', kind: 'gallery', count: 20 },
+  ...['textarea', 'choices', 'radio-group', 'multi-select', 'quiz', 'timer', 'counter',
+    'progress', 'checklist', 'anchor-jump', 'text', 'tooltip', 'section', 'grid', 'if-else', 'validation', 'data-table']
+    .map(kind => ({ id: kind + '-30', kind, count: 30, extended: true })),
 ];
 for (const definition of definitions) {
   Object.assign(definition, fixture(definition.kind, definition.count));
   definition.input = { name: definition.id, source: definition.source,
-    selector: definition.selector, count: definition.expect, text: definition.text };
+    selector: definition.selector, count: definition.expect, text: definition.text, additional: definition.additional };
 }
 const cases = definitions.filter(definition =>
-  !option('cases') || option('cases').split(',').includes(definition.id));
+  option('cases') ? option('cases').split(',').includes(definition.id)
+    : !definition.extended || process.argv.includes('--all-builtins'));
 assert.ok(cases.length, 'No matching benchmark cases');
 
 async function bundleCompiler(rolldown, checkout, input, name, directory) {
@@ -302,6 +354,7 @@ globalThis.measure = async input => {
     const article = container.querySelector('article');
     if (!article) return false;
     if (article.querySelectorAll(input.selector).length !== input.count) return false;
+    if (input.additional?.some(([selector, expected]) => article.querySelectorAll(selector).length !== expected)) return false;
     if (input.text && !article.textContent.includes(input.text)) return false;
     return performance.now();
   }, input.name + ' DOM');
@@ -398,6 +451,26 @@ async function measure(browser, origin, version, scenario) {
       await page.waitForFunction(() =>
         document.querySelector('.local-date [data-rmd-part="trigger"]')?.getAttribute('aria-expanded') === 'false');
     }
+    if (scenario.id === 'date-300') {
+      const picker = page.getByLabel('date 0', { exact: true });
+      await picker.click();
+      const calendar = page.getByRole('dialog', { name: 'date 0 calendar' });
+      await calendar.waitFor();
+      await page.keyboard.press('Escape');
+      await calendar.waitFor({ state: 'hidden' });
+    }
+    if (scenario.id === 'toggle-500') {
+      const trigger = page.getByRole('checkbox', { name: 'toggle 0', exact: true });
+      assert.equal(await trigger.isChecked(), true);
+      await trigger.press('Space');
+      assert.equal(await trigger.isChecked(), false);
+    }
+    if (scenario.id === 'checkbox-500') {
+      const control = page.getByRole('checkbox', { name: 'checkbox 0', exact: true });
+      assert.equal(await control.isChecked(), false);
+      await control.check();
+      assert.equal(await control.isChecked(), true);
+    }
     assert.deepEqual(errors, []);
     return { initial: { startupMs, ...output, browserStyleMs: styleMs, browserLayoutMs: layoutMs,
       browserStyleLayoutMs: styleMs + layoutMs } };
@@ -444,7 +517,7 @@ try {
   const report = {
     mode: 'components',
     methodology: [
-      'Each checkout builds its public document entry with Vite production settings. Every sample opens a fresh page, loads the module graph, then renders one source revision through the checkout React document and waits for the expected component count and last label.',
+      'Each checkout builds its React document entry with Vite production settings. Every sample opens a fresh page, loads the module graph, then renders one source revision through the checkout React document and waits for the expected component count and last label.',
       'sourceToCommitMs starts after module load and includes compilation, runtime adoption, lazy component-pack loading, React commit and style/layout through the commit. sourceToFrameMs ends two requestAnimationFrame callbacks later.',
       'Paired sizes produce a marginal per-item cost: (large median - small median) / (large count - small count). Charts, plots, diagrams and galleries hold several text/visual rows each, so their counts are page-level instances.',
     ],
@@ -458,6 +531,7 @@ try {
     pagesPerVersion: samples,
     cases: [],
   };
+  if (option('output')) await mkdir(dirname(resolve(option('output'))), { recursive: true });
   for (const scenario of cases) {
     const runs = Object.fromEntries(versions.map(({ key }) => [key, []]));
     for (let sample = 0; sample < samples; sample += 1) {
@@ -477,6 +551,7 @@ try {
     report.cases.push({ id: scenario.id, kind: scenario.kind, count: scenario.count,
       unit: scenario.unit ?? 'components', ...stats, speedup, runs });
     console.log(JSON.stringify({ id: scenario.id, count: scenario.count, speedup }));
+    if (option('output')) await writeFile(resolve(option('output')), JSON.stringify(report, null, 2) + '\n');
   }
   for (const pair of new Set(definitions.map(definition => definition.pair).filter(Boolean))) {
     const members = report.cases.filter(entry => definitions.find(definition =>

@@ -32,6 +32,10 @@ const cases = [
   { name: 'controls-1000', kind: 'controls', size: 1_000 },
   { name: 'controls-5000', kind: 'controls', size: 5_000 },
   { name: 'article-600', kind: 'article', size: 600 },
+  ...(option('cases')?.split(',').includes('article-600-prose')
+    ? [{ name: 'article-600-prose', kind: 'article', size: 600, prose: true }] : []),
+  ...['static-article-600', 'static-article-600-overwrite'].filter(name => option('cases')?.split(',').includes(name))
+    .map(name => ({ name, kind: 'static-article', size: 600, overwrite: name.endsWith('overwrite') })),
   ...(option('cases')?.split(',').includes('nested-controls-1000')
     ? [{ name: 'nested-controls-1000', kind: 'controls', size: 1_000, nested: true }] : []),
 ].filter(scenario => !option('cases') || option('cases').split(',').includes(scenario.name));
@@ -100,6 +104,30 @@ function render({ source }) {
   flushSync(() => root.render(createElement(Document, { source })));
   return {};
 }
+globalThis.checkStaticTransitions = () => {
+  const show = (source, props = {}) => flushSync(() => root.render(createElement(Document, { source, ...props })));
+  const text = '## Duplicate\\n\\nFirst paragraph.\\n\\n## Duplicate\\n\\nLast paragraph.';
+  const headings = () => Array.from(container.querySelectorAll('h2'));
+  show(text);
+  const [first, second] = headings();
+  check(second.id === first.id + '-1', 'Duplicate heading anchor');
+  const last = container.querySelector('article > p:last-child');
+  const next = text.replace('## Duplicate', '## Renamed');
+  show(next);
+  check(headings()[1] === second && second.id.endsWith('-duplicate'), 'Shifted duplicate slug refreshes without remount');
+  show(next, { onSourceNavigate() {} });
+  check(container.querySelector('article > p:last-child') === last, 'Navigation keeps the paragraph mounted');
+  check(Number(last.dataset.rmdSourceStart) === next.indexOf('Last paragraph.'), 'Source navigation has current UTF-16 offset');
+  show(next);
+  check(!last.hasAttribute('data-rmd-source-start'), 'Disabled navigation clears range');
+  show(next + '\\n\\n- [x] Checked', { mode: 'static' });
+  check(container.querySelector('[role="img"]'), 'Static task marker');
+  show(next + '\\n\\n- [x] Checked', { mode: 'interactive' });
+  check(container.querySelector('input[type="checkbox"]')?.checked, 'Interactive task marker');
+  show(next + '\\n\\n<slider bind="n" label="N" initial="2">');
+  check(container.querySelector('article > p:last-of-type')?.textContent === 'Last paragraph.'
+    && container.querySelector('[role="slider"],input[type="range"]'), 'Switching to reactive output preserves content and activates controls');
+};
 `;
 const commonHarness = `
 import { createElement } from 'react';
@@ -183,10 +211,12 @@ globalThis.measure = async input => {
 };
 `;
 
-function scenarioInput({ kind, size, nested }, sample) {
+function scenarioInput({ kind, size, nested, overwrite, prose }, sample) {
   // The edited control is above the fold so the frame presents the change.
   // Distinct labels avoid reusing an identical initial source between samples.
-  let first = fixture(kind, size);
+  let first = kind === 'static-article'
+    ? Array.from({ length: size }, (_, i) => `## Section ${i + 1}\n\nA local document with **Markdown** and ordinary explanatory text.\n\n- Read the text\n- Revise the paragraph\n`).join('\n')
+    : fixture(kind, size);
   if (nested) {
     const controls = first.split('\n');
     const panels = [];
@@ -196,14 +226,14 @@ function scenarioInput({ kind, size, nested }, sample) {
     first = panels.join('\n\n');
   }
   const index = 0;
-  const original = kind === 'controls' ? 'Value 0' : 'Section 1\n';
-  const label = iteration => `Sample ${sample} revision ${iteration}${iteration % 2 ? ' updated' : ''}`;
+  const original = kind === 'controls' ? 'Value 0' : prose ? 'A local document with ' : 'Section 1\n';
+  const label = iteration => `Sample ${sample} revision ${iteration}${!overwrite && iteration % 2 ? ' updated' : ''}`;
   const from = first.indexOf(original);
-  const selector = kind === 'controls' ? '[role="slider"], input[type="range"]:not([aria-hidden="true"])' : 'h2';
-  const makeText = name => kind === 'controls' ? name : `${name}\n`;
+  const selector = kind === 'controls' ? '[role="slider"], input[type="range"]:not([aria-hidden="true"])' : prose ? ':scope > p > span:first-child' : 'h2';
+  const makeText = name => prose || kind === 'controls' ? name : `${name}\n`;
   let source = first.slice(0, from) + makeText(label(0)) + first.slice(from + original.length);
   const count = size;
-  const additionalCounts = kind === 'article' ? [[':scope > p', size], [':scope > ul', size]] : [];
+  const additionalCounts = kind !== 'controls' ? [[':scope > p', size], [':scope > ul', size]] : [];
   const revisions = [{ source, name: label(0), selector, count, index, additionalCounts }];
   for (let index = 1; index <= warmups + edits; index += 1) {
     const to = from + makeText(label(index - 1)).length;
@@ -276,7 +306,8 @@ async function measure(browser, base, version, scenario, sample) {
       await page.addStyleTag({ content: '#root article, #root article * { content-visibility: visible !important; }' });
     }
     const outputs = [];
-    for (const [index, revision] of scenarioInput(scenario, sample).entries()) {
+    const revisions = scenarioInput(scenario, sample);
+    for (const [index, revision] of revisions.entries()) {
       const precompileMs = mode === 'post-compile'
         ? await page.evaluate(input => globalThis.prepare(input), revision) : undefined;
       const before = await browserMetrics();
@@ -296,6 +327,9 @@ async function measure(browser, base, version, scenario, sample) {
           assert.equal(await readValue(), '3', 'Rendered slider responds to keyboard input');
           await slider.blur();
         }
+      } else if (scenario.kind === 'static-article') {
+        assert.equal(await page.locator('article > p > strong').count(), scenario.size);
+        assert.equal(await page.locator('article > h2').last().textContent(), `Section ${scenario.size}`);
       } else {
         const paragraphs = page.locator('article > p');
         assert.match(await paragraphs.first().textContent(), /computed value 2/);
@@ -320,6 +354,30 @@ async function measure(browser, base, version, scenario, sample) {
       await page.emulateMedia({ media: 'print' });
       const printVisibility = await last.evaluate(node => getComputedStyle(node.closest('[data-rmd-slider="arc"]') ?? node).contentVisibility);
       assert.equal(printVisibility, 'visible', 'Printing keeps the full slider layout');
+    }
+    if (sample === 0 && scenario.kind === 'article') {
+      const slider = page.getByRole('slider', { name: 'Parameter', exact: true });
+      const paragraphs = page.locator('article > p');
+      await slider.press('ArrowRight');
+      await page.waitForFunction(expected => [...document.querySelectorAll('article > p')].at(-1)?.textContent
+        .includes('computed value ' + expected + ','), 3 * scenario.size);
+      assert.match(await paragraphs.first().textContent(), /computed value 3,/);
+      const previous = revisions.at(-1);
+      const nextName = 'Reactive state retained';
+      const from = previous.source.indexOf(previous.name);
+      const to = from + previous.name.length;
+      await page.evaluate(input => globalThis.measure(input), {
+        ...previous, name: nextName, edit: { from, to, insert: nextName },
+        source: previous.source.slice(0, from) + nextName + previous.source.slice(to),
+      });
+      assert.match(await paragraphs.first().textContent(), /computed value 3,/);
+      assert.match(await paragraphs.last().textContent(), new RegExp('computed value ' + 3 * scenario.size + ','));
+      await slider.press('ArrowLeft');
+      await page.waitForFunction(expected => [...document.querySelectorAll('article > p')].at(-1)?.textContent
+        .includes('computed value ' + expected + ','), 2 * scenario.size);
+    }
+    if (mode === 'integrated' && sample === 0 && scenario.kind === 'static-article') {
+      await page.evaluate(() => globalThis.checkStaticTransitions());
     }
     assert.deepEqual(errors, []);
     return { initial: { ...outputs[0], startupMs }, edits: outputs.slice(1 + warmups) };

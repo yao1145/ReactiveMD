@@ -2,6 +2,7 @@ import { readLocalCompileOptions } from '../../assemblies/default-options';
 import { getLocalComponentDefinition } from '../../assemblies/default-registry';
 import { DEFAULT_MAX_LOCAL_PARSE_WORK, MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
 import { inheritControlRevision, markControlRevision } from '../compilation/control-revision';
+import { markStaticBlock } from '../compilation/static-block-identity';
 import { inheritPresentationRevision, markPresentationRevision } from '../compilation/presentation-revision';
 import { editControlLabel } from '../compilation/session/control-label-edit';
 import { compileLocalWithParser } from '../compilation/compiler-pipeline';
@@ -205,7 +206,7 @@ function createSession(
       }
     }
     if (staticPublisher && revision.semanticSpans === 0) {
-      return { supported: true, result: staticPublisher.compile(text, tree, syntaxNodes), work: { ...work, semantics: 'static' } };
+      return { supported: true, result: staticPublisher.compile(text, revision, shared, previous), work: { ...work, semantics: 'static' } };
     }
     if (before && previous && edit) {
       const reused = reuseAfterProseEdit(before, text, previous, revision, edit);
@@ -236,6 +237,7 @@ function createSession(
           const nested = canReuseControls && checked.componentByName.get('panel') === getLocalComponentDefinition('panel')
             && doc.usedComponents?.includes('panel') === true && nestedNumericControls(doc);
           markPresentationRevision(doc, nested);
+          if (!nested) for (const node of doc.nodes) markStaticBlock(node, {});
           if (nested) {
             retainedNested = retainedProse.result;
             retainedProse = undefined;

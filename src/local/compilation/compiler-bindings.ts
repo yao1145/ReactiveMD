@@ -28,7 +28,6 @@ import {
 } from './compiler-values';
 import { RESERVED_NAMES } from '../evaluation/expression/compile';
 import { usesDynamicOptions, usesGeneratedSelection } from '../evaluation/choice-values';
-import { plainCompiledData } from '../transport/compiled-data';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 import type { LocalBindingFamily } from '../../contracts/schema-core';
 import { isMacroSymbol, MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
@@ -104,13 +103,23 @@ export function resolveBindings(state: CompileState): Record<string, LocalBindin
       : undefined;
     const cached = cacheKey ? state.semantic!.binding<LocalBinding>(cacheKey) : undefined;
     const count = state.diagnostics.length;
-    const binding = cached ? plainCompiledData(cached) : resolveGroup(group, state);
+    const binding = cached ? copyResolvedBinding(cached) : resolveGroup(group, state);
     if (!cached && binding && cacheKey && count < MAX_LOCAL_DIAGNOSTICS && state.diagnostics.length === count) {
-      state.semantic!.rememberBinding(cacheKey, plainCompiledData(binding));
+      state.semantic!.rememberBinding(cacheKey, copyResolvedBinding(binding));
     }
     if (binding) bindings[group.key] = binding;
   }
   return bindings;
+}
+
+/** The binding's only mutable fields have fixed shapes; keep cache copies isolated. */
+function copyResolvedBinding(binding: LocalBinding): LocalBinding {
+  return {
+    ...binding,
+    nodeIds: binding.nodeIds.slice(),
+    initial: cloneValue(binding.initial),
+    ...(binding.options ? { options: binding.options.slice() } : {}),
+  };
 }
 
 export function bindingKinds(bindings: Record<string, LocalBinding>): Record<string, LocalValueKind> {

@@ -1,4 +1,6 @@
 export { LocalDocumentView, LocalReactiveDocument } from './rendering/document/LocalDocumentView';
+/** Experimental V2 source entry; temporary export for host validation. */
+export { LocalReactiveDocumentV2 } from './rendering/document/LocalReactiveDocumentV2';
 export { LocalStaticDocumentView } from './rendering/document/LocalStaticDocumentView';
 export type { LocalStaticDocumentViewProps, LocalStaticHostDataResolver } from './rendering/document/LocalStaticDocumentView';
 export { LocalPooledDocumentView } from './rendering/document/LocalPooledDocumentView';

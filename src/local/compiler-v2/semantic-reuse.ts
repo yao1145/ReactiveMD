@@ -1,10 +1,11 @@
 import { countRootNodes, editProseLine } from '../compilation/session/prose-edit';
+import { inheritStaticBlock, markStaticBlock, staticBlockIdentity } from '../compilation/static-block-identity';
 import { plainCompiledData } from '../transport/compiled-data';
 import type { LocalDocument } from '../types';
 import type { LocalCompileResult } from '../types';
 import type { SourceEdit, SyntaxRevision } from './revision';
 import { locateSequence, sequenceOf } from './sequence';
-import { lowerSyntax } from './syntax';
+import { lowerSyntax, type GreenBlock } from './syntax';
 
 type Success = Extract<LocalCompileResult, { ok: true }>;
 
@@ -25,6 +26,20 @@ export function proseSnapshot(result: LocalCompileResult, published: LocalCompil
   return { result, counts: countRootNodes(document.nodes), publishedDependencies: published.document.dependencies };
 }
 
+const patchableProseTypes = new Set(['heading', 'paragraph', 'text', 'emphasis', 'strong', 'delete', 'interpolation']);
+
+function patchableProse(block: GreenBlock): boolean {
+  if (!block.node) return false;
+  if (!block.hasSemantics) return true;
+  const pending = [block.node];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (!patchableProseTypes.has(node.type) || node.attrs || node.lexical) return false;
+    if (node.children) for (const child of node.children) pending.push(child);
+  }
+  return true;
+}
+
 export function reuseAfterProseEdit(
   previous: ProseSnapshot,
   source: string,
@@ -35,9 +50,10 @@ export function reuseAfterProseEdit(
   if (before.syntaxNodes !== after.syntaxNodes || before.lexicalSpans !== after.lexicalSpans) return;
   const old = locateSequence(before.tree, edit.from);
   const current = locateSequence(after.tree, edit.from);
-  if (!old || !current || old.start !== current.start || old.item.hasSemantics || current.item.hasSemantics) return;
+  if (!old || !current || old.start !== current.start || !patchableProse(old.item) || !patchableProse(current.item)) return;
   const newTo = edit.from + edit.inserted;
   const { item, start } = current;
+  const identity = staticBlockIdentity(previous.result.document.nodes[0]);
   const next = editProseLine(previous.result, source, {
     from: edit.from, oldTo: edit.to, newTo, delta: newTo - edit.to,
   }, 0, previous.counts, text => {
@@ -45,8 +61,10 @@ export function reuseAfterProseEdit(
       || !source.startsWith(text, start)) return { nodes: [], diagnostics: [] };
     const syntax = sequenceOf([item], block => block.width);
     return { nodes: lowerSyntax(syntax, false), diagnostics: [], syntaxNodes: item.syntaxNodes };
-  });
-  return next && { ...previous, result: next.result };
+  }, identity ? inheritStaticBlock : undefined);
+  if (!next) return;
+  if (identity) markStaticBlock(next.result.document.nodes[next.index], {});
+  return { ...previous, result: next.result };
 }
 
 /** The compiled read index and its arrays are frozen. Share its plain form across neutral edits. */

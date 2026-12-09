@@ -1,5 +1,5 @@
 import { CoordinateView } from '../plot/coordinate';
-import { PlotView } from '../shared/visuals';
+import { PlotView } from '../shared/plot-view';
 import { selectOfficialPreset } from '../../presets/plugin-packs';
 import { mountOfficialPreset } from '../mount-preset';
 import visualsCss from '../shared/visuals.css?inline';

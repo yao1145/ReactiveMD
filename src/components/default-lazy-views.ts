@@ -1,7 +1,6 @@
 import type { LocalComponentRender } from '../react/component-api';
 
 const controls = {
-  toggle: 'ToggleView', checkbox: 'CheckboxView',
   choices: 'ChoicesView', 'radio-group': 'RadioGroupView',
   'multi-select': 'MultiSelectView', progress: 'ProgressView', timer: 'TimerView',
   quiz: 'QuizView', counter: 'CounterView', checklist: 'ChecklistView',
@@ -34,6 +33,7 @@ function register<Module>(load: () => Promise<Module>, exports: Readonly<Record<
 }
 
 register(() => import('./controls/controls'), controls);
+register(() => import('./controls/boolean-views'), { toggle: 'ToggleView', checkbox: 'CheckboxView' });
 register(() => import('./controls/date'), { date: 'DateView' });
 register(() => import('./controls/text-fields'), { input: 'InputView', textarea: 'TextareaView' });
 register(() => import('./controls/select'), { select: 'SelectView' });

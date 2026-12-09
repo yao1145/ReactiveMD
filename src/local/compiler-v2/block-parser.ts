@@ -101,7 +101,7 @@ export class BlockParser {
             node = {
               type: host ? 'hostComponent' : 'component',
               from: line.from - base, to: line.from + tag.end - base,
-              name: tag.name, attrs: tag.attrs, children: [], lexical: true,
+              name: tag.name, attrs: tag.attrs, children: [], lexical: true, componentLeaf: true,
               ...(host ? { hostForm: 'leaf' } : {}),
             };
           } else if (paired) {
