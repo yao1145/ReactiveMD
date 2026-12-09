@@ -1,6 +1,8 @@
 export { LocalDocumentView, LocalReactiveDocument } from './rendering/document/LocalDocumentView';
-/** Experimental V2 source entry; temporary export for host validation. */
-export { LocalReactiveDocumentV2 } from './rendering/document/LocalReactiveDocumentV2';
+/** Experimental V2 compiler using SSR-safe stock views. */
+export { LocalReactiveDocumentV2, type LocalReactiveDocumentV2Props } from './rendering/document/LocalReactiveDocumentV2';
+/** Client-only V2 compiler with deferred stock views. */
+export { LocalReactiveDocumentV2Lazy } from './rendering/document/LocalReactiveDocumentV2Lazy';
 export { LocalStaticDocumentView } from './rendering/document/LocalStaticDocumentView';
 export type { LocalStaticDocumentViewProps, LocalStaticHostDataResolver } from './rendering/document/LocalStaticDocumentView';
 export { LocalPooledDocumentView } from './rendering/document/LocalPooledDocumentView';

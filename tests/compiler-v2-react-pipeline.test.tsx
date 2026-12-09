@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { LocalReactiveDocument } from '../src/react/rendering/document/LocalDocumentView';
-import { LocalReactiveDocumentV2 } from '../src/react';
+import { LocalReactiveDocumentV2, LocalReactiveDocumentV2Lazy } from '../src/react';
 import { compileV2 } from '../src/local/compiler-v2/compiler';
 import { createLocalConfig } from '../src/assemblies/default-config';
 import { getLocalComponentDefinition } from '../src/assemblies/default-registry';
@@ -33,6 +33,24 @@ describe('experimental V2 source-to-render entry', () => {
       expect(rendered).toContain('Amount');
       expect(rendered).toContain('Count');
     }
+  });
+
+  it('renders stock badges, text fields and tables without JavaScript', () => {
+    const source = [
+      '<badge tone="success">SSR-ready</badge>', '',
+      '<input bind="name" label="Reader" initial="Alice">', '',
+      '<table label="Items">', '| Item | Count |', '| --- | --- |', '| Paper | 2 |', '</table>',
+    ].join('\n');
+    for (const mode of ['interactive', 'static'] as const) {
+      const markup = renderToStaticMarkup(<LocalReactiveDocumentV2 source={source} mode={mode} />);
+      expect(markup).toBe(renderToStaticMarkup(<LocalReactiveDocument source={source} mode={mode} />));
+      expect(markup).toContain('SSR-ready');
+      expect(markup).toContain('Alice');
+      expect(markup).toContain('Paper');
+      expect(markup).not.toContain('data-rmd-component-load');
+    }
+    const lazyMarkup = renderToStaticMarkup(<LocalReactiveDocumentV2Lazy source={source} />);
+    expect(lazyMarkup).toContain('data-rmd-component-load="loading"');
   });
 
   it('uses only the stock views present in the supplied configuration', () => {
