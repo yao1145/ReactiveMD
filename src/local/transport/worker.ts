@@ -18,11 +18,8 @@ import { createLocalObservabilityDiagnostic } from '../observability';
 import { createLocalTraceId, emitLocalDiagnostic, emitLocalTrace, type LocalObserver, type LocalTraceEvent } from '../observability-core';
 import type { AuthorAnalysis } from '../source/authoring';
 import { localCodeUnitPrefix } from '../source/source-context';
-import {
-  createLocalCompileSession,
-  type LocalCompileSession,
-  type LocalIncrementalStats,
-} from '../compilation/session/incremental';
+import { createLocalCompileSession, type LocalCompileSession } from '../compiler-v2/compile-session';
+import type { LocalIncrementalStats } from '../compilation/session/worker-session';
 import {
   analyzeResult,
   LOCAL_COMPILE_DELAY_MS,
@@ -242,13 +239,10 @@ export interface LocalCompileSchedulerOptions {
   includeAuthorAnalysis?: boolean;
   createWorker(): LocalCompileWorker;
   /**
-   * Overrides the incremental session for main-thread fallback only. It takes
-   * precedence over createFallbackSession. One- and two-argument callbacks remain supported;
+   * Overrides the default V2 compiler on the main thread. One- and two-argument callbacks remain supported;
    * an explicit source phase is passed as the third argument.
    */
   fallbackCompile?(source: string, options?: LocalCompileOptions, sourcePhase?: LocalSourcePhase): LocalCompileResult;
-  /** Optional host-selected fallback engine. Sessions are retained by document and compile options. */
-  createFallbackSession?(): LocalFallbackSession;
   onResult(outcome: LocalCompileOutcome): void;
   onPendingChange?(pending: boolean): void;
   onModeChange?(mode: LocalCompileMode, detail?: string): void;
@@ -768,7 +762,7 @@ export class LocalCompileScheduler {
           this.fallbackSession = null;
           previous?.session.dispose();
           this.fallbackSession = { documentId: job.documentId, optionsKey: job.optionsKey,
-            session: (this.options.createFallbackSession ?? createLocalCompileSession)() };
+            session: createLocalCompileSession() };
         }
         return this.fallbackSession.session.compile(source, options, sourcePhase);
       });

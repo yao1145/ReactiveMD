@@ -1,9 +1,32 @@
-# V2 release candidate
+# Default compiler and deployment verification
 
-`LocalReactiveDocumentV2` compiles through V2 and renders stock components synchronously for SSR, no-JavaScript output and hydration. Use the same entry and props on server and browser, including the same React identifier prefix if one is configured. The existing `LocalReactiveDocument` default is unchanged. `LocalReactiveDocumentV2Lazy` is an opt-in client-only alternative: stock component modules are fetched on demand, so this entry is not intended to generate server markup. Either API still loads ELK only when a diagram requests async layout. The synchronous diagram layout can be rendered without it.
+The checkpoint compiler is the only local editing engine. The default `compileLocal`,
+`LocalReactiveDocument`, Worker handler, and synchronous scheduler and pool all use it.
+`reactive-md/compiler/session` exports `LocalCompileSession` and `createLocalCompileSession`
+for a host that manages its own document session. A Worker that cannot start or
+that stops responding can still be replaced by synchronous compilation using
+the same engine. This is a transport fallback, not an engine selector.
 
-Run `npm run build` and `PLAYWRIGHT_ENGINE=chromium npm run test:v2-hydration:browser` (or `firefox` / `webkit`) to check the built package. The test serves actual server output, deliberately disables JavaScript, then verifies browser hydration on a separate page with DOM identity and a live control. The macOS CI job uses Playwright WebKit; it is not a substitute for testing installed Safari.
+Document-wide Markdown parsing and deterministic recovery remain necessary for
+syntax that needs context across checkpoints. Minimal and standard compiler
+assemblies continue using the shared document grammar with their respective
+capabilities. SDK, saved-state and wire protocol version labels identify data
+formats; they do not select a compiler.
 
-The PR performance job runs the compiler and integrated SSR-safe view against the same runner's checked-out PR base (`main` for a normal release PR). The summary and artifact record P50 and P95 for cold import, compile, edit, DOM commit and frame proxy. A warning requires at least 25% and 5 ms regression for the corresponding percentile. Timing warnings do not fail hosted-runner jobs; correctness assertions still fail. Compare artifacts before changing defaults.
+The default React entry renders stock components synchronously for SSR and
+hydration. Use the same entry and props on server and browser, including the same
+React identifier prefix if one is configured. The explicit deferred-view
+alternative only changes how views load; it does not select a different compiler.
+ELK still loads only when a diagram requests asynchronous layout.
 
-There is no default switch in this candidate. The optional V2 Worker still requires a host-provided `createCompilerV2CompileSession`; set `LocalCompileScheduler.createFallbackSession` to the same factory to opt into V2 on the main thread when Worker is unavailable. The default fallback is unchanged.
+Run `npm run build` and `PLAYWRIGHT_ENGINE=chromium npm run test:v2-hydration:browser`
+(or `firefox` / `webkit`) to check the built package's default entry. The test
+checks script-free output, server rendering and hydration with a retained live
+control. The macOS CI job uses Playwright WebKit; it is not a substitute for
+testing installed Safari.
+
+The performance job compares with an external checkout of the PR base or
+`main`, recording P50 and P95 for cold import, compile, edit, DOM commit and
+frame proxy. The baseline checkout determines which engine it supplies; no
+retired engine is built from the candidate. Timing alerts require both a 25%
+and 5 ms regression at the same percentile. Correctness assertions fail CI.

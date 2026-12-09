@@ -61,31 +61,29 @@ describe('LocalCompileScheduler', () => {
     vi.useRealTimers();
   });
 
-  it('retains a host-selected fallback session when Worker is unavailable', () => {
+  it('compiles and edits reactive documents when Worker is unavailable', () => {
     const results: LocalCompileOutcome[] = [];
-    const sessions: { compile: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[] = [];
-    const createFallbackSession = vi.fn(() => {
-      const session = { compile: vi.fn((source: string) => okResult(source)), dispose: vi.fn() };
-      sessions.push(session);
-      return session;
-    });
     const scheduler = new LocalCompileScheduler({
       createWorker() { throw new Error('Workers are not supported'); },
-      createFallbackSession, onResult: (result) => results.push(result),
+      onResult: (result) => results.push(result),
     });
-    const dispatch = (source: string, documentId: string) => scheduler.schedule(
-      source, undefined, undefined, undefined, { documentId, immediate: true },
-    );
-    dispatch('first', 'same');
-    dispatch('edited', 'same');
-    expect(createFallbackSession).toHaveBeenCalledTimes(1);
-    expect(sessions[0]?.compile.mock.calls.map(call => call[0])).toEqual(['first', 'edited']);
-    expect(results.map(result => [result.source, result.mode])).toEqual([['first', 'fallback'], ['edited', 'fallback']]);
-    dispatch('second document', 'new');
-    expect(createFallbackSession).toHaveBeenCalledTimes(2);
-    expect(sessions[0]?.dispose).toHaveBeenCalledTimes(1);
+    const sources = [
+      '<slider bind="n" label="Value" initial="2">\n\nResult: {{ n }}',
+      '<slider bind="n" label="Value" initial="3">\n\nUpdated: {{ n }}',
+      '<number bind="n" label="Value" initial="4">',
+    ];
+    for (const [index, source] of sources.entries()) {
+      scheduler.schedule(source, undefined, undefined, undefined, {
+        documentId: index < 2 ? 'same' : 'new', immediate: true,
+      });
+    }
+    expect(results).toHaveLength(3);
+    for (const [index, outcome] of results.entries()) {
+      expect(outcome).toMatchObject({ source: sources[index], mode: 'fallback',
+        result: { ok: true, document: { initialState: { n: index + 2 } } },
+      });
+    }
     scheduler.dispose();
-    expect(sessions[1]?.dispose).toHaveBeenCalledTimes(1);
   });
 
   it('coalesces rapid edits into one compile after the debounce window', () => {
@@ -976,7 +974,11 @@ describe('startLocalCompileWorker', () => {
     scope.onmessage!(requestEvent({id: 2, source: source + ' edit'}));
     const response = scope.messages[1];
     expect(response.ok).toBe(true);
-    if (response.ok) expect(response.incremental).toMatchObject({mode: 'incremental', compiledBlocks: 1, reusedBlocks: 2});
+    if (response.ok) {
+      expect(response.incremental?.mode).toBe('incremental');
+      expect(response.incremental?.reusedBlocks).toBeGreaterThan(0);
+      expect(response.incremental?.compiledCharacters).toBeLessThan((source + ' edit').length);
+    }
     scope.onmessage!(requestEvent({id: 3, source: source + ' edit', options: {markdownBreaks: true}}));
     const changed = scope.messages[2];
     if (changed.ok) expect(changed.incremental?.mode).toBe('full');

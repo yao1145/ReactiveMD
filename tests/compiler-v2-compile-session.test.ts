@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createLocalCompileSession } from '../src/local/compilation/session/incremental';
+import { compileLocalTracked } from '../src/local/compiler-v2/document-compile';
+import { compileLocalRecoveringTracked, compileLocalStreamingTracked } from '../src/local/compilation/streaming';
+import { optionSourcePhase, withFinalStatus } from '../src/local/compilation/session/source-phase';
+import { plainCompiledData } from '../src/local/transport/compiled-data';
 import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
 import {
   applyLocalResultPatch,
@@ -14,12 +17,13 @@ import {
 } from '../src/local/transport/worker';
 
 function freshResult(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult {
-  const session = createLocalCompileSession();
-  try {
-    return session.compile(source, options, phase);
-  } finally {
-    session.dispose();
-  }
+  const effective = phase ?? optionSourcePhase(options);
+  const reference = effective === 'streaming'
+    ? compileLocalStreamingTracked(source, options)
+    : options?.strict === false
+      ? compileLocalRecoveringTracked(source, options, undefined, false)
+      : compileLocalTracked(source, options);
+  return plainCompiledData(withFinalStatus(reference.result, effective));
 }
 
 const source = [
@@ -152,13 +156,13 @@ function requestEvent(data: unknown): MessageEvent {
   return { data } as unknown as MessageEvent;
 }
 
-describe('compile worker driven by the V2 session', () => {
+describe('default compile worker V2 session', () => {
   it.each([
     { before: source, after: edited },
     { before: 'See [guide][ref].\n\n[ref]: /guide', after: 'See [guide][ref].\n\n[ref]: /updated' },
   ])('answers full requests and patch edits for $before', ({ before, after }) => {
     const scope = createScope();
-    const control = startLocalCompileWorker(scope, { createSession: createCompilerV2CompileSession });
+    const control = startLocalCompileWorker(scope);
     try {
       scope.onmessage!(requestEvent({ id: 1, source: before, protocol: LOCAL_RESULT_PATCH_PROTOCOL }));
       const first = scope.responses[0];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseLocal } from '../src/local/parsing/parser';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { createLocalCompileSession } from '../src/local/compilation/session/incremental';
+import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
 import type { LocalCompileOptions, LocalNode } from '../src/local/types';
 
 const flatten = (nodes: LocalNode[]): LocalNode[] => nodes.flatMap(n => [n, ...flatten(n.children ?? [])]);

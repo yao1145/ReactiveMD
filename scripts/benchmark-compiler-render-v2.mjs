@@ -8,14 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { fixture } from './benchmark-compiler-stress.mjs';
+import { externalBaselineEngine, usesCanonicalReactCompiler } from './benchmark-compiler-checkout.mjs';
 
 const scriptRoot = fileURLToPath(new URL('..', import.meta.url));
 const option = name => process.argv.slice(2).find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 assert.ok(option('baseline-root'), 'Pass --baseline-root=<pinned checkout>');
 const baseline = resolve(option('baseline-root'));
 const candidate = resolve(option('candidate-root') ?? scriptRoot);
-const baselineVersion = option('baseline-version') ?? 'v1';
-assert.ok(['v1', 'v2'].includes(baselineVersion), 'Use --baseline-version=v1 or --baseline-version=v2');
+const baselineVersion = externalBaselineEngine(baseline, candidate, option('baseline-version'));
 const [baselineKey, candidateKey] = baselineVersion === 'v1' ? ['v1', 'v2'] : ['baseline', 'candidate'];
 const mode = option('mode') ?? 'integrated';
 assert.ok(['integrated', 'direct', 'post-compile'].includes(mode), 'Use --mode=integrated, --mode=direct, or --mode=post-compile');
@@ -98,8 +98,8 @@ function render(input, start) {
     reactCommitMs: performance.now() - adopted, work };
 }
 `;
-const integratedHost = version => `
-import { ${version === 'v1' ? 'LocalReactiveDocument' : 'LocalReactiveDocumentV2'} as Document } from '@bench/view';
+const integratedHost = canonical => `
+import { ${canonical ? 'LocalReactiveDocument' : 'LocalReactiveDocumentV2'} as Document } from '@bench/view';
 function render({ source }) {
   flushSync(() => root.render(createElement(Document, { source })));
   return {};
@@ -269,7 +269,7 @@ async function bundle(directory, checkout, key, version) {
           const started = performance.now();
           import('/probe.js').then(() => { globalThis.startupMs = performance.now() - started; });
         `;
-        if (id === '\0probe.js') return (mode === 'integrated' ? integratedHost(version) : directHost) + commonHarness;
+        if (id === '\0probe.js') return (mode === 'integrated' ? integratedHost(usesCanonicalReactCompiler(checkout, version)) : directHost) + commonHarness;
       },
     }],
     oxc: { jsx: { runtime: 'automatic' } },
@@ -277,7 +277,7 @@ async function bundle(directory, checkout, key, version) {
       react: nodeModules('react'), 'react-dom': nodeModules('react-dom'),
       'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')),
       '@bench/styles': join(checkout, 'src/styles.css'),
-      '@bench/view': join(checkout, mode === 'integrated' && version === 'v2'
+      '@bench/view': join(checkout, mode === 'integrated' && !usesCanonicalReactCompiler(checkout, version)
         ? 'src/react/rendering/document/LocalReactiveDocumentV2.tsx' : 'src/react/index.ts'),
       '@bench/runtime': join(checkout, 'src/local/runtime/runtime.ts'),
       '@bench/compiler': join(checkout, version === 'v1'

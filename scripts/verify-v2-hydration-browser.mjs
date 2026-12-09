@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { chromium, firefox, webkit, expect } from '@playwright/test';
 import { createServer } from 'vite';
-import { LocalReactiveDocumentV2 } from 'reactive-md/react';
+import { LocalReactiveDocument } from 'reactive-md/react';
 import { props } from '../tests/browser/v2-hydration-input.mjs';
 
 const engine = process.env.PLAYWRIGHT_ENGINE ?? 'chromium';
@@ -19,7 +19,7 @@ server.middlewares.use(async (request, response, next) => {
   if (request.url !== '/v2-ssr' && request.url !== '/v2-static') return next();
   try {
     const interactive = request.url === '/v2-ssr';
-    const markup = renderToString(createElement(LocalReactiveDocumentV2,
+    const markup = renderToString(createElement(LocalReactiveDocument,
       interactive ? props : { ...props, mode: 'static' }), { identifierPrefix: 'rmd-v2-' });
     assert.doesNotMatch(markup, /data-rmd-component-load=/);
     const script = interactive ? '<script type="module" src="' + hydrate + '"></script>' : '';

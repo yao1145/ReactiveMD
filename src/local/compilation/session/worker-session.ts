@@ -1,14 +1,32 @@
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../../types';
-import type { LocalIncrementalStats } from './incremental';
+import type { LocalParseSession } from '../../parsing/parse-session';
+import type { SemanticCacheStats } from '../compiler-services';
+
+export interface LocalIncrementalStats {
+  mode: 'full' | 'incremental' | 'cached' | 'streaming';
+  totalBlocks: number;
+  compiledBlocks: number;
+  reusedBlocks: number;
+  compiledCharacters: number;
+  fallbackReason?: string;
+  /** Block-index construction attempts during a call when tracked by the session. */
+  cacheBuilds?: number;
+  sharedNodes?: number;
+  semantic?: SemanticCacheStats;
+  parse?: Readonly<LocalParseSession['stats']>;
+  stages?: Readonly<Record<string, number>>;
+}
 
 /**
- * Session surface the compile worker drives; both shipped sessions satisfy it.
+ * Session surface the compile worker drives, including custom host sessions.
  * Kept free of transport imports so narrow session declarations stay clean.
  */
 export interface LocalWorkerCompileSession {
   compile(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult;
   /** Compiler-owned persistent result; internal callers treat it as read-only. */
   compileShared?(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase, collectPerformance?: boolean): LocalCompileResult;
+  /** False for sessions that do not need any background index preparation. */
+  readonly hasPendingPreparation?: boolean;
   prepareAsync?(
     signal?: { readonly aborted: boolean },
     yieldTask?: () => Promise<void>,

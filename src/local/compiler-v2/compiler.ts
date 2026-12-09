@@ -33,19 +33,22 @@ export interface CompilerV2Result {
   readonly work: SyntaxWork & {
     readonly scope?: 'document';
     readonly semantics: 'static' | 'evaluated' | 'reused';
+    readonly documentTimings?: Readonly<Record<string, number>>;
   };
 }
 
 export interface CompilerV2Session {
-  compile(): CompilerV2Result;
-  edit(from: number, to: number, insert: string): CompilerV2Result;
+  compile(collectPerformance?: boolean): CompilerV2Result;
+  edit(from: number, to: number, insert: string, collectPerformance?: boolean): CompilerV2Result;
 }
 
 let defaultOptions: ReturnType<typeof readLocalCompileOptions> | undefined;
 
 /** Compile a document through the V2 grammar. */
-export function compileV2(source: string, options?: LocalCompileOptions): CompilerV2Result {
-  return createSession(source, options, false).compile();
+export function compileV2(
+  source: string, options?: LocalCompileOptions, mark?: (stage: string) => void,
+): CompilerV2Result {
+  return createSession(source, options, false, false, undefined, mark).compile();
 }
 
 export function createCompilerV2Session(source: string, options?: LocalCompileOptions): CompilerV2Session {
@@ -57,8 +60,9 @@ export function createCompilerV2SharedSession(
   source: string,
   options?: LocalCompileOptions,
   preview?: LocalSourcePhase,
+  mark?: (stage: string) => void,
 ): CompilerV2Session {
-  return createSession(source, options, true, true, preview);
+  return createSession(source, options, true, true, preview, mark);
 }
 
 function createSession(
@@ -67,6 +71,7 @@ function createSession(
   retain: boolean,
   shared = false,
   preview?: LocalSourcePhase,
+  mark?: (stage: string) => void,
 ): CompilerV2Session {
   const checked = input === undefined
     ? defaultOptions ??= readLocalCompileOptions(undefined)
@@ -109,7 +114,7 @@ function createSession(
     if (!checked.ok) return { result: invalidOptionsResult(checked) };
     const semantic = semanticServices();
     let parsed: ParsedLocal | undefined;
-    const result = compileLocalCore(text, options, checked, { ...semantic, parser }, tree => { parsed = tree; });
+    const result = compileLocalCore(text, options, checked, { ...semantic, parser }, tree => { parsed = tree; }, mark);
     return { result, parsed };
   }
 
@@ -124,7 +129,7 @@ function createSession(
     };
   }
 
-  function compileDocument(): CompilerV2Result {
+  function compileDocument(profile: boolean): CompilerV2Result {
     if (documentResult) {
       const { work, result } = documentResult;
       return {
@@ -138,16 +143,18 @@ function createSession(
       parser: documentParser ??= new LocalParseSession(),
       semantic: retainedSemantics ??= new LocalSemanticCache(),
     } : undefined;
-    const collectPerformance = options?.observer?.onTrace !== undefined;
-    const compiled = preview === 'streaming'
+    const collectPerformance = profile || options?.observer?.onTrace !== undefined;
+    const recovered = preview === 'streaming'
       ? compileLocalStreamingTracked(text, options, services, collectPerformance)
       : preview && checked.ok && !checked.strict
         ? compileLocalRecoveringTracked(text, options, services, collectPerformance)
-        : compileOptionsCheckedDocument(text, services?.parser);
+        : undefined;
+    const compiled = recovered ?? compileOptionsCheckedDocument(text, services?.parser);
     const outcome: CompilerV2Result = {
       supported: true, result: plainCompiledData(compiled.result),
       work: { scope: 'document', semantics: 'evaluated', reparsedFrom: 0, reparsedTo: source.length,
-        scannedCodeUnits: source.length, parsedSpans: compiled.parsed?.nodes.length ?? 0, reusedSpans: 0 },
+        scannedCodeUnits: source.length, parsedSpans: compiled.parsed?.nodes.length ?? 0, reusedSpans: 0,
+        ...(profile && recovered ? { documentTimings: recovered.timings } : {}) },
     };
     if (retain && checked.ok) {
       documentResult = outcome;
@@ -158,10 +165,10 @@ function createSession(
 
   function run(
     previous?: SyntaxRevision, edit?: SourceEdit, before?: ProseSnapshot, controls?: typeof retainedControls,
-    nested?: typeof retainedNested,
+    nested?: typeof retainedNested, profile = false,
   ): CompilerV2Result {
     if (invalidSource || !checked.ok || !blockOptions || source.length > MAX_LOCAL_DOCUMENT_LENGTH || documentResult) {
-      return compileDocument();
+      return compileDocument(profile);
     }
     // A definition edit can change a paragraph anywhere in the document.
     if (previous?.hasDocumentReferences) { previous = undefined; edit = undefined; }
@@ -169,18 +176,20 @@ function createSession(
     try {
       if (revision) work = unchangedWork(revision);
       else {
+        mark?.('checkpoint-start');
         revision = parseRevision(source, blockOptions, previous, edit);
+        mark?.('checkpointMs');
         work = revision.work;
       }
     } catch (error) {
-      if (error instanceof DocumentContextRequired) return compileDocument();
+      if (error instanceof DocumentContextRequired) return compileDocument(profile);
       throw error;
     }
     const tree = revision.tree;
     const syntaxNodes = revision.syntaxNodes;
     if (syntaxNodes > checked.maxSyntaxNodes) {
       revision = undefined;
-      return compileDocument();
+      return compileDocument(profile);
     }
 
     if (retainedControls) return publishControls(retainedControls, work, 'reused');
@@ -209,7 +218,11 @@ function createSession(
       }
     }
     if (staticPublisher && revision.semanticSpans === 0) {
-      return { supported: true, result: staticPublisher.compile(text, revision, shared, previous), work: { ...work, semantics: 'static' } };
+      mark?.('parse-start');
+      mark?.('parseMs');
+      const result = staticPublisher.compile(text, revision, shared, previous);
+      mark?.('staticProjectionMs');
+      return { supported: true, result, work: { ...work, semantics: 'static' } };
     }
     if (before && previous && edit) {
       const reused = reuseAfterProseEdit(before, text, previous, revision, edit);
@@ -237,7 +250,7 @@ function createSession(
       diagnostics: [], syntaxNodes, hasAuthorOrDeclarations, checkpointFacts,
     });
     const compiled = compileLocalWithParser(text, options, checked, parse,
-      { ...semanticServices(), ownedCheckpointNodes: ownsNodes });
+      { ...semanticServices(), ownedCheckpointNodes: ownsNodes }, undefined, mark);
     let owned: Set<object> | undefined;
     if (attrs && compiled.ok && compiled.diagnostics.length === 0 && compiled.document.nodes === lowered) {
       // Normalize these fresh dictionaries only after semantics, keeping
@@ -273,13 +286,13 @@ function createSession(
   }
 
   return {
-    compile: () => run(),
-    edit(from, to, insert) {
+    compile: profile => run(undefined, undefined, undefined, undefined, undefined, profile),
+    edit(from, to, insert, profile) {
       if (invalidSource) throw new TypeError('Document source must be a string.');
       const updated = source.replace(from, to, insert);
-      if (updated === source) return run();
+      if (updated === source) return run(undefined, undefined, undefined, undefined, undefined, profile);
       const change = sourceChange(source.slice(from, to), insert);
-      if (change.oldTo === change.from && change.newTo === change.from) return run();
+      if (change.oldTo === change.from && change.newTo === change.from) return run(undefined, undefined, undefined, undefined, undefined, profile);
       source = updated;
       const previous = revision;
       const before = retainedProse;
@@ -295,7 +308,7 @@ function createSession(
       retainedProse = undefined;
       retainedControls = undefined;
       retainedNested = undefined;
-      return run(previous, edit, before, controls, nested);
+      return run(previous, edit, before, controls, nested, profile);
     },
   };
 }

@@ -7,7 +7,7 @@ import type { AuthorAnalysis, AuthorBinding, AuthorToken } from '../src/scan/ind
 import {
   LocalCompileSession as ImplementationSession,
   createLocalCompileSession as implementationFactory,
-} from '../src/local/compilation/session/incremental';
+} from '../src/local/compiler-v2/compile-session';
 import { localCompileOptionsKey as implementationKey } from '../src/assemblies/default-options';
 import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
 import { localCompileCacheKey } from '../src/local';
@@ -22,7 +22,7 @@ const REUSABLE_SOURCE = [
 ].join('\n');
 
 describe('narrow compile session entry', () => {
-  it('re-exports the compile sessions and option keys', () => {
+  it('re-exports the canonical session, its compatibility alias and option keys', () => {
     expect(Object.keys(sessionEntry).sort()).toEqual([
       'LocalCompileSession',
       'createCompilerV2CompileSession',
@@ -32,6 +32,7 @@ describe('narrow compile session entry', () => {
     ]);
     expect(sessionEntry.createLocalCompileSession).toBe(implementationFactory);
     expect(sessionEntry.createCompilerV2CompileSession).toBe(createCompilerV2CompileSession);
+    expect(sessionEntry.createCompilerV2CompileSession).toBe(sessionEntry.createLocalCompileSession);
     expect(sessionEntry.LocalCompileSession).toBe(ImplementationSession);
     expect(sessionEntry.localCompileOptionsKey).toBe(implementationKey);
   });

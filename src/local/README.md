@@ -44,7 +44,7 @@ boundary script pins the list:
 | `compilation/compiler.ts` | Full `compileLocal` entry validates options against the default preset. |
 | `compiler-v2/compiler.ts` | V2 compiler validates options against the standard assembly. |
 | `compiler-v2/compile-session.ts` | Keys retained V2 revisions by their compile options. |
-| `compilation/session/incremental.ts` | Freezes a trusted config snapshot for per-block keys. |
+| `compiler-v2/document-compile.ts` | Shared document-wide grammar, semantic tracking and recovery services. |
 | `configuration/portable-options.ts` | Copies validated config into portable payloads. |
 | `parsing/parse-session.ts`, `parsing/parser.ts` | Option key and option validation for parsing. |
 | `runtime/retention.ts`, `runtime/runtime-values.ts` | Resolve binding and value rules for hand-built documents from the public default manifests. |

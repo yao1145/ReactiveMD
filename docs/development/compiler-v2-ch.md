@@ -25,7 +25,7 @@ node scripts/benchmark-compiler-v2.mjs --stress '--baseline-root=D:/path/to/v1-c
 
 ## 默认 React 视图的全链路基准
 
-实验入口 `LocalReactiveDocumentV2` 通过与 Worker 相同的 V2 会话编译源码，再把结果交给文档视图和运行时。平铺数值控件和普通面板内的独立数值控件支持标签快路径，保留已验证的绑定元数据，只通知包含变更的根块更新。孤立标题编辑也可沿用运行时状态。默认滑块、数字输入和面板随入口加载，其余默认组件在浏览器中按需加载。
+默认入口 `LocalReactiveDocument` 通过与 Worker 相同的会话编译源码，再把结果交给文档视图和运行时。平铺数值控件和普通面板内的独立数值控件支持标签快路径，保留已验证的绑定元数据，只通知包含变更的根块更新。孤立标题编辑也可沿用运行时状态。默认视图在 SSR 中同步渲染内置组件；客户端按需加载视图的可选入口使用同一个编译器。
 
 浏览器基准使用生产构建，分别记录入口模块加载、从源码到目标 DOM 提交、从源码到提交后的第二个动画帧。用例核对控件数量、可访问标签、键盘交互和编辑后的状态保留。`--mode=direct` 还分别记录编译、运行时接入和 React 提交。这组测量与纯编译基准的数字分别解读。
 
@@ -42,16 +42,15 @@ node scripts/benchmark-render-components.mjs '--baseline-root=D:/path/to/v1-chec
 
 ## Worker 编译集成
 
-`reactive-md/compiler/session` 导出 `createCompilerV2CompileSession`。把它作为 `createSession` 传给 `startLocalCompileWorker`，即可在完整请求和补丁请求中启用 V2 检查点复用。默认会话和主线程同步编译也使用同一套 V2 文档语法。
+默认的 Worker、无 Worker 时的同步编译、React 与 CLI 均使用同一 V2 编译器。分块检查点无法独立处理的 CommonMark 语法仍由同一个编译器的整篇解析与诊断恢复处理。宿主不需要选择引擎。
 
 ```ts
 import { startLocalCompileWorker } from 'reactive-md';
-import { createCompilerV2CompileSession } from 'reactive-md/compiler/session';
 
-startLocalCompileWorker(undefined, { maxDocuments: 1, createSession: createCompilerV2CompileSession });
+startLocalCompileWorker(undefined, { maxDocuments: 1 });
 ```
 
-V2 是会话的唯一解析引擎。流式修订拥有独立缓存，显式 `final` 返回完成状态，省略阶段时沿用原有的结果结构。无效阶段作为选项错误返回。`compiledBlocks` 和 `reusedBlocks` 记录重新解析和复用的块，`compiledCharacters` 记录检查点扫描或文档解析覆盖的 UTF-16 长度。
+`reactive-md/compiler/session` 的 `createLocalCompileSession` 用于宿主自行管理文档会话。流式与最终修订有独立状态。下方的早期 V1/V2 性能数据来自分立的历史 checkout，不代表当前软件仍包含两套实现。
 
 ## 基准结果
 

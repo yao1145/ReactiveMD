@@ -6,11 +6,8 @@ import type {
   LocalCompileResponse,
   LocalCompileWorkerMetrics,
 } from './worker';
-import {
-  createLocalCompileSession,
-  type LocalIncrementalStats,
-} from '../compilation/session/incremental';
-import type { LocalWorkerCompileSession } from '../compilation/session/worker-session';
+import { createLocalCompileSession } from '../compiler-v2/compile-session';
+import type { LocalIncrementalStats, LocalWorkerCompileSession } from '../compilation/session/worker-session';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
 import {
   encodeLocalResultPatchWithCost,
@@ -51,11 +48,6 @@ export interface LocalCompileWorkerControl {
 }
 
 export interface LocalCompileWorkerOptions {
-  /**
-   * Session factory. Supply `createCompilerV2CompileSession` for the V2
-   * checkpoint strategy. Both built-in sessions use the same document grammar.
-   */
-  createSession?(): LocalWorkerCompileSession;
   /** Idle delay before session preparation; defaults to `LOCAL_COMPILE_PREPARATION_DELAY_MS`. */
   preparationDelay?: number;
   /** Maximum number of isolated document baselines retained by one worker. */
@@ -168,6 +160,15 @@ export function startLocalCompileWorker(
   scope?: LocalCompileWorkerScope,
   options: LocalCompileWorkerOptions = {},
 ): LocalCompileWorkerControl {
+  return startLocalCompileWorkerWithSession(scope, options, createLocalCompileSession);
+}
+
+/** Internal test seam. The public worker always instantiates the V2 session. */
+export function startLocalCompileWorkerWithSession(
+  scope: LocalCompileWorkerScope | undefined,
+  options: LocalCompileWorkerOptions,
+  createSession: () => LocalWorkerCompileSession,
+): LocalCompileWorkerControl {
   const target = scope === undefined ? (globalThis as unknown as LocalCompileWorkerScope) : scope;
   if (!target || typeof target.postMessage !== 'function') {
     throw new TypeError('startLocalCompileWorker requires a worker scope with postMessage');
@@ -181,7 +182,7 @@ export function startLocalCompileWorker(
 
   function context(): Context {
     const inner: LocalCompileWorkerScope = { onmessage: null, postMessage: message => target.postMessage(message) };
-    return { scope: inner, control: startCompileContext(inner, options) };
+    return { scope: inner, control: startCompileContext(inner, options, createSession()) };
   }
 
   function cancelPreparation(): void {
@@ -235,8 +236,9 @@ export function startLocalCompileWorker(
   return { dispose, cancelPreparation, get disposed() { return disposed; } };
 }
 
-function startCompileContext(target: LocalCompileWorkerScope, options: LocalCompileWorkerOptions): LocalCompileWorkerControl {
-  const session = options.createSession ? options.createSession() : createLocalCompileSession();
+function startCompileContext(
+  target: LocalCompileWorkerScope, options: LocalCompileWorkerOptions, session: LocalWorkerCompileSession,
+): LocalCompileWorkerControl {
   const extensions = session;
   const requestedDelay = options.preparationDelay;
   const preparationDelay = typeof requestedDelay === 'number' && Number.isFinite(requestedDelay)
@@ -291,7 +293,7 @@ function startCompileContext(target: LocalCompileWorkerScope, options: LocalComp
   };
 
   const schedulePreparation = (): void => {
-    if (disposed || !canPrepareAsync) return;
+    if (disposed || !canPrepareAsync || ('hasPendingPreparation' in extensions && extensions.hasPendingPreparation === false)) return;
     cancelPreparation();
     const token = preparationToken;
     preparationTimer = setTimeout(() => {

@@ -141,6 +141,8 @@ try {
   const exportTargets = (target) => typeof target === 'string' ? [target]
     : target && typeof target === 'object' ? Object.values(target).flatMap(exportTargets) : [];
   const packedFiles = new Set(packed.files.map(file => file.path));
+  assert.ok(![...packedFiles].some(path => /\/compilation\/session\/(?:incremental|row-reuse)\.d\.ts$/.test(path)),
+    'The published package contains declarations for the retired block-index compiler');
   assert.ok(!packedFiles.has('docs/compatibility/compatibility-manifest.json'),
     'The workspace compatibility manifest records this tarball digest and must stay outside it');
   for (const target of exportTargets(pkg.exports)) {

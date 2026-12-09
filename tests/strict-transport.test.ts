@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { createLocalCompileSession, type LocalCompileSession } from '../src/local/compilation/session/incremental';
+import { startLocalCompileWorkerWithSession } from '../src/local/transport/worker-handler';
+import { createLocalCompileSession, type LocalCompileSession } from '../src/local/compiler-v2/compile-session';
 import {
   applyLocalResultPatch,
   encodeLocalResultPatch,
@@ -180,7 +181,7 @@ describe('loose sessions', () => {
     const options: LocalCompileOptions = { strict: false };
     let source = 'first\n\nsecond **bold**';
     expect(session.compile(source, options)).toEqual(compileLocal(source, options));
-    expect(session.stats).toMatchObject({ mode: 'full', fallbackReason: 'recovery-reference' });
+    expect(session.stats).toMatchObject({ mode: 'full', reusedBlocks: 0, compiledCharacters: source.length });
 
     source = 'first\n\nsecond **bold** edited';
     expect(session.compile(source, options)).toEqual(compileLocal(source, options));
@@ -263,12 +264,10 @@ describe('worker strict transport', () => {
     analyzeLocalSource.mockClear();
     const seen: (LocalCompileOptions | undefined)[] = [];
     const scope = createScope();
-    startLocalCompileWorker(scope, {
-      createSession: () => fakeSession((source, options) => {
-        seen.push(options);
-        return okResult(source);
-      }),
-    });
+    startLocalCompileWorkerWithSession(scope, {}, () => fakeSession((source, options) => {
+      seen.push(options);
+      return okResult(source);
+    }));
 
     scope.onmessage!(requestEvent({
       id: 1,
@@ -305,7 +304,7 @@ describe('worker strict transport', () => {
   it('keeps recoveries in a complete frame, including a failed revision', () => {
     const scope = createScope();
     const failure = failedResult([RECOVERY]);
-    startLocalCompileWorker(scope, { createSession: () => fakeSession(() => failure) });
+    startLocalCompileWorkerWithSession(scope, {}, () => fakeSession(() => failure));
     scope.onmessage!(requestEvent({ id: 1, source: 'broken', protocol: LOCAL_RESULT_PATCH_PROTOCOL, revision: 1 }));
     expect(fullResponse(scope, 0).result).toEqual(failure);
   });
@@ -316,9 +315,7 @@ describe('worker strict transport', () => {
     const base = okResult(baseSource, [RECOVERY], [node('p', baseSource)]);
     const fixed = okResult(fixedSource, undefined, [node('p', fixedSource)]);
     const scope = createScope();
-    startLocalCompileWorker(scope, {
-      createSession: () => fakeSession((source) => source === fixedSource ? fixed : base),
-    });
+    startLocalCompileWorkerWithSession(scope, {}, () => fakeSession((source) => source === fixedSource ? fixed : base));
 
     scope.onmessage!(requestEvent({ id: 1, source: baseSource, protocol: LOCAL_RESULT_PATCH_PROTOCOL, revision: 1 }));
     const first = fullResponse(scope, 0).result;
@@ -345,9 +342,7 @@ describe('worker strict transport', () => {
     const base = okResult(baseSource, undefined, [node('p', baseSource)]);
     const damaged = okResult(damagedSource, [RECOVERY], [node('p', damagedSource)]);
     const scope = createScope();
-    startLocalCompileWorker(scope, {
-      createSession: () => fakeSession((source) => source === damagedSource ? damaged : base),
-    });
+    startLocalCompileWorkerWithSession(scope, {}, () => fakeSession((source) => source === damagedSource ? damaged : base));
 
     scope.onmessage!(requestEvent({ id: 1, source: baseSource, protocol: LOCAL_RESULT_PATCH_PROTOCOL, revision: 1 }));
     const first = fullResponse(scope, 0).result;
@@ -370,7 +365,7 @@ describe('worker strict transport', () => {
     const source = 'deep';
     const result = okResult(source, [RECOVERY], [deepNode('root', source)]);
     const scope = createScope();
-    startLocalCompileWorker(scope, { createSession: () => fakeSession(() => result) });
+    startLocalCompileWorkerWithSession(scope, {}, () => fakeSession(() => result));
     scope.onmessage!(requestEvent({
       id: 1,
       source,

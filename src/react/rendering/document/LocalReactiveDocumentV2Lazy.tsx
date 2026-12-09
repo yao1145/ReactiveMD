@@ -6,7 +6,6 @@ import { NumberView } from '../../../components/controls/number';
 import { SliderView } from '../../../components/controls/numeric-sliders';
 import { PanelView } from '../../../components/layout/panel';
 import { loadDefaultComponentView } from '../../../components/default-lazy-views';
-import { createCompilerV2CompileSession } from '../../../local/compiler-v2/compile-session';
 import { defineReactComponent } from '../../component-api';
 import { createDeferredReactConfigWithDefaults, type LocalReactConfig } from '../../sdk-core';
 import type { LocalReactiveDocumentV2Props } from './LocalReactiveDocumentV2';
@@ -46,5 +45,5 @@ function getBaseConfig(config: DefaultLocalConfig = getDefaultLocalConfig()): Lo
 export function LocalReactiveDocumentV2Lazy({ config, ...props }: LocalReactiveDocumentV2Props) {
   const reactConfig = props.reactConfig ?? (config ? getBaseConfig(config) : undefined);
   return <LocalReactiveDocumentCore {...props} reactConfig={reactConfig}
-    getBaseConfig={getBaseConfig} createCompileSession={createCompilerV2CompileSession} />;
+    getBaseConfig={getBaseConfig} />;
 }

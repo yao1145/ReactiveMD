@@ -1,4 +1,4 @@
-name: V2 acceptance and main performance
+name: Compiler acceptance and main performance
 
 on:
   pull_request:

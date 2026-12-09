@@ -1,5 +1,5 @@
 import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
-import { createLocalCompileSession } from '../compilation/session/incremental';
+import { createLocalCompileSession } from '../compiler-v2/compile-session';
 import { compileTraceStatus } from '../compilation/compile-status';
 import { createLocalTraceId, emitLocalTrace, type LocalObserver, type LocalTraceEvent } from '../observability-core';
 import type { LocalCompileOptions, LocalSourcePhase } from '../types';

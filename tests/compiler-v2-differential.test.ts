@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { compileLocal } from '../src/local/compilation/compiler';
+import { compileLocalTracked } from '../src/local/compiler-v2/document-compile';
+import { plainCompiledData } from '../src/local/transport/compiled-data';
 import { compileV2, createCompilerV2Session } from '../src/local/compiler-v2/compiler';
 import type { LocalCompileOptions } from '../src/local/types';
 import corpus from './fixtures/compiler-v2-corpus.json';
+
+function compileLocal(source: string, options?: LocalCompileOptions) {
+  return plainCompiledData(compileLocalTracked(source, options).result);
+}
 
 type Outcome = ReturnType<typeof compileV2>;
 

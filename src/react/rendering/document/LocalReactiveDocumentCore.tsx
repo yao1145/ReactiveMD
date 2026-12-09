@@ -25,7 +25,7 @@ import {
   parameterRecordsEqual,
   themesSignature,
 } from './view-revision';
-import { createLocalCompileSession } from '../../../local/compilation/session/incremental';
+import { createLocalCompileSession } from '../../../local/compiler-v2/compile-session';
 import { resolveLocalTheme } from '../../../themes/document-theme';
 import { localize } from '../../localization';
 import { formatLocalDiagnostic } from '../../../local/configuration/diagnostics';
@@ -35,7 +35,6 @@ const DEFAULT_NETWORK_SCOPE = Symbol('implicit document identity');
 
 type LocalReactiveDocumentCoreProps = LocalReactiveDocumentProps & BaseConfigProps & {
   readonly useBaseCompileConfig?: boolean;
-  readonly createCompileSession?: () => SharedCompileSession;
 };
 
 /**
@@ -83,7 +82,6 @@ export function LocalReactiveDocumentCore({
   capabilityGrants,
   allowedFrameOrigins,
   getBaseConfig,
-  createCompileSession = createLocalCompileSession,
 }: LocalReactiveDocumentCoreProps) {
   assertExtensionProps(reactConfig, { hostData, hostRenderer, themes });
   if (reactConfig !== undefined) {
@@ -185,15 +183,13 @@ export function LocalReactiveDocumentCore({
   };
   const compileSession = useRef<SharedCompileSession | null>(null);
   const sessionOptionsKey = useRef<string | null>(null);
-  const sessionFactory = useRef<typeof createCompileSession | null>(null);
   const result = useMemo(() => {
     // Option changes start a fresh session; ordinary source edits reuse it so
     // the compiler can keep its block cache and structural sharing.
-    if (!compileSession.current || sessionOptionsKey.current !== optionsKey || sessionFactory.current !== createCompileSession) {
+    if (!compileSession.current || sessionOptionsKey.current !== optionsKey) {
       compileSession.current?.dispose();
-      compileSession.current = createCompileSession();
+      compileSession.current = createLocalCompileSession();
       sessionOptionsKey.current = optionsKey;
-      sessionFactory.current = createCompileSession;
     }
     const session = compileSession.current;
     // `compileShared` keeps object identity for unchanged nodes. Until it is
@@ -203,7 +199,7 @@ export function LocalReactiveDocumentCore({
     return typeof session.compileShared === 'function'
       ? session.compileShared(source, effectiveCompileOptions, phase)
       : session.compile(source, effectiveCompileOptions, phase);
-  }, [source, optionsKey, phase, createCompileSession]);
+  }, [source, optionsKey, phase]);
 
   const runtimeRef = useRef<LocalRuntime | null>(null);
   const runtimeOptionsKey = useRef<string | null>(null);

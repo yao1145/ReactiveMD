@@ -1,8 +1,8 @@
 export { analyzeLocalSource, completeLocalSource, renameLocalBinding, formatLocalSource } from './source/authoring';
 export type { AuthorToken, AuthorBinding, AuthorAnalysis, AuthorCompletion, AuthorCompletionKind, AuthorMacroDefinition, AuthorRename } from './source/authoring';
 export { compileLocal } from './compilation/compiler';
-export { createLocalCompileSession, LocalCompileSession } from './compilation/session/incremental';
-export type { LocalIncrementalStats } from './compilation/session/incremental';
+export { createLocalCompileSession, LocalCompileSession } from './compiler-v2/compile-session';
+export type { LocalIncrementalStats } from './compilation/session/worker-session';
 /** Public re-export of the default-assembly option key; see src/local/README.md. */
 export { localCompileOptionsKey } from '../assemblies/default-options';
 export { localCompileCacheKey, type LocalCompileCacheKeyOptions } from '../assemblies/compile-cache-key';

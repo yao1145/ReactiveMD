@@ -3,7 +3,7 @@ import { compileLocal, createLocalRuntime } from '../src/local';
 import { compileLocalDocument } from '../src/local/compilation/compiler';
 import { createCompilerV2SharedSession } from '../src/local/compiler-v2/compiler';
 import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
-import { createLocalCompileSession } from '../src/local/compilation/session/incremental';
+import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
 import { plainCompiledData } from '../src/local/transport/compiled-data';
 import { getLocalComponentDefinition } from '../src/assemblies/default-registry';
 

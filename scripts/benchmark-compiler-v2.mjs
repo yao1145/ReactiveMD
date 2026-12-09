@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Run from a checkout with dependencies installed. Use --baseline for V1 alone.
-// Set --baseline-root=<checkout> to bundle V1 from a separate pinned checkout.
+// Run from a checkout with dependencies installed. An optional --baseline-root=<checkout>
+// compares against that checkout; only an external historical checkout can supply V1.
 // RMD_COMPILER_BENCH_COLD and RMD_COMPILER_BENCH_HOT set sample counts.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,6 +11,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fixture } from './benchmark-compiler-stress.mjs';
+import { externalBaselineEngine } from './benchmark-compiler-checkout.mjs';
 
 const script = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(script), '..');
@@ -185,17 +186,27 @@ async function run() {
   const baselineArgument = process.argv.find(argument => argument.startsWith('--baseline-root='));
   const baselinePath = baselineArgument?.slice('--baseline-root='.length);
   if (baselineArgument) assert.ok(baselinePath, '--baseline-root requires a checkout path');
-  const baselineRoot = baselinePath ? path.resolve(baselinePath) : root;
+  const baselineRoot = baselinePath ? path.resolve(baselinePath) : undefined;
+  const override = process.argv.find(argument => argument.startsWith('--baseline-version='))?.slice('--baseline-version='.length);
+  assert.ok(override === undefined || baselineRoot, 'Pass --baseline-root when overriding the baseline engine');
+  const baselineVersion = baselineRoot ? externalBaselineEngine(baselineRoot, root, override) : undefined;
+  assert.ok(!process.argv.includes('--baseline') || baselineRoot, 'Pass --baseline-root for a baseline-only run');
   const coldCount = samples('RMD_COMPILER_BENCH_COLD', 5);
   const hotCount = samples('RMD_COMPILER_BENCH_HOT', 15);
   const directory = mkdtempSync(path.join(tmpdir(), 'rmd-compiler-v2-bench-'));
   try {
-    const coldV1 = await bundleTo(rolldown, baselineRoot, 'src/local/compilation/compiler.ts', 'v1-cold', directory);
-    const editorV1 = await bundleTo(rolldown, baselineRoot, 'src/local/compilation/session/incremental.ts', 'v1-editor', directory);
-    const entries = [{ version: 'v1', cold: coldV1, editor: editorV1 }];
+    const entries = [];
+    if (baselineVersion === 'v1') {
+      const cold = await bundleTo(rolldown, baselineRoot, 'src/local/compilation/compiler.ts', 'external-baseline-cold', directory);
+      const editor = await bundleTo(rolldown, baselineRoot, 'src/local/compilation/session/incremental.ts', 'external-baseline-editor', directory);
+      entries.push({ role: 'baseline', version: baselineVersion, cold, editor });
+    } else if (baselineVersion === 'v2') {
+      const file = await bundleTo(rolldown, baselineRoot, 'src/local/compiler-v2/compiler.ts', 'external-baseline-checkpoint', directory);
+      entries.push({ role: 'baseline', version: baselineVersion, cold: file, editor: file });
+    }
     if (!process.argv.includes('--baseline')) {
-      const v2 = await bundleTo(rolldown, root, 'src/local/compiler-v2/compiler.ts', 'v2', directory);
-      entries.push({ version: 'v2', cold: v2, editor: v2 });
+      const file = await bundleTo(rolldown, root, 'src/local/compiler-v2/compiler.ts', 'v2', directory);
+      entries.push({ role: 'candidate', version: 'v2', cold: file, editor: file });
     }
     const results = scenarios.map((scenario, index) => {
       const coldRuns = entries.map(() => []);
@@ -218,11 +229,11 @@ async function run() {
         scenario: scenario.name,
         sourceCodeUnits: scenario.source.length,
         editCount: scenario.edits.length,
-        engines: entries.map(({ version, editor }, i) => {
+        engines: entries.map(({ role, version, editor }, i) => {
           const runs = coldRuns[i];
           const unsupported = runs.filter(run => run.status === 'unsupported');
           return {
-            version,
+            role, version,
             entryBytes: statSync(entries[i].cold).size,
             freshImport: stats(runs.map(run => run.importMs)),
             firstCompile: unsupported.length
@@ -235,9 +246,10 @@ async function run() {
     });
     return {
       fixtureReference: corpus.baseline,
-      v1Reference: checkoutHead(baselineRoot),
-      v2Reference: entries.length > 1 ? checkoutHead(root) : null,
-      v1Source: baselinePath ? baselineRoot : 'benchmark checkout',
+      baselineReference: baselineRoot ? checkoutHead(baselineRoot) : null,
+      candidateReference: entries.some(entry => entry.role === 'candidate') ? checkoutHead(root) : null,
+      baselineVersion,
+      baselineSource: baselineRoot,
       node: process.version,
       platform: process.platform,
       arch: process.arch,

@@ -15,13 +15,13 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
+import { externalBaselineEngine, usesCanonicalReactCompiler } from './benchmark-compiler-checkout.mjs';
 
 const scriptRoot = fileURLToPath(new URL('..', import.meta.url));
 const option = name => process.argv.slice(2).find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 const candidate = resolve(option('candidate-root') ?? scriptRoot);
 const baseline = option('baseline-root') ? resolve(option('baseline-root')) : undefined;
-const baselineVersion = option('baseline-version') ?? 'v1';
-assert.ok(['v1', 'v2'].includes(baselineVersion), 'Use --baseline-version=v1 or --baseline-version=v2');
+const baselineVersion = externalBaselineEngine(baseline, candidate, option('baseline-version'));
 const samples = Number(option('samples') ?? 3);
 assert.ok(Number.isSafeInteger(samples) && samples > 0, '--samples must be a positive integer');
 const channel = process.env.PLAYWRIGHT_CHANNEL ?? (process.platform === 'win32' ? 'msedge' : undefined);
@@ -233,13 +233,14 @@ async function validate() {
   const { rolldown } = await import('rolldown');
   const directory = await mkdtemp(join(tmpdir(), 'rmd-render-components-'));
   try {
-    const v1File = await bundleCompiler(rolldown, candidate, 'src/local/compilation/compiler.ts', 'v1', directory);
+    const referenceFile = await bundleCompiler(rolldown, baseline ?? candidate,
+      'src/local/compilation/compiler.ts', 'default-compile-reference', directory);
     const v2File = await bundleCompiler(rolldown, candidate, 'src/local/compiler-v2/compiler.ts', 'v2', directory);
-    const v1 = await import(pathToFileURL(v1File).href);
+    const reference = await import(pathToFileURL(referenceFile).href);
     const v2 = await import(pathToFileURL(v2File).href);
     for (const scenario of cases) {
-      const first = v1.compileLocal(scenario.source);
-      assert.ok(first.ok, `${scenario.id}: V1 compile failed: ${JSON.stringify(first.diagnostics?.slice(0, 2))}`);
+      const first = reference.compileLocal(scenario.source);
+      assert.ok(first.ok, `${scenario.id}: reference compile failed: ${JSON.stringify(first.diagnostics?.slice(0, 2))}`);
       const second = v2.compileV2(scenario.source);
       assert.ok(second.supported, `${scenario.id}: the V2 compiler must handle the source`);
       assert.deepEqual(second.result, first, `${scenario.id}: V2 differs from document compilation`);
@@ -260,20 +261,19 @@ if (process.argv.includes('--compile')) {
   const directory = await mkdtemp(join(tmpdir(), 'rmd-component-compile-'));
   try {
     async function compiler(checkout, name, version) {
-      const v2 = version === 'v2' ? await import(pathToFileURL(await bundleCompiler(rolldown, checkout,
-        'src/local/compiler-v2/compiler.ts', name + '-v2', directory)).href) : undefined;
-      if (name === 'candidate') {
+      if (version === 'v2') {
+        const v2 = await import(pathToFileURL(await bundleCompiler(rolldown, checkout,
+          'src/local/compiler-v2/compiler.ts', name + '-v2', directory)).href);
         return source => {
           const outcome = v2.createCompilerV2SharedSession(source).compile();
           assert.ok(outcome.supported, 'The V2 compiler must handle the source');
           return { path: 'v2', result: outcome.result };
         };
       }
+      assert.equal(name, 'baseline', 'Only an external historical checkout can use the retired compiler');
       const v1File = await bundleCompiler(rolldown, checkout, 'src/local/compilation/session/incremental.ts', name + '-v1', directory);
       const { createLocalCompileSession } = await import(pathToFileURL(v1File).href);
       return source => {
-        const result = v2?.createCompilerV2SharedSession(source).compile();
-        if (result?.supported) return { path: 'v2', result: result.result };
         const session = createLocalCompileSession();
         try {
           return { path: 'v1', result: session.compileShared(source, undefined, 'final') };
@@ -316,11 +316,11 @@ if (process.argv.includes('--compile')) {
   process.exit(0);
 }
 
-const host = version => `
+const host = canonical => `
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { ${version === 'v2' ? 'LocalReactiveDocumentV2' : 'LocalReactiveDocument'} as Document } from '@bench/view';
+import { ${canonical ? 'LocalReactiveDocument' : 'LocalReactiveDocumentV2'} as Document } from '@bench/view';
 import '@bench/styles';
 const container = document.getElementById('root');
 const root = createRoot(container);
@@ -396,7 +396,7 @@ async function bundle(directory, checkout, key, version) {
           const started = performance.now();
           import('/probe.js').then(() => { globalThis.startupMs = performance.now() - started; });
         `;
-        if (id === '\0probe.js') return host(version);
+        if (id === '\0probe.js') return host(usesCanonicalReactCompiler(checkout, version));
       },
     }],
     oxc: { jsx: { runtime: 'automatic' } },
@@ -404,7 +404,7 @@ async function bundle(directory, checkout, key, version) {
       react: nodeModules('react'), 'react-dom': nodeModules('react-dom'),
       'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')),
       '@bench/styles': join(checkout, 'src/styles.css'),
-      '@bench/view': join(checkout, version === 'v2'
+      '@bench/view': join(checkout, !usesCanonicalReactCompiler(checkout, version)
         ? 'src/react/rendering/document/LocalReactiveDocumentV2.tsx' : 'src/react/index.ts'),
     } },
     build: { outDir, rolldownOptions: { input: entry } },
