@@ -1,6 +1,9 @@
 /** Document-wide compilation services for the checkpoint compiler and recovery. */
 import type { LocalCompileOptions, LocalCompileResult, SourceRange } from '../types';
 import { compileLocalCore, invalidOptionsResult } from '../compilation/compiler-core';
+import { compileTraceStatus } from '../compilation/compile-status';
+import { createLocalTraceId, emitLocalDiagnostic, emitLocalTrace } from '../observability-core';
+import { plainCompiledData } from '../transport/compiled-data';
 import { inspectLocalMathDisplay } from '../evaluation/math/display';
 import { compilePlotFormula, implicitGridSize, plotFormulaKind } from '../evaluation/math/latex';
 import { sanitizeLocalHtmlFragment } from '../html/html';
@@ -76,4 +79,45 @@ function compileLocalInternal(
   const optionCheck = readLocalCompileOptions(options);
   if (!optionCheck.ok) return invalidOptionsResult(optionCheck);
   return compileLocalCore(source, options, optionCheck, coreServices(services), capture, mark, literalRanges);
+}
+
+/** Shared observed-compilation envelope without owning a parser or a cache. */
+export function compileObserved(
+  options: LocalCompileOptions | undefined,
+  compile: (mark?: (stage: string) => void) => LocalCompileResult,
+): LocalCompileResult {
+  const observer = options?.observer;
+  const traceId = observer?.onTrace ? createLocalTraceId() : undefined;
+  const started = traceId ? (globalThis.performance?.now() ?? Date.now()) : 0;
+  let parseStartedAt: number | undefined;
+  let parsedAt: number | undefined;
+  let semanticEndedAt: number | undefined;
+  const mark = traceId ? (stage: string) => {
+    if (stage === 'parse-start') parseStartedAt = globalThis.performance?.now() ?? Date.now();
+    if (stage === 'parseMs') parsedAt = globalThis.performance?.now() ?? Date.now();
+    if (stage === 'mathDisplayMs') semanticEndedAt = globalThis.performance?.now() ?? Date.now();
+  } : undefined;
+  if (traceId) emitLocalTrace(observer, { type: 'compile-start', traceId, timestamp: Date.now() });
+  const result = compile(mark);
+  if (observer?.onDiagnostic) {
+    for (const diagnostic of result.diagnostics) emitLocalDiagnostic(observer, diagnostic);
+    for (const diagnostic of result.transientDiagnostics ?? []) emitLocalDiagnostic(observer, diagnostic);
+  }
+  if (traceId) {
+    const durationMs = Math.max(0, Math.round((globalThis.performance?.now() ?? Date.now()) - started));
+    emitLocalTrace(observer, { type: 'compile-end', traceId, timestamp: Date.now(), status: compileTraceStatus(result), durationMs,
+      ...(parseStartedAt === undefined || parsedAt === undefined ? {} : { parseMs: Math.max(0, Math.round(parsedAt - parseStartedAt)) }),
+      ...(parsedAt === undefined || semanticEndedAt === undefined ? {} : { semanticMs: Math.max(0, Math.round(semanticEndedAt - parsedAt)) }) });
+  }
+  return result;
+}
+
+/**
+ * Authoring diagnostics already depend on document-wide syntax. Keep that
+ * narrow entry free of editor checkpoint/session dependencies.
+ */
+export function compileDocumentForAnalysis(source: string, options?: LocalCompileOptions): LocalCompileResult {
+  return compileObserved(options, mark => plainCompiledData(
+    compileLocalInternal(source, options, undefined, undefined, mark),
+  ));
 }
