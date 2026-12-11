@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type ReactElement,
-  type ReactNode,
 } from 'react';
 import { common, createLowlight } from 'lowlight';
 import latex from 'highlight.js/lib/languages/latex';
@@ -19,8 +18,8 @@ import { cattca, mermaid, vue } from './code-languages';
  * Fenced code blocks with optional syntax highlighting and a copy button.
  *
  * Highlighting is renderer-only and never trusts source as HTML: lowlight
- * produces a hast tree whose text and span nodes are mapped back to React text
- * and span elements. Unknown languages, oversized sources, mismatched text and
+ * produces a hast tree whose text is escaped and whose spans have validated
+ * class names. Unknown languages, oversized sources, mismatched text and
  * highlighting failures all fall back to the exact source value.
  */
 
@@ -127,52 +126,75 @@ function flattenText(children: readonly RootContent[]): string | null {
   return text;
 }
 
-function renderTokens(children: readonly RootContent[], depth = 0): ReactNode[] {
+const htmlEscapes: Record<string, string> = {
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;', '\r': '&#13;',
+};
+
+function renderTokens(children: readonly RootContent[], depth = 0): string {
   if (depth > MAX_TOKEN_DEPTH) {
     throw new Error('Code token tree is nested too deeply.');
   }
-  return children.map((node, index) => {
-    if (node.type === 'text') return node.value;
-    if (node.type === 'element' && node.tagName === 'span') {
-      return (
-        <span key={index} className={safeClassName(node.properties)}>
-          {renderTokens(node.children, depth + 1)}
-        </span>
-      );
+  let html = '';
+  for (const node of children) {
+    if (node.type === 'text') {
+      html += node.value.replace(/[&<>"'\r]/g, char => htmlEscapes[char]);
+      continue;
     }
-    return null;
-  });
+    if (node.type === 'element' && node.tagName === 'span') {
+      const className = safeClassName(node.properties);
+      html += className ? '<span class="' + className + '">' : '<span>';
+      html += renderTokens(node.children, depth + 1) + '</span>';
+    }
+  }
+  return html;
 }
 
-export interface CodeHighlight {
-  /** Highlighted children, or `null` when the source should render verbatim. */
-  nodes: ReactNode[] | null;
-  highlighted: boolean;
+interface CodeHighlight {
+  /** Escaped point-in-time markup that can be reused across independent mounts. */
+  markup?: { __html: string };
   /** Resolved grammar, including the detected language for unlabeled blocks. */
   language?: string;
 }
 
 /** Highlight explicit languages, or detect unlabeled code with bounded grammars. */
-export function highlightCode(value: string, language?: string): CodeHighlight {
-  const requested = normalizeLanguage(language);
-  if (value === '' || value.length > MAX_HIGHLIGHT_CHARS) {
-    return { nodes: null, highlighted: false };
-  }
-  const resolved = requested === null ? null : resolveLanguage(requested);
-  if (requested !== null && (resolved === null || resolved === 'plaintext')) return { nodes: null, highlighted: false };
+const plainCode: CodeHighlight = {};
+const highlights = new Map<string, { result: CodeHighlight; size: number }>();
+const MAX_HIGHLIGHT_CACHE = 1024 * 1024;
+let highlightCacheSize = 0;
 
+function highlightCode(value: string, requested: string | null): CodeHighlight {
+  if (value === '' || value.length > MAX_HIGHLIGHT_CHARS || value.includes('\0')) return plainCode;
+  const resolved = requested === null ? null : resolveLanguage(requested);
+  if (requested !== null && (resolved === null || resolved === 'plaintext')) return plainCode;
+  const key = (resolved ?? '') + '\0' + value;
+  const known = highlights.get(key);
+  if (known) {
+    highlights.delete(key);
+    highlights.set(key, known);
+    return known.result;
+  }
+
+  let result = plainCode;
   try {
     const tree = resolved === null
       ? lowlight.highlightAuto(value, {subset: AUTO_LANGUAGES})
       : lowlight.highlight(resolved, value);
-    if (resolved === null && (!tree.data?.language || (tree.data.relevance ?? 0) < 2)) return {nodes: null, highlighted: false};
-    if (flattenText(tree.children) !== value) return { nodes: null, highlighted: false };
-    const nodes = renderTokens(tree.children);
-    if (nodes.length === 0 && value !== '') return { nodes: null, highlighted: false };
-    return { nodes, highlighted: true, language: resolved ?? tree.data?.language };
-  } catch {
-    return { nodes: null, highlighted: false };
+    if ((resolved !== null || (tree.data?.language && (tree.data.relevance ?? 0) >= 2))
+      && flattenText(tree.children) === value) {
+      result = { markup: { __html: renderTokens(tree.children) }, language: resolved ?? tree.data?.language };
+    }
+  } catch { /* Keep the source verbatim if a grammar fails. */ }
+  const size = key.length + (result.markup?.__html.length ?? 0) + 64;
+  if (size <= MAX_HIGHLIGHT_CACHE) {
+    highlights.set(key, { result, size });
+    highlightCacheSize += size;
+    while (highlightCacheSize > MAX_HIGHLIGHT_CACHE) {
+      const oldest = highlights.keys().next().value!;
+      highlightCacheSize -= highlights.get(oldest)!.size;
+      highlights.delete(oldest);
+    }
   }
+  return result;
 }
 
 /* ------------------------------------------------------------------ copy */
@@ -260,7 +282,8 @@ const SAFE_LANGUAGE_CLASS = /^[a-z0-9][a-z0-9+#._-]*$/;
 
 export function CodeBlockView({ value, language, mode, htmlProps }: CodeBlockViewProps): ReactElement {
   const t = useLocalize();
-  const highlight = useMemo(() => highlightCode(value, language), [value, language]);
+  const requested = normalizeLanguage(language);
+  const highlight = useMemo(() => highlightCode(value, requested), [value, requested]);
   const [feedback, setFeedback] = useState<CopyFeedbackState>({ value, state: 'idle' });
   const valueRef = useRef(value);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -289,7 +312,7 @@ export function CodeBlockView({ value, language, mode, htmlProps }: CodeBlockVie
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    setFeedback({ value, state: 'idle' });
+    setFeedback(current => current.value === value ? current : { value, state: 'idle' });
   }, [value]);
 
   const copy = useCallback(async (): Promise<void> => {
@@ -311,11 +334,10 @@ export function CodeBlockView({ value, language, mode, htmlProps }: CodeBlockVie
     }, COPY_FEEDBACK_MS);
   }, [value]);
 
-  const requested = normalizeLanguage(language);
   const label = language !== undefined && language.trim() !== '' ? language.trim() : highlight.language ?? t('Text', '文本');
   const classLanguage = requested ?? highlight.language;
   const codeClass = [
-    highlight.highlighted ? 'hljs' : '',
+    highlight.markup ? 'hljs' : '',
     classLanguage && SAFE_LANGUAGE_CLASS.test(classLanguage) ? `language-${classLanguage}` : '',
   ].filter((item) => item !== '').join(' ') || undefined;
 
@@ -373,7 +395,9 @@ export function CodeBlockView({ value, language, mode, htmlProps }: CodeBlockVie
         )}
       </div>
       <pre className="md-code" {...htmlProps}>
-        <code className={codeClass}>{highlight.nodes ?? value}</code>
+        {highlight.markup
+          ? <code className={codeClass} dangerouslySetInnerHTML={highlight.markup} />
+          : <code className={codeClass}>{value}</code>}
       </pre>
     </div>
   );

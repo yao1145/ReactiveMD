@@ -24,6 +24,8 @@ const atxHeading = /^(#{1,6}) (?=[^ #])[^#]+$/;
  * caller can enforce its cumulative budget without an intermediate tree.
  */
 export interface FastMarkdownPlan {
+  /** A complete top-level fence whose entire range shields ReactiveMD syntax. */
+  readonly fencedCode?: true;
   /** Advisory shielding scan; never materialize this plan as document nodes. */
   readonly shieldOnly?:boolean;
   /** Exact number of `LocalNode` constructions, excluding the root. */
@@ -49,6 +51,32 @@ export interface FastMarkdownPlan {
    * plan exists, so `create` is never called for an ambiguous document.
    */
   emit(create: (type: string, start: number, end: number, extra?: Partial<LocalNode>) => LocalNode): LocalNode[];
+}
+
+const fenceOpen = /^(`{3,}|~{3,})[ \t]*([A-Za-z0-9_+.#-]+)?[ \t]*(?:\r\n|\r|\n)/;
+const fenceClose = /(?:\r\n|\r|\n)(`{3,}|~{3,})$/;
+const emptyFenceClose = /^(`{3,}|~{3,})$/;
+const noRows: ReadonlyMap<string, InlinePlan | undefined> = new Map();
+
+/** Plan an unindented, closed fence with a plain language name. */
+export function planFencedMarkdown(source: string): FastMarkdownPlan | undefined {
+  const open = fenceOpen.exec(source);
+  if (!open || source.includes('\0')) return;
+  const body = source.slice(open[0].length);
+  const close = emptyFenceClose.exec(body) ?? fenceClose.exec(body);
+  if (!close || close[1][0] !== open[1][0] || close[1].length < open[1].length) return;
+  const value = body.slice(0, close.index);
+  // An earlier closer would make this candidate span more than one block.
+  const earlierClose = open[1][0] === '`' ? /(?:^|[\r\n]) {0,3}(`+)[ \t]*(?=[\r\n]|$)/g
+    : /(?:^|[\r\n]) {0,3}(~+)[ \t]*(?=[\r\n]|$)/g;
+  for (const match of value.matchAll(earlierClose)) if (match[1].length >= open[1].length) return;
+  const range = { start: 0, end: source.length };
+  const extra = { value, lang: open[2] ?? null };
+  return {
+    source, fencedCode: true, nodeCount: 1, blockCount: 1, rows: noRows,
+    overflowAt: remaining => remaining === 0 ? range : undefined,
+    emit: create => [create('code', 0, source.length, extra as Partial<LocalNode>)],
+  };
 }
 
 /** Node properties the simple subset can produce, in construction order. */
@@ -78,7 +106,8 @@ export interface InlineStrongToken {
   readonly value: string;
 }
 export interface InlineOpaqueToken {readonly type:'opaque';readonly from:number;readonly to:number;readonly value:string}
-export type InlineToken = InlineTextToken | InlineStrongToken | InlineOpaqueToken;
+interface InlineCodeToken {readonly type:'inlineCode';readonly from:number;readonly to:number;readonly value:string}
+export type InlineToken = InlineTextToken | InlineStrongToken | InlineOpaqueToken | InlineCodeToken;
 /** Only parser-created interpolation placeholders may bypass Markdown syntax. */
 export interface FastMarkdownContext {
   /** Parser-owned same-line interpolation masking for the advisory first pass. */
@@ -88,6 +117,9 @@ export interface FastMarkdownContext {
   readonly placeholders?:ReadonlyMap<number,{readonly end:number;readonly marker:string}>;
 }
 const opaquePattern=/!\[(\ue000[0-9]+\ue001)\]\(rmd-internal:placeholder\)/g;
+// Single delimiters, exact value, and no delimiter that GFM's table scanner
+// could split first. Other code-spans use the general parser.
+const inlineCodePattern = /(?<![`\\])`([^\s`|\0](?:[^`|\r\n\0]*[^\s`|\0])?)`(?!`)/g;
 /** Read-only inline plan. `undefined` means the text is outside the subset. */
 export type InlinePlan = readonly InlineToken[];
 
@@ -125,14 +157,15 @@ type InlineLookup = (from: number, to: number, kind?: 'row' | 'item') => InlineP
  * UTF-16 offsets; CR, LF and CRLF all terminate a line without normalization.
  */
 function readLines(source: string, context?:FastMarkdownContext): Line[] | undefined {
-  const checked=context?.placeholders?source.replace(opaquePattern,(match,marker,at)=>{
+  let checked=context?.placeholders?source.replace(opaquePattern,(match,marker,at)=>{
     const slot=context.placeholders!.get(at+(context.offset??0));
     return slot&&slot.marker===marker&&slot.end===at+(context.offset??0)+match.length?'x'.repeat(match.length):match;
   }):source;
+  if (checked.includes('`')) checked = checked.replace(inlineCodePattern, span => 'x'.repeat(span.length));
   if (source.includes(String.fromCharCode(0xfeff))
     || /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f\\`_\[\]<>!~&$@]/.test(checked)
     || (!context?.allowBraces&&/[{}]/.test(source))
-    || source.includes('://') || /www\./i.test(source)) return;
+    || checked.includes('://') || /www\./i.test(checked)) return;
   const lines: Line[] = [];
   for (let from = 0; from < source.length;) {
     let to = from;
@@ -157,7 +190,7 @@ function computeInlinePlan(text: string, opaque=false): InlinePlan | undefined {
   let cursor = 0;
   while (cursor < text.length) {
     let open = cursor;
-    while (open < text.length && text[open] !== '*' && !(opaque&&text[open]==='!')) open++;
+    while (open < text.length && text[open] !== '*' && text[open] !== '`' && !(opaque&&text[open]==='!')) open++;
     if (open === text.length) {
       tokens.push({type: 'text', from: cursor, to: text.length, value: text.slice(cursor)});
       break;
@@ -169,6 +202,15 @@ function computeInlinePlan(text: string, opaque=false): InlinePlan | undefined {
       if(open>cursor)tokens.push({type:'text',from:cursor,to:open,value:text.slice(cursor,open)});
       tokens.push({type:'opaque',from:open,to:open+match[0].length,value:match[1]});
       cursor=open+match[0].length;continue;
+    }
+    if (text[open] === '`') {
+      inlineCodePattern.lastIndex = open;
+      const match = inlineCodePattern.exec(text);
+      if (!match || match.index !== open) return;
+      if (open > cursor) tokens.push({ type: 'text', from: cursor, to: open, value: text.slice(cursor, open) });
+      cursor = open + match[0].length;
+      tokens.push({ type: 'inlineCode', from: open, to: cursor, value: match[1] });
+      continue;
     }
     if (text.slice(open, open + 2) !== '**' || (open > 0 && text[open - 1] !== ' ')) return;
     let close = open + 2;
@@ -196,8 +238,8 @@ function inlineNodes<N>(
   if (plan === undefined) return;
   const result: N[] = [];
   for (const token of plan) {
-    if (token.type === 'text') {
-      result.push(build('text', from + token.from, from + token.to, {value: token.value}));
+    if (token.type === 'text' || token.type === 'inlineCode') {
+      result.push(build(token.type, from + token.from, from + token.to, {value: token.value}));
     } else if(token.type==='opaque'){
       result.push(build('rmdOpaque',from+token.from,from+token.to,{value:token.value}));
     } else {

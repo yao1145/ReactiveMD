@@ -1,4 +1,4 @@
-import { planFastMarkdown, type FastMarkdownCache, type FastMarkdownPlan, type InlinePlanLookup, type FastMarkdownContext } from './fast-markdown';
+import { planFastMarkdown, planFencedMarkdown, type FastMarkdownCache, type FastMarkdownPlan, type InlinePlanLookup, type FastMarkdownContext } from './fast-markdown';
 import type { SourceContext } from '../source/source-context';
 
 /** Per-parse accounting used by the compiler's performance diagnostics. */
@@ -73,12 +73,14 @@ export function parseMarkdownBlocks(
     const candidate = candidates[index];
     if (candidate.from < floor || !isBlockBoundary(source, candidate)) continue;
     if (!safePredecessor(source, candidate, candidates[index - 1], proposed.at(-1))) continue;
-    const plan = planOf(source.slice(candidate.from, candidate.to), cache, rowPlans, fastContext?{...fastContext,offset:candidate.from}:undefined);
+    const text = source.slice(candidate.from, candidate.to);
+    const plan = candidate.type === 'FencedCode' ? planFencedMarkdown(text)
+      : planOf(text, cache, rowPlans, fastContext?{...fastContext,offset:candidate.from}:undefined);
     if (!plan) continue;
     proposed.push({from: candidate.from, to: candidate.to, plan});
     floor = candidate.to;
   }
-  const regions = keepFollowingContext(source, proposed);
+  const regions = keepFollowingContext(source, keepListSeparators(candidates, proposed));
   if (!regions.length) return generalResult(source, parseGeneral, lines);
 
   const masked = compactRegions(source, regions);
@@ -161,7 +163,7 @@ export function markdownTreeFacts(tree:any,enterFootnotes=true):MarkdownTreeFact
   while(stack.length) {
     const raw=stack.pop()!;
     const from=raw.position?.start?.offset,to=raw.position?.end?.offset;
-    if(raw.type==='code'&&Number.isInteger(from)&&Number.isInteger(to))result.codeRanges.push({start:from,end:to});
+    if((raw.type==='code'||raw.plan?.fencedCode)&&Number.isInteger(from)&&Number.isInteger(to))result.codeRanges.push({start:from,end:to});
     if(raw.type==='footnoteDefinition'&&Number.isInteger(from)&&Number.isInteger(to))result.definitions.push({start:from,end:to});
     const whole=['image','imageReference','definition'].includes(raw.type);
     if(whole||raw.type==='link'||raw.type==='linkReference') {
@@ -221,6 +223,30 @@ function previousLineBlank(source: string, breakStart: number): boolean {
   return true;
 }
 
+/** Keep a real Markdown separator where masking would join two lists. */
+function keepListSeparators(candidates: readonly Candidate[], proposed: readonly FastRegion[]): FastRegion[] {
+  const fast = new Map(proposed.map(region => [region.from, region]));
+  let previousList: Candidate | undefined;
+  let separator: FastRegion | undefined;
+  for (const candidate of candidates) {
+    if (candidate.type === 'BulletList' || candidate.type === 'OrderedList') {
+      if (previousList?.type === candidate.type && separator
+        && (!fast.has(candidate.from) || !fast.has(previousList.from))) fast.delete(separator.from);
+      previousList = candidate;
+      separator = undefined;
+      continue;
+    }
+    const region = fast.get(candidate.from);
+    if (!region) {
+      previousList = undefined;
+      separator = undefined;
+    } else if (previousList && !separator && (CLOSED_LEAVES.has(candidate.type) || region.plan.fencedCode)) {
+      separator = region;
+    }
+  }
+  return [...fast.values()];
+}
+
 /**
  * Masking a region also hides it as context for a general line right after
  * it: that line could no longer continue a list lazily or fail to interrupt a
@@ -231,7 +257,7 @@ function keepFollowingContext(source: string, proposed: readonly FastRegion[]): 
   let following: number | undefined;
   for (let index = proposed.length - 1; index >= 0; index--) {
     const region = proposed[index], next = nextLineStart(source, region.to);
-    if (next !== undefined && !blankLine(source, next) && following !== next) continue;
+    if (!region.plan.fencedCode && next !== undefined && !blankLine(source, next) && following !== next) continue;
     kept.push(region);
     following = region.from;
   }

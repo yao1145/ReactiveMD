@@ -24,7 +24,7 @@ function comparable(node: any): any {
       end: {offset: node.position.end.offset},
     };
   }
-  for (const key of ['value', 'ordered', 'start', 'checked', 'align', 'url', 'identifier', 'label', 'referenceType']) {
+  for (const key of ['value', 'lang', 'ordered', 'start', 'checked', 'align', 'url', 'identifier', 'label', 'referenceType']) {
     if (node[key] !== undefined) result[key] = node[key];
   }
   if (node.children) result.children = node.children.map(comparable);
@@ -240,10 +240,22 @@ describe('block-local Markdown planning', () => {
 
     expect(fastBlocks(tree).length).toBeGreaterThan(0);
     expect(stats.generalCharacters).toBeGreaterThan(0);
-    for (const marker of ['```', 'indented code', '<div>', '{{ count }}']) {
+    expect(fastBlocks(tree).some(block => block.plan.fencedCode)).toBe(true);
+    for (const marker of ['indented code', '<div>', '{{ count }}']) {
       const offset = source.indexOf(marker);
       expect(fastBlocks(tree).some(block => covers(block, offset))).toBe(false);
     }
+  });
+
+  it('keeps the heading that separates general lists while planning surrounding blocks', () => {
+    const source = [
+      'Intro paragraph.', '',
+      '- A [link](/a)', '', '## Separator', '', '- Another [link](/b)', '',
+      '```python', 'print("[literal]")', '```', '| A | B |', '| - | - |', '| `x[0]` | `a < b` |',
+    ].join('\r\n');
+    const {tree, stats} = expectMatchesRemark(source);
+    expect(fastBlocks(tree).some(block => covers(block, source.indexOf('## Separator')))).toBe(false);
+    expect(stats.fastCharacters).toBeGreaterThan(36);
   });
 
   it('does not split loose lists, blockquote lazy lines or list lazy lines', () => {

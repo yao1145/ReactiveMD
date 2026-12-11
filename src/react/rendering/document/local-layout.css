@@ -18,6 +18,12 @@
     contain-intrinsic-block-size: auto 2lh;
   }
 
+  .local-document[data-rmd-long-prose]:not([data-rmd-snapshot-css])
+    > :is(.md-code-block, .md-table-scroll):nth-child(n + 24) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 10lh;
+  }
+
   /* Keep the outer field and its spacing laid out. The stock slider's
      single-line header and track have a token-defined intrinsic height. */
   .local-document[data-rmd-dense-sliders="flat"] > [data-rmd-stock-slider]:nth-child(n + 32)

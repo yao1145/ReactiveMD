@@ -20,7 +20,8 @@ import type { LocalCompileOptions, LocalCompileResult, LocalNode, LocalSourcePha
 import { DocumentContextRequired, type BlockOptions } from './block-parser';
 import { parseRevision, unchangedWork, type SourceEdit, type SyntaxRevision, type SyntaxWork } from './revision';
 import { isFlatControlSnapshot, publishFlatControls } from './control-label';
-import type { ParsedLocal } from './document-parser';
+import { parseDocumentSyntax, type ParsedLocal } from './document-parser';
+import { editDocumentBlock } from './document-edit';
 import { editNestedControlLabel, nestedNumericControls } from './nested-control-label';
 import { SourceText } from './source-text';
 import { lowerSyntax } from './syntax';
@@ -93,6 +94,7 @@ function createSession(
   let source = SourceText.from(invalidSource ? '' : initial);
   let revision: SyntaxRevision | undefined;
   let documentResult: CompilerV2Result | undefined;
+  let documentEditWork: number | undefined;
   let documentParser: LocalParseSession | undefined;
   let retainedSemantics: LocalSemanticCache | undefined;
   let retainedProse: ProseSnapshot | undefined;
@@ -101,6 +103,9 @@ function createSession(
   const canReuseControls = retain && checked.ok && options?.observer === undefined && options?.embedding === undefined
     && checked.componentByName.get('slider') === getLocalComponentDefinition('slider')
     && checked.componentByName.get('number') === getLocalComponentDefinition('number');
+  const canEditDocument = retain && checked.ok && checked.strict && preview !== 'streaming'
+    && options?.observer === undefined && options?.embedding === undefined && options?.config === undefined
+    && options?.hostComponents === undefined && options?.limits === undefined;
 
   function publishControls(result: NonNullable<typeof retainedControls>, work: SyntaxWork, semantics: 'evaluated' | 'reused'): CompilerV2Result {
     retainedControls = result;
@@ -135,7 +140,7 @@ function createSession(
       return {
         supported: true, result: shared ? result : plainCompiledData(result),
         work: { scope: 'document', semantics: 'reused', reparsedFrom: 0, reparsedTo: 0,
-          scannedCodeUnits: 0, parsedSpans: 0, reusedSpans: work.parsedSpans },
+          scannedCodeUnits: 0, parsedSpans: 0, reusedSpans: work.parsedSpans + work.reusedSpans },
       };
     }
     const text = invalidSource ? invalidSource.value : source.toString();
@@ -150,13 +155,21 @@ function createSession(
         ? compileLocalRecoveringTracked(text, options, services, collectPerformance)
         : undefined;
     const compiled = recovered ?? compileOptionsCheckedDocument(text, services?.parser);
+    const published = plainCompiledData(compiled.result);
     const outcome: CompilerV2Result = {
-      supported: true, result: plainCompiledData(compiled.result),
+      supported: true, result: published,
       work: { scope: 'document', semantics: 'evaluated', reparsedFrom: 0, reparsedTo: source.length,
         scannedCodeUnits: source.length, parsedSpans: compiled.parsed?.nodes.length ?? 0, reusedSpans: 0,
         ...(profile && recovered ? { documentTimings: recovered.timings } : {}) },
     };
     if (retain && checked.ok) {
+      const work = compiled.parsed?.work?.parseWork;
+      documentEditWork = canEditDocument && published.ok && !published.diagnostics.length && !published.recoveries?.length
+        ? work : undefined;
+      if (shared && documentEditWork !== undefined && published.ok) {
+        markPresentationRevision(published.document, false);
+        for (const node of published.document.nodes) markStaticBlock(node, {});
+      }
       documentResult = outcome;
       if (!shared) return { ...outcome, result: plainCompiledData(outcome.result) };
     }
@@ -303,11 +316,43 @@ function createSession(
       };
       const controls = retainedControls;
       const nested = retainedNested;
+      const previousDocument = documentResult?.result;
       revision = undefined;
       documentResult = undefined;
       retainedProse = undefined;
       retainedControls = undefined;
       retainedNested = undefined;
+      if (checked.ok && documentEditWork !== undefined && previousDocument?.ok
+        && source.length <= MAX_LOCAL_DOCUMENT_LENGTH
+        && edit.to - edit.from + edit.inserted <= 512) {
+        // Leave room for each changed string's contribution to the document
+        // scans and the isolated block passes. Recheck the full budget once
+        // repeated edits consume this allowance.
+        documentEditWork += (edit.to - edit.from + edit.inserted + 1) * 32;
+        if (documentEditWork < checked.maxParseWork / 2) {
+          const updated = editDocumentBlock(previousDocument, source.toString(), edit,
+            text => parseDocumentSyntax(text, checked));
+          if (updated) {
+            const { result, start, end } = updated;
+            if (shared) {
+              const before = previousDocument.document;
+              const after = result.document;
+              // The runtime keeps its compiled computation and validation
+              // indexes when the edit leaves their source ranges intact.
+              if (before.computations === after.computations && before.validations === after.validations) {
+                inheritPresentationRevision(before, after);
+              } else {
+                markPresentationRevision(after, false);
+              }
+            }
+            documentResult = { supported: true, result, work: {
+              scope: 'document', semantics: 'reused', reparsedFrom: start, reparsedTo: end,
+              scannedCodeUnits: end - start, parsedSpans: 1, reusedSpans: result.document.nodes.length - 1,
+            } };
+            return shared ? documentResult : { ...documentResult, result: plainCompiledData(result) };
+          }
+        }
+      }
       return run(previous, edit, before, controls, nested, profile);
     },
   };

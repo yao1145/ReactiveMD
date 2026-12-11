@@ -79,6 +79,50 @@ describe('compiler V2 worker session', () => {
     }
   });
 
+  it('reuses document-scoped Markdown across prose, table and fenced-code edits', () => {
+    const source = [
+      '> A quote on two lines', '> retains its context.', '',
+      '# Heading', '', 'A paragraph with `inline code` and **emphasis**.', '',
+      '| Language | Example |', '| --- | --- |', '| Python | `print(1)` shows a value |', '',
+      '```python', 'print(1)', '```', '', 'The last paragraph.',
+    ].join('\n');
+    const session = createCompilerV2CompileSession();
+    const first = session.compileShared(source);
+    let text = source;
+    for (const [before, after] of [
+      ['# Heading', '# Heading revised'], ['emphasis**.', 'emphasis**. Revised'],
+      ['shows a value', 'shows a new value'], ['\nprint(1)\n', '\nprint(42)\n'],
+    ]) {
+      text = text.replace(before, after);
+      expect(session.compileShared(text)).toStrictEqual(freshResult(text));
+      expect(session.stats.mode).toBe('incremental');
+      expect(session.stats.compiledCharacters).toBeLessThan(text.length);
+    }
+    expect(first.ok && first.document.source).toBe(source);
+    text = text.replace('print(42)', '```\nAn extra paragraph.');
+    expect(session.compileShared(text)).toStrictEqual(freshResult(text));
+    expect(session.stats.mode).toBe('full');
+    session.dispose();
+  });
+
+  it('rebases declaration metadata when an isolated heading moves it', () => {
+    const source = ['<!-- comment -->', '', '# Heading', '', '<const name="price" value="{{ 20 }}">', '',
+      '<number bind="seats" label="Seats" initial="2">', '', 'Total: {{ seats * price }}.', '', 'Footer.'].join('\r\n');
+    const session = createCompilerV2CompileSession();
+    const before = session.compileShared(source);
+    expect(before.ok).toBe(true);
+    const updated = source.replace('# Heading', '# Heading revised');
+    const after = session.compileShared(updated);
+    expect(after).toStrictEqual(freshResult(updated));
+    expect(session.stats.mode).toBe('incremental');
+    expect(before).toStrictEqual(freshResult(source));
+    expect(session.compileShared(updated.replace('Footer.', '[Footer]: /target'))).toStrictEqual(
+      freshResult(updated.replace('Footer.', '[Footer]: /target')),
+    );
+    expect(session.stats.mode).toBe('full');
+    session.dispose();
+  });
+
   it('stabilizes streaming snapshots without replacing the final revision', () => {
     const session = createCompilerV2CompileSession();
     const partial = source + '\n\n<card> {{ pending';

@@ -242,11 +242,11 @@ function NativeInlineInterpolation({ runtime, expression, subscriptions, depende
 
 // A static block can keep its native React elements when a source edit only
 // shifts its absolute ranges. Source navigation and tracing need fresh nodes.
-// Code blocks, task items and nested headings have other view inputs; render
-// those normally. The root heading's assigned slug is an explicit cache key.
+// Task items and nested headings use additional view inputs. Root headings
+// and code blocks include their assigned slug or render mode in the cache key.
 const nativeTypes = new Set([
   'heading', 'paragraph', 'text', 'emphasis', 'strong', 'delete', 'inlineCode',
-  'blockquote', 'break', 'thematicBreak', 'list', 'listItem',
+  'blockquote', 'break', 'thematicBreak', 'list', 'listItem', 'table', 'tableRow', 'tableCell', 'code',
 ]);
 function nativeMarkdown(root: LocalNode, inline: boolean): boolean {
   const pending = root.children?.slice() ?? [];
@@ -267,6 +267,7 @@ function nativeMarkdownNode(node: LocalNode): boolean {
 
 interface StaticBlockProjection {
   id: string; index: number; stableKeys?: boolean; heading?: string; content: ReactNode;
+  mode?: RenderEnv['mode'];
   runtime?: LocalRuntime;
   t?: Localize;
   dependencies?: LocalDocument['dependencies'];
@@ -384,26 +385,25 @@ function createControlPresentation() {
 // document. Keep LocalRootBlock as the boundary in both modes, so turning on
 // source navigation or changing the document kind need not remount root DOM.
 function staticRoot(env: RenderEnv, node: LocalNode, index: number, cache: WeakMap<object, StaticBlockProjection>,
-  documentDependencies: LocalDocument['dependencies']) {
+  documentDependencies?: LocalDocument['dependencies']): ReactNode {
   const identity = staticBlockIdentity(node);
   if (identity) {
     const previous = cache.get(identity);
     const heading = node.type === 'heading' ? env.anchors.ids.get(node) : undefined;
     if (previous && previous.id === node.id && previous.index === index
-      && previous.stableKeys === env.stableComponentKeys && previous.heading === heading
+      && previous.stableKeys === env.stableComponentKeys && previous.heading === heading && previous.mode === env.mode
       && (!previous.runtime || (previous.runtime === env.runtime && previous.t === env.t
         && previous.dependencies === documentDependencies && !env.registerRenderIssue))) return previous.content;
-    const inline = !!documentDependencies && !env.registerRenderIssue && canSubscribeInline(env, node);
+    const inline = !!env.blockSubscriptions && !!documentDependencies && !env.registerRenderIssue && canSubscribeInline(env, node);
     if (nativeMarkdown(node, inline)) {
       const plainEnv = { ...env, nativeMarkdown: true };
       const content = <LocalRootBlock key={nodeKey(env, node, index)}
         nativeContent={renderNode(plainEnv, node, index, true, true, undefined, inline)} />;
-      cache.set(identity, { id: node.id, index, stableKeys: env.stableComponentKeys, heading, content,
+      cache.set(identity, { id: node.id, index, stableKeys: env.stableComponentKeys, heading, mode: env.mode, content,
         ...(inline && { runtime: env.runtime, t: env.t, dependencies: documentDependencies }) });
       return content;
     }
   }
-  return renderSubscribedRoot(env, node, index, true);
 }
 
 /** Keep root elements mounted while notifying only roots with changed labels. */
@@ -418,9 +418,13 @@ export function useDocumentRootBlocks(env: RenderEnv, document: LocalDocument): 
   useLayoutEffect(() => { presentation?.commit(document); }, [presentation, document]);
   if (!presentation) {
     cache.current = null;
-    if (env.blockSubscriptions && !env.trace && !env.sourceNavigation && document.nodes.length
+    if (!env.trace && !env.sourceNavigation && document.nodes.length
       && staticBlockIdentity(document.nodes[0])) {
-      return document.nodes.map((node, index) => staticRoot(env, node, index, nativeRoots, document.dependencies));
+      if (env.blockSubscriptions) {
+        return document.nodes.map((node, index) => staticRoot(env, node, index, nativeRoots, document.dependencies)
+          ?? renderSubscribedRoot(env, node, index, true));
+      }
+      return renderNodes(env, document.nodes, true, true, true, nativeRoots);
     }
     return renderNodes(env, document.nodes, true, true, true);
   }
@@ -475,6 +479,7 @@ export function renderNodes(
   visible: boolean,
   block = true,
   root = false,
+  nativeRoots?: WeakMap<object, StaticBlockProjection>,
 ): ReactNode {
   if (!nodes || nodes.length === 0) return null;
   if ('nativeMarkdown' in env && env.nativeMarkdown === true) {
@@ -527,6 +532,10 @@ export function renderNodes(
   };
   const reads = conditionalBranchReads(nodes, definitionFor, env.runtime);
   return nodes.map((node, index) => {
+    if (nativeRoots) {
+      const plain = staticRoot(env, node, index, nativeRoots);
+      if (plain !== undefined) return plain;
+    }
     const branch = reads.get(node)?.();
     const rendered = renderOne(node, index, branch?.condition);
     return branch && isConditionalBranch(node, 'else', definitionFor) ? (
