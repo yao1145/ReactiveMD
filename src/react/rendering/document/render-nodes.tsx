@@ -407,7 +407,9 @@ function staticRoot(env: RenderEnv, node: LocalNode, index: number, cache: WeakM
 }
 
 /** Keep root elements mounted while notifying only roots with changed labels. */
-export function useDocumentRootBlocks(env: RenderEnv, document: LocalDocument): ReactNode {
+export function useDocumentRootBlocks(
+  env: RenderEnv, document: LocalDocument, deferred?: (index: number) => ReactNode | undefined,
+): ReactNode {
   const revision = presentationRevision(document);
   const identity = !env.blockSubscriptions || env.trace ? null
     : revision?.roots ? revision.identity
@@ -416,6 +418,7 @@ export function useDocumentRootBlocks(env: RenderEnv, document: LocalDocument): 
   const cache = useRef<{ env: RenderEnv; presentation: ControlPresentation; elements: ReactNode[] } | null>(null);
   const nativeRoots = useMemo(() => new WeakMap<object, StaticBlockProjection>(), []);
   useLayoutEffect(() => { presentation?.commit(document); }, [presentation, document]);
+  if (deferred) return renderNodes(env, document.nodes, true, true, true, undefined, deferred);
   if (!presentation) {
     cache.current = null;
     if (!env.trace && !env.sourceNavigation && document.nodes.length
@@ -480,6 +483,7 @@ export function renderNodes(
   block = true,
   root = false,
   nativeRoots?: WeakMap<object, StaticBlockProjection>,
+  deferred?: (index: number) => ReactNode | undefined,
 ): ReactNode {
   if (!nodes || nodes.length === 0) return null;
   if ('nativeMarkdown' in env && env.nativeMarkdown === true) {
@@ -498,7 +502,10 @@ export function renderNodes(
   // Inline content gets no boundary: it is recreated inside its owning block.
   if (!block) return nodes.map((node, index) => renderNode(env, node, index, visible, false));
   if (root && env.blockSubscriptions) {
-    return nodes.map((node, index) => renderSubscribedRoot(env, node, index, visible));
+    return nodes.map((node, index) => {
+      const gap = deferred?.(index);
+      return gap === undefined ? renderSubscribedRoot(env, node, index, visible) : gap;
+    });
   }
   // Read the snapshot once per call; an unreadable snapshot makes every block
   // in this batch a wildcard, exactly like an undecidable dependency entry.
@@ -532,6 +539,8 @@ export function renderNodes(
   };
   const reads = conditionalBranchReads(nodes, definitionFor, env.runtime);
   return nodes.map((node, index) => {
+    const gap = deferred?.(index);
+    if (gap !== undefined) return gap;
     if (nativeRoots) {
       const plain = staticRoot(env, node, index, nativeRoots);
       if (plain !== undefined) return plain;

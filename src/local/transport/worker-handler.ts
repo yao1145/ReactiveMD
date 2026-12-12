@@ -1,3 +1,4 @@
+import { readLocalPrecompiled } from '../../precompiled';
 import type {
   LocalCompileFlatResponse,
   LocalCompilePatchRequest,
@@ -48,6 +49,9 @@ export interface LocalCompileWorkerControl {
 }
 
 export interface LocalCompileWorkerOptions {
+  /** Optional trusted build artifact for the first full request in a scope. */
+  loadPrecompiled?: (documentId: string | undefined, source: string, signal: AbortSignal) =>
+    string | undefined | Promise<string | undefined>;
   /** Idle delay before session preparation; defaults to `LOCAL_COMPILE_PREPARATION_DELAY_MS`. */
   preparationDelay?: number;
   /** Maximum number of isolated document baselines retained by one worker. */
@@ -247,6 +251,7 @@ function startCompileContext(
   const canPrepareAsync = typeof extensions.prepareAsync === 'function';
 
   let current: WorkerState | null = null;
+  let pendingLoad: AbortController | undefined;
   let lastRevision = 0;
   let disposed = false;
   let preparationTimer: ReturnType<typeof setTimeout> | null = null;
@@ -305,6 +310,7 @@ function startCompileContext(
   const cleanup = (): void => {
     if (disposed) return;
     disposed = true;
+    pendingLoad?.abort();
     cancelPreparation();
     try {
       session.dispose();
@@ -397,6 +403,8 @@ function startCompileContext(
     }
     if (!request || typeof request.id !== 'number') return;
 
+    pendingLoad?.abort();
+    pendingLoad = undefined;
     // A complete source always resets the incremental chain.
     if (typeof request.source === 'string') {
       const full = request as LocalCompileRequest;
@@ -417,36 +425,64 @@ function startCompileContext(
       const optionsKey = localWorkerOptionsKey(snapshot);
       const negotiated = full.protocol === LOCAL_RESULT_PATCH_PROTOCOL;
       const revision = full.documentId === undefined ? resolveRevision(full.revision) : full.revision!;
-      const started = now();
-      try {
-        if (current !== null && (current.optionsKey !== optionsKey || current.documentId !== full.documentId)) {
-          // The compiler's public option key does not yet include every budget
-          // field; drop a cache built under different permissions or limits.
-          try {
-            session.clear();
-          } catch {
-            /* a session without clear simply recompiles */
+      const complete = (restored?: LocalCompileResult, loadStart = 0): void => {
+        const started = now();
+        try {
+          if (current !== null && (current.optionsKey !== optionsKey || current.documentId !== full.documentId)) {
+            // The compiler's public option key does not yet include every budget
+            // field; drop a cache built under different permissions or limits.
+            try {
+              session.clear();
+            } catch {
+              /* a session without clear simply recompiles */
+            }
           }
+          const result = restored ?? compileWithSession(session, full.source, snapshot, sourcePhase, full.collectPerformance === true);
+          const compileMs = restored ? 0 : safeDuration(now() - started);
+          lastRevision = revision;
+          current = {
+            source: full.source,
+            documentId: full.documentId,
+            revision,
+            options: snapshot,
+            optionsKey,
+            result,
+            deep: needsFlatCompileResult(result),
+            flatResults: full.flatResults===FLAT_COMPILED_DATA_PROTOCOL,
+            ...(sourcePhase === undefined ? {} : { sourcePhase }),
+          };
+          if (respondFull(full, revision, compileMs, negotiated, full.includeAuthorAnalysis === true,
+            restored ? { precompiledMs: safeDuration(now() - loadStart) } : undefined) && !restored) {
+            schedulePreparation();
+          }
+        } catch (error) {
+          postFailure(target, full.id, messageOf(error), full);
         }
-        const result = compileWithSession(session, full.source, snapshot, sourcePhase, full.collectPerformance === true);
-        const compileMs = safeDuration(now() - started);
-        lastRevision = revision;
-        current = {
-          source: full.source,
-          documentId: full.documentId,
-          revision,
-          options: snapshot,
-          optionsKey,
-          result,
-          deep: needsFlatCompileResult(result),
-          flatResults: full.flatResults===FLAT_COMPILED_DATA_PROTOCOL,
-          ...(sourcePhase === undefined ? {} : { sourcePhase }),
-        };
-        if (respondFull(full, revision, compileMs, negotiated, full.includeAuthorAnalysis === true)) {
-          schedulePreparation();
-        }
-      } catch (error) {
-        postFailure(target, full.id, messageOf(error), full);
+      };
+      // A precompiled baseline is just a full response for the patch protocol.
+      // The first edit warms the regular session; no private checkpoints persist.
+      const load = options.loadPrecompiled;
+      if (!load || current || sourcePhase !== undefined) {
+        complete();
+      } else {
+        const controller = new AbortController();
+        pendingLoad = controller;
+        const started = now();
+        void (async () => {
+          let restored: LocalCompileResult | undefined;
+          try {
+            const file = await load(full.documentId, full.source, controller.signal);
+            if (file && !controller.signal.aborted) {
+              const read = await readLocalPrecompiled(file, full.source, snapshot);
+              if (read.ok) restored = read.result;
+            }
+          } catch {
+            // The original source remains authoritative when an asset is unavailable.
+          }
+          if (disposed || controller.signal.aborted) return;
+          pendingLoad = undefined;
+          complete(restored, started);
+        })();
       }
       return;
     }

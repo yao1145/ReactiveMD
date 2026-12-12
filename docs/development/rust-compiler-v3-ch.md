@@ -155,7 +155,9 @@ node scripts/benchmark-mixed-v2-cold.mjs --cases=interactive-mixed --fixture-out
 node scripts/benchmark-compiler-v3.mjs 21 artifacts/mixed-refs.md artifacts/table-1000.md artifacts/mixed.md
 ```
 
-## 待办（本轮范围外）
+## 阅读端与预编译
 
-- [ ] 首屏渐进式渲染。建立全局声明索引后，先准备可见块及依赖闭包。后续处理滚动定位、交互激活、打印及完整导出。
-- [ ] 预编译文档格式。定义持久化 IR、版本协商、源码与配置摘要、注册表校验、损坏检测和失效重建规则。Wasm 内部记录区的寿命限于单次解析。
+详见[首屏渐进渲染与预编译文档](./progressive-precompiled-ch.md)。两项能力独立于 Rust 冷编译路径，不计入上面的冷编译加速比。
+
+- [x] 首屏渐进式渲染。建立全局声明索引后，先准备可见块及依赖闭包。后续处理滚动定位、交互激活、打印及完整导出。
+- [x] 预编译文档格式。定义持久化 IR、版本协商、源码与配置摘要、注册表校验、损坏检测和失效重建规则。Wasm 内部记录区的寿命限于单次解析。

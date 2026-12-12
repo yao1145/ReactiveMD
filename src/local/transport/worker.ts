@@ -95,6 +95,8 @@ export interface LocalCompilePatchRequest {
 export type LocalCompileWorkerRequest = LocalCompileRequest | LocalCompilePatchRequest;
 
 export interface LocalCompileWorkerMetrics {
+  /** Trusted artifact load and verification, never a compilation sample. */
+  precompiledMs?: number;
   parseMs?: number;
   semanticMs?: number;
   compiledBlocks?: number;

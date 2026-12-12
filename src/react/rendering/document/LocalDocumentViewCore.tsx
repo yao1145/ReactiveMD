@@ -1,3 +1,4 @@
+import { useProgressiveRoots } from './use-progressive-roots';
 import type {
   Diagnostic,
   LocalCompileOptions,
@@ -117,6 +118,8 @@ export interface LocalDocumentViewProps {
   recoverRenderErrors?: boolean;
   /** Preserve React slots at unchanged sibling positions across append-only source updates. */
   stableComponentKeys?: boolean;
+  /** Mount visible roots and dependencies first on large interactive client mounts. */
+  progressive?: boolean;
   trace?: LocalReactTraceContext;
   /** Mount-local grants, bounded by the permissions recorded at compilation. */
   capabilityGrants?: LocalHtmlOptions;
@@ -176,6 +179,8 @@ export interface LocalReactiveDocumentProps {
   source: string;
   /** Preserve React slots at unchanged sibling positions across append-only source updates. */
   stableComponentKeys?: boolean;
+  /** Mount visible roots and dependencies first on large interactive client mounts. */
+  progressive?: boolean;
   trace?: LocalReactTraceContext;
   /** Further restrict the grants given by compileOptions for this mount. */
   capabilityGrants?: LocalHtmlOptions;
@@ -342,6 +347,7 @@ function LocalDocumentViewLocal({
   document,
   runtime,
   stableComponentKeys,
+  progressive,
   trace,
   capabilityGrants,
   authorScriptPaused = false,
@@ -789,7 +795,9 @@ function LocalDocumentViewLocal({
     }),
     [runtime, render, definitions, locale, report, urlPolicy, imageResolver, renderedMode, anchors, rootRef, t, validation, dependencyIndex, footnotes, sourceNavigation],
   );
-  const rootBlocks = useDocumentRootBlocks(env, document);
+  const deferred = useProgressiveRoots(env, document,
+    progressive === true && renderedMode === 'interactive' && !staticFirst);
+  const rootBlocks = useDocumentRootBlocks(env, document, deferred);
   const denseSliders = renderedMode === 'interactive' && !hasAuthorStyles
     ? isControlRevision(document) && document.nodes.length >= 120 ? 'flat'
       : presentationRevision(document)?.roots && document.nodes.length >= 32 ? 'nested' : undefined
@@ -803,6 +811,7 @@ function LocalDocumentViewLocal({
         lang={locale === 'zh' ? 'zh-CN' : 'en'}
         data-rmd-theme={theme.name}
         data-rmd-document=""
+        data-rmd-progressive={deferred ? "pending" : undefined}
         data-rmd-snapshot-css={hasAuthorStyles ? '' : undefined}
         data-color-scheme={resolvedScheme}
         data-render-mode={renderedMode}

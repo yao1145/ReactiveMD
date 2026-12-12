@@ -52,6 +52,7 @@ export interface SharedCompileSession {
 export function LocalReactiveDocumentCore({
   source,
   stableComponentKeys,
+  progressive,
   trace,
   onDiagnostics,
   sourcePhase,
@@ -559,6 +560,7 @@ export function LocalReactiveDocumentCore({
       document={result.document}
       runtime={runtime}
       stableComponentKeys={stableComponentKeys}
+      progressive={progressive}
       trace={trace?.observer?.onTrace ? { ...trace, documentId: trace.documentId ?? documentId, sourcePhase: phase } : trace}
       capabilityGrants={grants}
       allowedFrameOrigins={allowedFrameOrigins}
