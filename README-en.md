@@ -237,6 +237,8 @@ See [Local mode integration](docs/integration/local-integration-en.md) for the f
 
 ## Choose an entry point by task
 
+**Compiler selection in this checkout.** The synchronous SDK tries the bundled Rust/Wasm front end, then replays the same source in JavaScript if Wasm cannot run. Use `compileLocal(source, options, { backend: 'v2' })` or `createLocalCompileSession({ backend: 'v2' })` to force JavaScript. For a Worker bundle with no Wasm bytes, import `startCompilerV2Worker` from `reactive-md/compiler/v2`. Both backends produce the same public document and diagnostics for the TypeScript runtime. See [dispatch and fallback](docs/development/compiler-v3-architecture-ch.md) for browser and export checks. Published package versions may differ.
+
 [Public API reference](docs/reference/public-api-en.md) lists every entry, export, CLI command, browser protocol and the editor package with its detailed purpose. The table below covers the engine subpaths by task.
 
 Every subpath is an ESM entry with its own declarations. Pick the one that matches the job; optional peers appear only in the last column.

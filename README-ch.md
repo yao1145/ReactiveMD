@@ -237,6 +237,8 @@ if (result.ok) {
 
 ## 按任务选择入口
 
+**当前源码的编译器选择。** 同步 SDK 优先使用内嵌的 Rust/Wasm 前端；环境不支持或执行失败时，使用原源码和相同配置在 JavaScript 中重试。可通过 `compileLocal(source, options, { backend: 'v2' })` 或 `createLocalCompileSession({ backend: 'v2' })` 强制使用 JavaScript。若要让 Worker 包完全不含 Wasm 字节，从 `reactive-md/compiler/v2` 导入 `startCompilerV2Worker`。两条路径向 TypeScript 运行时交付同一格式的文档和诊断。浏览器和导出验证见[调度与回退](docs/development/compiler-v3-architecture-ch.md)。已发布包可能不同。
+
 [公开接口参考](docs/reference/public-api-ch.md)逐个列出全部入口、导出、CLI 命令、浏览器协议与编辑器包，并注明各自的详细用途。下表按任务归纳引擎子路径。
 
 每个子路径都是 ESM 入口，并带有自己的声明文件。按要做的事情选择；可选 peer 只出现在最后一列。
