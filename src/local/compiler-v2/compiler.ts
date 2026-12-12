@@ -296,7 +296,10 @@ function createSession(
       if (revision) work = unchangedWork(revision);
       else {
         mark?.('checkpoint-start');
-        const candidate = backend && canEditDocument && checked.strict && !original && !previous && !edit
+        // A failed document patch or a changed reference registry requires
+        // a full parse. Re-enter the V3 backend when there are no reusable
+        // checkpoints instead of rebuilding the entire Markdown tree in JS.
+        const candidate = backend && canEditDocument && checked.strict && !previous
           ? backend.initial(source.toString(), blockOptions) : undefined;
         if (candidate && 'nodes' in candidate) {
           mark?.('checkpointMs');
@@ -423,7 +426,7 @@ function createSession(
     const parsed = { nodes, diagnostics: [], syntaxNodes: previous.syntaxNodes, regionNodes: output.regionNodes };
     const text = source.toString();
     const patch = editDocumentSyntax(parsed, original.toString(), text, edit,
-      part => parseDocumentSyntax(part, checked), checked.maxSyntaxNodes);
+      part => parseDocumentSyntax(part, checked), checked.maxSyntaxNodes, !!backend);
     if (!patch) return;
     documentEditWork = text.length * 32;
     return compilePatch(text, patch, edit, profile);
@@ -512,7 +515,7 @@ function createSession(
           }
           if (documentSyntax) documentSyntax = materializeSyntax(documentSyntax);
           if (documentSyntax) {
-            const patch = editDocumentSyntax(documentSyntax.parsed, documentSyntax.source, text, edit, parse, checked.maxSyntaxNodes);
+            const patch = editDocumentSyntax(documentSyntax.parsed, documentSyntax.source, text, edit, parse, checked.maxSyntaxNodes, !!backend);
             if (patch) return compilePatch(text, patch, edit, !!profile, previousDocument);
           }
         }

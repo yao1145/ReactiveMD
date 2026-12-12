@@ -433,6 +433,11 @@ for (const newline of ['\n', '\r\n']) {
   assert.equal(checkEdits([source, title, source], undefined, 'streaming'), 0);
 }
 
+for (const ending of ['[a]: /x "ok"-', 'A [missing][ref]', 'Read https://example.com', 'Plain']) {
+  const first = '# Words\n\n' + control + '\n\n' + ending;
+  const next = first + '\n\n## Added\n\nLater';
+  checkEdits([first, next, next + '\n\nNew words.', next, next + '\n\n[ref]: /changed', first]);
+}
 const widthTrace = ['# Alpha', '# Alphaa', '# Alphab', '# Alphc', '# Alphcd', '# Q', '# Alphxy', '# Title'];
 assert.equal(checkEdits(widthTrace.map(text => text + '\n\nEnd.\n\n' + control)), widthTrace.length - 1);
 checkEdits(['1', '1.', '1. item', 'One.', 'One letter.', 'One.', '📚', '👨‍👩‍👦', '👨', 'One.']);

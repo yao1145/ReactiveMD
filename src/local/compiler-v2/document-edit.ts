@@ -428,10 +428,10 @@ export function relocateDocument(doc: LocalDocument, source: string, nodes: Loca
 
 export function editDocumentSyntax(
   parsed: ParsedLocal, before: string, source: string, edit: SourceEdit, parse: (source: string) => ParsedLocal,
-  maxNodes: number,
+  maxNodes: number, allowAppend = false,
 ): { parsed: ParsedLocal; start: number; end: number; spans: number } | undefined {
   const patch = editBlock(parsed.nodes, before, source, edit, parse, true);
-  if (!patch) return editWindow(parsed, before, source, edit, parse, maxNodes);
+  if (!patch) return editWindow(parsed, before, source, edit, parse, maxNodes, allowAppend);
   return { parsed: updateDocumentSyntax(parsed, patch.nodes, edit, source.length - before.length),
     start: patch.start, end: patch.end, spans: 1 };
 }
@@ -440,7 +440,7 @@ export function editDocumentSyntax(
 // Include both neighbours when an edit consumes the separator between them.
 function editWindow(
   parsed: ParsedLocal, before: string, source: string, edit: SourceEdit,
-  parse: (source: string) => ParsedLocal, maxNodes: number,
+  parse: (source: string) => ParsedLocal, maxNodes: number, allowAppend: boolean,
 ) {
   const { nodes, regionNodes, syntaxNodes } = parsed;
   if (regionNodes === undefined || syntaxNodes === undefined
@@ -459,6 +459,18 @@ function editWindow(
       end = left;
       break;
     }
+  }
+  // Appending plain blocks after a complete final paragraph cannot turn
+  // its unresolved links into references. Do not reparse that paragraph
+  // with an empty definition index; restart at the newly inserted blank.
+  const terminal = nodes.at(-1);
+  if (allowAppend && edit.from === before.length && edit.to === before.length
+    && terminal?.type === 'paragraph' && terminal.range.end === before.length
+    && terminal.id === 'local-' + (syntaxNodes - 1)
+    && terminal.children?.every(child => child.type === 'text' || child.type === 'link')
+    && !/[<>{}`]/.test(before.slice(terminal.range.start))
+    && /^(?:\r?\n){2}(?:#{1,6} )?[\p{L}\p{N}][\p{L}\p{M}\p{N} #.,!?\r\n]*$/u.test(source.slice(edit.from))) {
+    start = end = before.length;
   }
   if (end - start > 16384 || start === 0 && end === before.length) return;
   let first = nodes.findIndex(node => node.range.end > start);
