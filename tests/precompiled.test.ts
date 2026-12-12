@@ -97,6 +97,20 @@ describe('portable published IR', () => {
 });
 
 describe('progressive rendering boundaries', () => {
+  it('estimates the visual cost of nested panels and resolves a distant control', () => {
+    const panel = '<panel title="Rows">\n' + Array.from({length: 8}, (_, i) =>
+      '<input bind="field' + i + '" label="Field ' + i + '">').join('\n\n') + '\n</panel>';
+    const doc = compile(['# Count {{ qty }}', panel, ...Array.from({length: 68}, (_, i) =>
+      '## Section ' + i), '<slider bind="qty" label="Quantity" min="0" max="10" initial="3">'].join('\n\n')).document;
+    const deps = new Map(Object.entries(doc.dependencies!));
+    const first = indexProgressiveRoots(doc, deps, 720).first!;
+    expect(first.has(0)).toBe(true);
+    expect(first.has(1)).toBe(true);
+    expect(first.has(10)).toBe(false);
+    expect(first.has(doc.nodes.length - 1)).toBe(true);
+    expect(indexProgressiveRoots(doc, deps, 1440).first!.has(10)).toBe(true);
+  });
+
   it('keeps full static and server trees even when progression is requested', () => {
     for (const mode of ['static', 'interactive'] as const) {
       const markup = (progressive: boolean) =>

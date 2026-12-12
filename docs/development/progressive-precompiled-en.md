@@ -9,9 +9,9 @@ Use the features independently. Progressive rendering controls when React mounts
 <LocalReactiveDocument source={source} progressive />
 ```
 
-This is opt-in for the first interactive client mount with more than 48 roots. The renderer indexes global bindings and computations, estimates the first viewport in pages of 16 roots (at least two pages), and follows reads to their owning controls, even across pages. Unknown dependencies trigger full rendering. A large single container stays intact. Unknown source still requires a complete compile.
+This is opt-in for the first interactive client mount with more than 48 roots. The renderer indexes global bindings and computations, estimates viewport coverage from the window height, controls and nested content, and follows reads to their owning controls, even across pages. Unknown dependencies trigger full rendering. A large single container stays intact. Unknown source still requires a complete compile.
 
-Deferred pages reserve an estimated 52 px per root. IntersectionObserver prioritizes pages near the scroll target. Each frame adds one to eight pages depending on frame time, without recycling mounted controls. Anchor navigation, Tab, printing and source edits reveal the full document. For a host outline, call `article.dispatchEvent(new Event('rmd:reveal'))` before querying and measuring the destination. Static output, SSR, hydration and staticFirst keep the complete tree. Export from the document, never from a partially mounted preview.
+Deferred pages reserve an estimated 52 px per root. After a frame for the first viewport, React renders the rest in one interruptible transition. An IntersectionObserver triggers an immediate reveal if a gap enters view. Mounted controls keep their keys and runtime. Anchor navigation, Tab, printing and source edits reveal the full document. For a host outline, call `article.dispatchEvent(new Event('rmd:reveal'))` before querying and measuring the destination. Static output, SSR, hydration and staticFirst keep the complete tree. Export from the document, never from a partially mounted preview.
 
 ## Write and read .rmdc
 
