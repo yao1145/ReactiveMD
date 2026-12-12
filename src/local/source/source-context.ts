@@ -142,12 +142,19 @@ function computeFacts(source: string): SourceFacts {
   return { lines, maxMarkdownDepth,potentialDepth, fenceSpans };
 }
 
+export interface LexicalIndex {
+  readonly lineStarts: number[];
+  readonly delimiters: Uint32Array;
+}
+
 /** Compiler-private source index. Diagnostic line semantics remain LF-based. */
 export class SourceContext {
   private lineStartsValue: number[] | undefined;
   private logicalLines: number | undefined;
   private factsValue: SourceFacts | undefined;
-  constructor(readonly source: string) {}
+  constructor(readonly source: string, readonly lexical?: LexicalIndex) {
+    this.lineStartsValue = lexical?.lineStarts;
+  }
 
   get lineStarts(): number[] {
     if (this.lineStartsValue) return this.lineStartsValue;

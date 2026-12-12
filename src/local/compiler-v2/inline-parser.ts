@@ -5,6 +5,8 @@ import type { GreenNode } from './syntax';
 interface InlineOptions {
   markdownBreaks?: boolean;
   gfm?: boolean;
+  /** The caller has ruled out document-wide definitions and footnotes. */
+  isolated?: boolean;
 }
 
 interface Delimiter {
@@ -167,7 +169,7 @@ export function parseInline(text: string, start: number, end: number, options: I
       }
       if (current === '~') hasStrikethrough = true;
       else hasAttention = true;
-      if (hasAttention && hasStrikethrough) return;
+      if (hasAttention && hasStrikethrough && !options.isolated) return;
       flush(cursor);
       const closer = delimiterAt(text, cursor, to, start, end, current, pieces.length, interpolationEnd === cursor, options.gfm === true);
       while (closer.closes && closer.from < closer.to) {
@@ -255,12 +257,18 @@ export function parseInline(text: string, start: number, end: number, options: I
       // Destination escapes, nested labels, reference resolution and titles
       // remain with the document parser.
       const close = text.indexOf(']', cursor + 1);
+      if (options.isolated && (close < 0 || close >= end || text[close + 1] !== '(')
+        && !text.slice(cursor + 1, close < 0 ? end : close).includes('[')) {
+        cursor++;
+        continue;
+      }
       if (close < 0 || close + 3 > end || text[close + 1] !== '(') return;
       const stop = text.indexOf(')', close + 2);
       if (stop < 0 || stop >= end || text[cursor - 1] === '!') return;
       const label = text.slice(cursor + 1, close);
       const url = text.slice(close + 2, stop);
-      if (!/^[\p{L}\p{N} _*.,-]+$/u.test(label) || !/^[\p{L}\p{N}./:?=#%-]*$/u.test(url)) return;
+      if (!/^[\p{L}\p{N} _*.,、/-]+$/u.test(label) || !/^[\p{L}\p{N}./:?=#%-]*$/u.test(url)) return;
+      if (!options.isolated && /[、/]/.test(label)) return;
       const children = parseInline(text, cursor + 1, close, { ...options, gfm: false });
       if (!children) return;
       emit({ type: 'link', from: cursor, to: stop + 1, url, title: null, children });
@@ -295,6 +303,18 @@ export function parseInline(text: string, start: number, end: number, options: I
         pieces.push({ type: 'text', from, to, value: text.slice(newline, to) });
         cursor = plainStart = to;
       }
+      continue;
+    }
+    if (options.isolated && (current === ']' || (current === '<' || current === '&') && /\s/.test(next))) {
+      cursor++;
+      continue;
+    }
+    if (options.isolated && current === '<') {
+      const url = /^<(https?:\/\/[^\s<>\\&]+)>/i.exec(text.slice(cursor, end));
+      if (!url) return;
+      const to = cursor + url[0].length;
+      emit({ type: 'link', from: cursor, to, url: url[1], title: null,
+        children: [{ type: 'text', from: cursor + 1, to: to - 1, value: url[1] }] });
       continue;
     }
     if (current === '&') {

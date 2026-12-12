@@ -56,14 +56,22 @@ export function createCompilerV2Session(source: string, options?: LocalCompileOp
   return createSession(source, options, true);
 }
 
+export type InitialParser = (source: string, options: BlockOptions) => SyntaxRevision | ParsedLocal | undefined;
+
+interface ParserBackend {
+  initial: InitialParser;
+  document(): LocalParseSession;
+}
+
 /** Internal rendering session. The consumer treats every publication as immutable. */
 export function createCompilerV2SharedSession(
   source: string,
   options?: LocalCompileOptions,
   preview?: LocalSourcePhase,
   mark?: (stage: string) => void,
+  backend?: ParserBackend,
 ): CompilerV2Session {
-  return createSession(source, options, true, true, preview, mark);
+  return createSession(source, options, true, true, preview, mark, backend);
 }
 
 function createSession(
@@ -73,6 +81,7 @@ function createSession(
   shared = false,
   preview?: LocalSourcePhase,
   mark?: (stage: string) => void,
+  backend?: ParserBackend,
 ): CompilerV2Session {
   const checked = input === undefined
     ? defaultOptions ??= readLocalCompileOptions(undefined)
@@ -134,7 +143,7 @@ function createSession(
     };
   }
 
-  function compileDocument(profile: boolean): CompilerV2Result {
+  function compileDocument(profile: boolean, initialTree?: ParsedLocal): CompilerV2Result {
     if (documentResult) {
       const { work, result } = documentResult;
       return {
@@ -145,7 +154,7 @@ function createSession(
     }
     const text = invalidSource ? invalidSource.value : source.toString();
     const services = retain && checked.ok ? {
-      parser: documentParser ??= new LocalParseSession(),
+      parser: documentParser ??= backend?.document() ?? new LocalParseSession(),
       semantic: retainedSemantics ??= new LocalSemanticCache(),
     } : undefined;
     const collectPerformance = profile || options?.observer?.onTrace !== undefined;
@@ -154,7 +163,10 @@ function createSession(
       : preview && checked.ok && !checked.strict
         ? compileLocalRecoveringTracked(text, options, services, collectPerformance)
         : undefined;
-    const compiled = recovered ?? compileOptionsCheckedDocument(text, services?.parser);
+    const compiled = recovered ?? (initialTree && checked.ok ? {
+      result: compileLocalWithParser(text, options, checked, () => initialTree, semanticServices(), undefined, mark),
+      parsed: initialTree,
+    } : compileOptionsCheckedDocument(text, services?.parser));
     const published = plainCompiledData(compiled.result);
     const outcome: CompilerV2Result = {
       supported: true, result: published,
@@ -190,7 +202,13 @@ function createSession(
       if (revision) work = unchangedWork(revision);
       else {
         mark?.('checkpoint-start');
-        revision = parseRevision(source, blockOptions, previous, edit);
+        const candidate = backend && canEditDocument && checked.strict && !previous && !edit
+          ? backend.initial(source.toString(), blockOptions) : undefined;
+        if (candidate && 'nodes' in candidate) {
+          mark?.('checkpointMs');
+          return compileDocument(profile, candidate);
+        }
+        revision = candidate ?? parseRevision(source, blockOptions, previous, edit);
         mark?.('checkpointMs');
         work = revision.work;
       }

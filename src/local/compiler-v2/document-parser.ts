@@ -111,8 +111,15 @@ export interface ParsedLocal {
   diagnostics: Diagnostic[];
   /** Internal cumulative creation count, including discarded intermediates. */
   syntaxNodes?: number;
+  /** IDs below this boundary are reserved before root Markdown conversion. */
+  regionNodes?: number;
   /** Internal aggregate work over shielding and nested conversion calls. */
   work?: ParserWork;
+  /** Conservative facts collected as syntax nodes are allocated. */
+  hasAuthorOrDeclarations?: boolean;
+  /** There are authored nodes for the shared semantic pipeline to inspect. */
+  hasSemanticNodes?: boolean;
+  checkpointFacts?: { hasElse: boolean; hasLegacyFence: boolean; hasDisplayMath: boolean };
   versionDeclaration?: LocalVersionDeclaration;
   /** Declared theme name, when the leading declaration is valid. */
   theme?: string;

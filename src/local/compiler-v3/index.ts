@@ -1,0 +1,87 @@
+import { DEFAULT_MAX_LOCAL_SYNTAX_NODES, MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
+import { LocalParseSession } from '../parsing/parse-session';
+import { SourceContext, type LexicalIndex } from '../source/source-context';
+import { LocalCompileSession } from '../compiler-v2/compile-session';
+import { createCompilerV2SharedSession, type InitialParser } from '../compiler-v2/compiler';
+import { projectRevision } from './project';
+import { WasmParser, type Fallback } from './wasm';
+
+/** The full grammar consumes the same UTF-16 buffer for HTML, author
+ * blocks, nested Markdown and literal-range recovery. */
+class IndexedDocumentSession extends LocalParseSession {
+  private current?: SourceContext;
+
+  constructor(private readonly index: (source: string) => LexicalIndex) {
+    super();
+  }
+
+  override parse(...args: Parameters<LocalParseSession['parse']>) {
+    const source = args[0];
+    if (typeof source === 'string' && source.length <= MAX_LOCAL_DOCUMENT_LENGTH) {
+      if (this.current?.source !== source) this.current = new SourceContext(source, this.index(source));
+      args[2] = this.current;
+    }
+    return super.parse(...args);
+  }
+}
+
+/** Experimental opt-in session. The host can share a compiled module across documents. */
+export class CompilerV3Session extends LocalCompileSession {
+  private parser?: WasmParser;
+  private accepted = 0;
+  private indexed = 0;
+  private readonly fallbacks: Record<Fallback, number> = { context: 0, fence: 0, capacity: 0, projection: 0 };
+
+  constructor(module: WebAssembly.Module) {
+    super();
+    this.parser = new WasmParser(module);
+  }
+
+  /** Counts accepted block revisions, shared grammar indexes and rejected candidates independently. */
+  get backendStats() {
+    return { accepted: this.accepted, indexed: this.indexed, fallbacks: { ...this.fallbacks } };
+  }
+
+  private readonly initial: InitialParser = (source, options) => {
+    const records = this.parser!.parse(source);
+    if (typeof records === 'string') {
+      this.fallbacks[records]++;
+      return;
+    }
+    const revision = projectRevision(source, options, records);
+    if (!revision) {
+      this.fallbacks.projection++;
+      return;
+    }
+    if ((revision.syntaxNodes ?? 0) > DEFAULT_MAX_LOCAL_SYNTAX_NODES) {
+      this.fallbacks.capacity++;
+      // Let the shared budget check enter document parsing directly.
+      return 'nodes' in revision ? undefined : revision;
+    }
+    this.accepted++;
+    return revision;
+  };
+
+  protected override createParser: typeof createCompilerV2SharedSession = (source, options, preview, mark) =>
+    createCompilerV2SharedSession(source, options, preview, mark, {
+      initial: this.initial,
+      document: () => new IndexedDocumentSession(text => {
+        this.indexed++;
+        return this.parser!.index(text);
+      }),
+    });
+
+  override clear(): void {
+    super.clear();
+    this.parser?.clear();
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.parser = undefined;
+  }
+}
+
+export function createCompilerV3Session(module: WebAssembly.Module): CompilerV3Session {
+  return new CompilerV3Session(module);
+}

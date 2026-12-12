@@ -62,6 +62,7 @@ function stageTiming() {
 
 /** One checkpoint compile session per document, with separate streaming and final revisions. */
 export class LocalCompileSession implements LocalWorkerCompileSession {
+  protected createParser = createCompilerV2SharedSession;
   private final: Snapshot | undefined;
   private streaming: Snapshot | undefined;
   private disposed = false;
@@ -107,7 +108,7 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
       const timing: Snapshot['timing'] = {};
       snapshot = {
         source, key, observer, blocks: 0, timing,
-        parser: createCompilerV2SharedSession(source, adjusted, effective ?? 'final', stage => timing.mark?.(stage)),
+        parser: this.createParser(source, adjusted, effective ?? 'final', stage => timing.mark?.(stage)),
       };
     } else if (snapshot.source === source && snapshot.result?.ok) {
       const blocks = snapshot.blocks;

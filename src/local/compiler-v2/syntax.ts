@@ -92,9 +92,9 @@ export interface CheckpointNodeFacts {
 }
 
 /** Project source coordinates and compatibility IDs only at the existing semantic boundary. */
-export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, window?: {
+export function lowerSyntax(blocks: Sequence<GreenBlock> | FlatBlock[], hasLexical: boolean, window?: {
   firstSpan: number; from: number; to: number; firstId: number;
-}, markStatic = false, output?: { ownedAttrs?: Record<string, string>[]; facts: CheckpointNodeFacts }): LocalNode[] {
+}, markStatic = false, output?: { ownedAttrs?: Record<string, string>[]; facts: CheckpointNodeFacts; regionNodes?: number; syntaxNodes?: number }): LocalNode[] {
   let serial = window?.firstId ?? 0;
   const reserved = hasLexical ? new Map<GreenNode, LocalNode>() : undefined;
   const nextId = () => 'local-' + serial++;
@@ -179,7 +179,7 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, w
     if (isLexical(node)) reserved!.set(node, materialize(node, base));
   }
 
-  if (hasLexical) {
+  if (hasLexical && !Array.isArray(blocks)) {
     let start = 0;
     for (const block of sequenceItems(blocks)) {
       if (block.node && block.hasLexical) reserve(block.node, start);
@@ -187,9 +187,11 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, w
     }
   }
 
+  if (output) output.regionNodes = serial;
   let start = window?.from ?? 0;
   const result: LocalNode[] = [];
-  for (const block of sequenceItems(blocks, window?.firstSpan)) {
+  const items = Array.isArray(blocks) ? blocks : sequenceItems(blocks, window?.firstSpan);
+  for (const block of items) {
     if (window && start >= window.to) break;
     if (block.node) {
       const node = materialize(block.node, start);
@@ -198,5 +200,9 @@ export function lowerSyntax(blocks: Sequence<GreenBlock>, hasLexical: boolean, w
     }
     start += block.width;
   }
+  if (output) output.syntaxNodes = serial;
   return result;
 }
+
+/** One-shot, absolute-coordinate static roots need no checkpoint index. */
+export type FlatBlock = Pick<GreenBlock, 'node' | 'width'>;

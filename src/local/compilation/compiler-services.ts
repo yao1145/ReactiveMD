@@ -94,6 +94,8 @@ export interface LocalCompilerPlotMath {
 
 /** Optional execution goods for one compile; all fields are independent. */
 export interface LocalCompilerCoreServices {
+  /** Build-time identity of a lazy parser assembly for the macro compatibility key. */
+  parserCapabilities?: readonly string[];
   parser?: LocalCompilerParserService;
   /** The checkpoint parser owns a new, uniquely numbered node graph. */
   ownedCheckpointNodes?: boolean;

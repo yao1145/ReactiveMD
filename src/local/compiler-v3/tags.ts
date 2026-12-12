@@ -1,0 +1,96 @@
+import type { BlockOptions } from '../compiler-v2/block-parser';
+import { componentTag, type ComponentTag } from '../compiler-v2/component-tags';
+import type { ParsedLocal } from '../compiler-v2/document-parser';
+import { parseInline, type InlineOptions } from './references';
+import { shiftNodes, type GreenNode } from '../compiler-v2/syntax';
+import { SOURCE_REVISION } from '../parsing/source-revision';
+import { standaloneTheme, themeNameFrom, themeTagAt } from '../parsing/theme-declaration';
+import { LOCAL_SYNTAX_VERSION } from '../types';
+
+export interface Prologue extends Pick<ParsedLocal, 'versionDeclaration' | 'theme' | 'themeRange'> {
+  reserved: number;
+}
+
+export function readHeader(source: string, start: number, end: number, header: Prologue): boolean {
+  if (source.startsWith('<!--', start)) {
+    const value = source.slice(start, end).trimEnd();
+    if (!value.endsWith('-->') || value.indexOf('-->') !== value.length - 3 || value.startsWith('<!-->')) return false;
+    const match = SOURCE_REVISION.exec(value);
+    if (match) {
+      if (header.versionDeclaration || header.theme || match[1] !== LOCAL_SYNTAX_VERSION
+        || match[2] && match[2] !== 'macros' || end < source.length && !/^\r?\n/.test(source.slice(end, end + 2))) return false;
+      header.versionDeclaration = { version: match[1], range: { start, end: start + value.length },
+        ...(match[2] ? { features: ['macros'] } : {}) };
+    } else if (/reactive-md/i.test(value)) return false;
+  } else {
+    const tag = themeTagAt(source, start, end);
+    if (!tag || header.theme || tag.closing || !standaloneTheme(source, tag)) return false;
+    const theme = themeNameFrom(tag.rest);
+    if (!theme.name) return false;
+    header.theme = theme.name;
+    header.themeRange = { start, end: tag.end };
+  }
+  header.reserved++;
+  return true;
+}
+
+function paired(text: string, at: number, tag: ComponentTag, options: InlineOptions, inline: boolean) {
+  const start = at + tag.end;
+  const closeAt = text.indexOf('<', start);
+  if (closeAt < 0) return;
+  const close = componentTag(text.slice(closeAt), true);
+  if (!close?.closing || close.name !== tag.name) return;
+  const value = text.slice(start, closeAt);
+  if (/^[ \t>#]|^[-+*](?:\s|$)|^\d+[.)](?:\s|$)|[\r\n]|^(\x60{3}|~{3}|\$\$)/.test(value)
+    || /^([*_-])(?:[ \t]*\1){2,}[ \t]*$/.test(value)) return;
+  if (options.labels?.size && value.includes('[')) return;
+  const content = parseInline(value, 0, value.replace(/[ \t]+$/, '').length, options);
+  if (!content) return;
+  const body = shiftNodes(content, start);
+  const children = inline || !body.length ? body : [
+    { type: 'paragraph' as const, from: start, to: closeAt, children: body },
+  ];
+  const node: GreenNode = { type: 'component', name: tag.name, attrs: tag.attrs, lexical: true,
+    from: at, to: closeAt + close.end, children, discardedParagraph: inline && children.length > 0 };
+  return node;
+}
+
+export function singleLineComponent(text: string, options: BlockOptions): GreenNode | undefined {
+  const tag = componentTag(text, true);
+  if (!tag || tag.closing || tag.selfClosing) return;
+  const schema = options.components.get(tag.name);
+  const inline = schema?.form === 'inline';
+  if ((!inline && schema?.form !== 'container') || schema?.structure.rule === 'raw-body') return;
+  const result = paired(text, 0, tag, options, inline);
+  if (!result || !/^[ \t]*$/.test(text.slice(result.to))) return;
+  if (inline) return { type: 'paragraph', from: 0, to: text.length, children: [result] };
+  return result;
+}
+
+export function inlineComponents(text: string, options: BlockOptions): GreenNode[] | undefined {
+  const nodes: GreenNode[] = [];
+  let offset = 0;
+  while (offset < text.length) {
+    const at = text.indexOf('<', offset);
+    const prose = text.slice(offset, at < 0 ? text.length : at);
+    // Delimiters spanning a component need the full document grammar.
+    if (/[\x60$\\\[\]]/.test(prose) || /[\r\n]$/.test(prose)) return;
+    if (/[*_~]/.test(prose)) {
+      // Only closed, whitespace-separated spans are independent of the
+      // neighbouring inline component's punctuation and attention rules.
+      const plain = prose.replace(/(?:^|\s)(\*\*|__|~~|\*|_)[\p{L}\p{N} .-]+\1(?=\s|$)/gu, ' ');
+      if (/[*_~]/.test(plain) || (at >= 0 && !/\s$/.test(prose)) || (offset && !/^\s/.test(prose))) return;
+    }
+    const children = parseInline(prose, 0, prose.length, options);
+    if (!children) return;
+    nodes.push(...shiftNodes(children, offset));
+    if (at < 0) break;
+    const tag = componentTag(text.slice(at), true);
+    if (!tag || tag.closing || tag.selfClosing || options.components.get(tag.name)?.form !== 'inline') return;
+    const component = paired(text, at, tag, options, true);
+    if (!component) return;
+    nodes.push(component);
+    offset = component.to;
+  }
+  return nodes;
+}

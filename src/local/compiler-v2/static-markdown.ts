@@ -55,13 +55,28 @@ export class StaticMarkdownPublisher {
     } else {
       nodes = lowerSyntax(tree, false, undefined, shared);
     }
+    const result = this.publish(source, nodes, syntaxNodes);
+    if (shared) {
+      // A static document has no runtime slots. With the same canonical ID set,
+      // the runtime can adopt new node values without reconstructing its state.
+      if (before && previous && previous.syntaxNodes === syntaxNodes) {
+        inheritPresentationRevision(before.document, result.document);
+      } else {
+        markPresentationRevision(result.document, false);
+      }
+      this.snapshots.set(revision, result);
+    }
+    return result;
+  }
+
+  publish(source: string, nodes: LocalDocument['nodes'], syntaxNodes: number): Success {
     if (syntaxNodes !== this.nodeCount) {
       const dependencies: Record<string, readonly string[]> = {};
       for (let index = 0; index < syntaxNodes; index++) dependencies['local-' + index] = empty;
       this.dependencies = Object.freeze(dependencies);
       this.nodeCount = syntaxNodes;
     }
-    const result: Success = {
+    return {
       ok: true,
       document: {
         syntax: 'local',
@@ -79,16 +94,5 @@ export class StaticMarkdownPublisher {
       },
       diagnostics: [],
     };
-    if (shared) {
-      // A static document has no runtime slots. With the same canonical ID set,
-      // the runtime can adopt new node values without reconstructing its state.
-      if (before && previous && previous.syntaxNodes === syntaxNodes) {
-        inheritPresentationRevision(before.document, result.document);
-      } else {
-        markPresentationRevision(result.document, false);
-      }
-      this.snapshots.set(revision, result);
-    }
-    return result;
   }
 }

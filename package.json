@@ -52,6 +52,8 @@
   "scripts": {
     "dev:lib": "vite build --config vite.lib.config.ts --watch",
     "build": "npm run typecheck && npm run build:lib",
+    "build:compiler-v3": "cargo build --locked --release --target wasm32-unknown-unknown --manifest-path compiler-v3/Cargo.toml && node scripts/build-compiler-v3.mjs",
+    "test:compiler-v3": "npm run build:compiler-v3 && node scripts/verify-compiler-v3.mjs",
     "build:lib": "vite build --config vite.lib.config.ts && vite build --config vite.minimal.config.ts && vite build --config vite.build.config.ts && npm run build:standalone && tsc -p tsconfig.lib.json && node scripts/finalize-declarations.mjs",
     "build:standalone": "vite build --config vite.standalone.config.ts",
     "typecheck": "tsc --noEmit",

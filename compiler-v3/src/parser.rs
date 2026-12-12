@@ -1,0 +1,679 @@
+// Every top-level record spans [start, next). Its node excludes the final
+// line ending. Interpolation records immediately follow their owning block.
+#[repr(C)]
+pub struct Record {
+    kind: Kind,
+    start: u32,
+    end: u32,
+    next: u32,
+    body_start: u32,
+    body_end: u32,
+    argument: u32,
+}
+
+#[repr(u32)]
+enum Kind {
+    Blank = 0,
+    TextBlock = 1,
+    InlineBlock = 2,
+    Code = 3,
+    Tag = 4,
+    Rule = 5,
+    Interpolation = 6,
+    List = 7,
+    Quote = 8,
+    Item = 9,
+    Table = 10,
+    Cell = 11,
+    Math = 12,
+    Definition = 13,
+    IndentedCode = 14,
+}
+
+pub enum Fallback {
+    Context = 1,
+    Fence = 2,
+    Capacity = 3,
+}
+
+type Result<T> = std::result::Result<T, Fallback>;
+
+// At most one blank run between consecutive blocks. Keep speculative
+// allocation bounded even for an input made entirely of tiny delimiters.
+const MAX_RECORDS: usize = 20_001;
+
+fn push(records: &mut Vec<Record>, record: Record) -> Result<()> {
+    if records.len() == MAX_RECORDS {
+        return Err(Fallback::Capacity);
+    }
+    records.push(record);
+    Ok(())
+}
+
+fn ascii(unit: u16) -> u8 {
+    u8::try_from(unit).unwrap_or(0xff)
+}
+
+fn space(unit: u16) -> bool {
+    matches!(ascii(unit), b' ' | b'\t')
+}
+
+fn trim_end(source: &[u16], start: usize, mut end: usize) -> usize {
+    while end > start && space(source[end - 1]) {
+        end -= 1;
+    }
+    end
+}
+
+#[derive(Clone, Copy)]
+struct Line {
+    start: usize,
+    end: usize,
+    next: usize,
+}
+
+impl Line {
+    fn read(source: &[u16], start: usize) -> Self {
+        let mut end = start;
+        while end < source.len() && !matches!(source[end], 10 | 13) {
+            end += 1;
+        }
+        let next = match source.get(end) {
+            Some(13) if source.get(end + 1) == Some(&10) => end + 2,
+            Some(_) => end + 1,
+            None => end,
+        };
+        Self { start, end, next }
+    }
+
+    fn record(self, kind: Kind) -> Record {
+        Record {
+            kind,
+            start: self.start as u32,
+            end: self.end as u32,
+            next: self.next as u32,
+            body_start: self.start as u32,
+            body_end: self.end as u32,
+            argument: 0,
+        }
+    }
+}
+
+fn run(text: &[u16], marker: u16) -> usize {
+    text.iter().take_while(|&&c| c == marker).count()
+}
+
+fn fence(source: &[u16], open: Line, width: usize) -> Result<Record> {
+    let marker = source[open.start];
+    let info = &source[open.start + width..open.end];
+    // The shared block grammar's fence regexp ends before JS line separators.
+    if info.iter().any(|&unit| matches!(unit, 0x2028 | 0x2029))
+        || (marker == 96 && info.contains(&marker))
+        || info.iter().any(|&c| matches!(ascii(c), b'&' | b'\\'))
+    {
+        return Err(Fallback::Fence);
+    }
+    let mut offset = open.next;
+    let mut body_end = offset;
+    while offset < source.len() {
+        let line = Line::read(source, offset);
+        let text = &source[offset..line.end];
+        let indent = run(text, 32);
+        if indent <= 3 {
+            let count = run(&text[indent..], marker);
+            if count >= width && text[indent + count..].iter().copied().all(space) {
+                let mut code = line.record(Kind::Code);
+                code.start = open.start as u32;
+                code.body_start = open.next as u32;
+                code.body_end = body_end as u32;
+                code.argument = (open.start + width) as u32;
+                return Ok(code);
+            }
+        }
+        body_end = line.end;
+        offset = line.next;
+    }
+    Err(Fallback::Fence)
+}
+
+fn interpolation_end(source: &[u16], mut at: usize, end: usize) -> Option<usize> {
+    let mut quote = None;
+    while at + 1 < end {
+        let ch = ascii(source[at]);
+        if let Some(delimiter) = quote {
+            if ch == b'\\' {
+                at += 1;
+            } else if ch == delimiter {
+                quote = None;
+            }
+        } else if matches!(ch, b'\'' | b'"') {
+            quote = Some(ch);
+        } else if ch == b'}' && source[at + 1] == 125 {
+            return Some(at + 2);
+        }
+        at += 1;
+    }
+    None
+}
+
+fn possible_url(text: &[u16]) -> bool {
+    match ascii(text[0]) {
+        b':' => text.starts_with(&[58, 47, 47]),
+        b'w' | b'W' => text.get(3) == Some(&46)
+            && text[1..3].iter().all(|&c| ascii(c).eq_ignore_ascii_case(&b'w')),
+        _ => false,
+    }
+}
+
+fn text_block(
+    source: &[u16],
+    records: &mut Vec<Record>,
+    line: Line,
+    start: usize,
+    end: usize,
+    depth: usize,
+) -> Result<()> {
+    let owner = records.len();
+    let mut block = line.record(Kind::TextBlock);
+    block.body_start = start as u32;
+    block.body_end = end as u32;
+    block.argument = depth as u32;
+    push(records, block)?;
+    let mut at = start;
+    while at < end {
+        let ch = ascii(source[at]);
+        if ch == b'{' && at + 1 < end && source[at + 1] == 123 {
+            let stop = interpolation_end(source, at + 2, end).ok_or(Fallback::Context)?;
+            let token = Line {
+                start: at,
+                end: stop,
+                next: stop,
+            };
+            push(records, token.record(Kind::Interpolation))?;
+            at = stop;
+            continue;
+        }
+        if possible_url(&source[at..end])
+            || matches!(
+                ch,
+                0 | b'*'
+                    | b'_'
+                    | b'~'
+                    | 96
+                    | b'$'
+                    | b'\\'
+                    | b'['
+                    | b']'
+                    | b'<'
+                    | b'&'
+                    | b'@'
+                    | b'\r'
+                    | b'\n'
+            )
+        {
+            // A delimiter may bind across an interpolation. Delegate the
+            // entire inline range, including any tokens already scanned.
+            records.truncate(owner + 1);
+            records[owner].kind = Kind::InlineBlock;
+            break;
+        }
+        at += 1;
+    }
+    Ok(())
+}
+
+fn heading(text: &[u16]) -> usize {
+    let depth = run(text, 35);
+    if (1..=6).contains(&depth) && (depth == text.len() || space(text[depth])) {
+        depth
+    } else {
+        0
+    }
+}
+
+fn rule(text: &[u16]) -> bool {
+    let marker = text[0];
+    if !matches!(ascii(marker), b'*' | b'-' | b'_') {
+        return false;
+    }
+    let mut markers = 0;
+    for &unit in text {
+        if unit == marker {
+            markers += 1;
+        } else if !space(unit) {
+            return false;
+        }
+    }
+    markers >= 3
+}
+
+fn item_marker(text: &[u16]) -> Option<(usize, u16)> {
+    let digits = text
+        .iter()
+        .take_while(|&&c| ascii(c).is_ascii_digit())
+        .count();
+    let marker = *text.get(digits)?;
+    let matched = match digits {
+        0 => matches!(marker, 42 | 43 | 45),
+        1..=9 => matches!(marker, 41 | 46),
+        _ => false,
+    };
+    (matched && text.get(digits + 1).is_none_or(|&ch| space(ch))).then_some((digits + 1, marker))
+}
+
+fn line_group(
+    source: &[u16],
+    records: &mut Vec<Record>,
+    first: Line,
+    marker: u16,
+) -> Result<usize> {
+    let quote = marker == 62;
+    let mut quote_depth = 0;
+    let mut line = first;
+    let owner = records.len();
+    push(
+        records,
+        first.record(if quote { Kind::Quote } else { Kind::List }),
+    )?;
+    loop {
+        let text = &source[line.start..line.end];
+        let mut body;
+        let mut checked = 0;
+        if quote {
+            body = line.start;
+            let mut depth = 0;
+            while body < line.end && source[body] == 62 {
+                body += 1;
+                depth += 1;
+                if body < line.end && space(source[body]) {
+                    body += 1;
+                }
+            }
+            // A changing prefix can end a paragraph or start a lazy continuation.
+            if depth > 32 || (quote_depth != 0 && quote_depth != depth) {
+                return Err(Fallback::Context);
+            }
+            quote_depth = depth;
+            checked = depth;
+        } else {
+            let (width, _) = item_marker(text).ok_or(Fallback::Context)?;
+            if text.get(width) != Some(&32) {
+                return Err(Fallback::Context);
+            }
+            body = line.start + width + 1;
+            let value = &source[body..line.end];
+            if let [91, ch @ (32 | 88 | 120), 93, 32, ..] = value {
+                checked = if *ch == 32 { 1 } else { 2 };
+                body += 4;
+            }
+        }
+        let value = &source[body..line.end];
+        if value.is_empty()
+            || definition(value)
+            || contextual(value)
+            || rule(value)
+            || heading(value) > 0
+            || value[0] == 60
+            || matches!(value[0], 96 | 126) && run(value, value[0]) >= 3
+        {
+            return Err(Fallback::Context);
+        }
+        let mut part = line.record(Kind::Item);
+        part.body_start = body as u32;
+        // An unindented continuation belongs to the open item's paragraph.
+        while !quote && line.next < source.len() {
+            let next = Line::read(source, line.next);
+            let tail = &source[next.start..next.end];
+            if tail.is_empty() || contextual(tail) || rule(tail) || heading(tail) > 0
+                || matches!(tail[0], 60 | 45 | 96 | 126) || tail.contains(&124) {
+                break;
+            }
+            line = next;
+            part.end = line.end as u32;
+            part.next = line.next as u32;
+        }
+        part.body_end = trim_end(source, body, line.end) as u32;
+        part.argument = checked;
+        push(records, part)?;
+        if line.next == source.len() {
+            break;
+        }
+        let next = Line::read(source, line.next);
+        let tail = &source[next.start..next.end];
+        let same = |t: &[u16]| {
+            if quote {
+                t.first() == Some(&62)
+            } else {
+                item_marker(t).is_some_and(|(_, ch)| ch == marker)
+            }
+        };
+        if tail.iter().copied().all(space) {
+            if !quote {
+                let mut after = next.next;
+                while after < source.len() {
+                    let following = Line::read(source, after);
+                    let t = &source[after..following.end];
+                    if !t.iter().copied().all(space) {
+                        if space(t[0]) || same(t) {
+                            return Err(Fallback::Context);
+                        }
+                        break;
+                    }
+                    after = following.next;
+                }
+            }
+            break;
+        }
+        if rule(tail) || heading(tail) > 0 || tail[0] == 60 {
+            break;
+        }
+        if !same(tail) {
+            if item_marker(tail).is_some() || tail[0] == 62 {
+                break;
+            }
+            return Err(Fallback::Context);
+        }
+        line = next;
+    }
+    records[owner].end = line.end as u32;
+    records[owner].next = line.next as u32;
+    records[owner].argument = (records.len() - owner - 1) as u32;
+    Ok(line.next)
+}
+
+fn table_row(
+    source: &[u16],
+    records: &mut Vec<Record>,
+    line: Line,
+    delimiter: bool,
+) -> Result<usize> {
+    if source[line.start] != 124 || source[line.end - 1] != 124 {
+        return Err(Fallback::Context);
+    }
+    let mut left = line.start;
+    let mut count = 0;
+    let mut at = left + 1;
+    while at < line.end {
+        if source[at] == 92 {
+            at += 2;
+            continue;
+        }
+        if source[at] == 124 {
+            let mut start = left + 1;
+            while start < at && space(source[start]) {
+                start += 1;
+            }
+            let end = trim_end(source, start, at);
+            let mut cell = Line {
+                start: left,
+                end: at + usize::from(at + 1 == line.end),
+                next: at + 1,
+            }
+            .record(Kind::Cell);
+            cell.body_start = start as u32;
+            cell.body_end = end as u32;
+            let value = &source[start..end];
+            if delimiter {
+                let l = value.first() == Some(&58);
+                let r = value.last() == Some(&58);
+                if value.len() <= usize::from(l) + usize::from(r)
+                    || !value[usize::from(l)..value.len() - usize::from(r)]
+                        .iter()
+                        .all(|&c| c == 45)
+                {
+                    return Err(Fallback::Context);
+                }
+                cell.argument = u32::from(l) + 2 * u32::from(r);
+            } else if value.starts_with(&[123, 123])
+                && !value.contains(&92)
+                && interpolation_end(source, start + 2, end) == Some(end)
+            {
+                cell.argument = 6; // A complete, unescaped interpolation.
+            } else if value.len() >= 3 && value[0] == 96 && value[value.len() - 1] == 96
+                && !value[1..value.len() - 1].iter().any(|&c| matches!(c, 0 | 92 | 96))
+                && !(value[1] == 32 && value[value.len() - 2] == 32) {
+                cell.argument = 5; // Single code span without normalization.
+            } else if !value.iter().enumerate().any(|(i, &c)| {
+                matches!(ascii(c), 0 | b'*' | b'_' | b'~' | 96 | b'$' | b'\\' | b'[' | b']'
+                    | b'<' | b'&' | b'@' | b'{') || possible_url(&value[i..])
+            }) {
+                cell.argument = 4; // Literal text.
+            }
+            push(records, cell)?;
+            count += 1;
+            left = at;
+        }
+        at += 1;
+    }
+    if count == 0 || left + 1 != line.end {
+        return Err(Fallback::Context);
+    }
+    Ok(count)
+}
+
+fn table(source: &[u16], records: &mut Vec<Record>, first: Line) -> Result<usize> {
+    let owner = records.len();
+    push(records, first.record(Kind::Table))?;
+    let cols = table_row(source, records, first, false)?;
+    let mut line = Line::read(source, first.next);
+    if line.start == line.end || table_row(source, records, line, true)? != cols {
+        return Err(Fallback::Context);
+    }
+    records[owner].body_start = line.start as u32;
+    records[owner].body_end = line.next as u32;
+    while line.next < source.len() {
+        let next = Line::read(source, line.next);
+        let text = &source[next.start..next.end];
+        if text.iter().copied().all(space) || text[0] == 60 || heading(text) > 0 || rule(text)
+            || matches!(text[0], 96 | 126) && run(text, text[0]) >= 3 {
+            break;
+        }
+        if table_row(source, records, next, false)? != cols {
+            return Err(Fallback::Context);
+        }
+        line = next;
+    }
+    records[owner].end = line.end as u32;
+    records[owner].next = line.next as u32;
+    records[owner].body_end = (records[owner].body_end).min(line.end as u32);
+    records[owner].argument = cols as u32;
+    Ok(line.next)
+}
+
+fn display_math(source: &[u16], first: Line) -> Result<Record> {
+    let mut line = first;
+    let mut at = first.start + 2;
+    let close = if source[first.start] == 92 { [92, 93] } else { [36, 36] };
+    loop {
+        while at + 1 < line.end {
+            if source[at..].starts_with(&close) {
+                if !source[at + 2..line.end].iter().copied().all(space) || at - first.start > 50_002
+                {
+                    return Err(Fallback::Context);
+                }
+                let mut record = line.record(Kind::Math);
+                record.start = first.start as u32;
+                record.body_start = (first.start + 2) as u32;
+                record.body_end = at as u32;
+                return Ok(record);
+            }
+            at += if source[at] == 92 { 2 } else { 1 };
+        }
+        if line.next == source.len() {
+            return Err(Fallback::Context);
+        }
+        line = Line::read(source, line.next);
+        at = line.start;
+    }
+}
+
+fn contextual(text: &[u16]) -> bool {
+    if space(text[0]) || text[0] == 0xfeff || text[0] == 124 {
+        return true;
+    }
+    match ascii(text[0]) {
+        b'>' | b'=' => true,
+        b'*' | b'-' | b'+' => text.len() == 1 || space(text[1]),
+        b'$' => text.get(1) == Some(&36),
+        b'0'..=b'9' => {
+            let digits = text
+                .iter()
+                .take_while(|&&c| ascii(c).is_ascii_digit())
+                .count();
+            digits <= 9
+                && matches!(text.get(digits), Some(41 | 46))
+                && (digits + 1 == text.len() || space(text[digits + 1]))
+        }
+        _ => false,
+    }
+}
+
+// Preserve raw line endings; the adapter removes exactly four spaces on
+// each content line. Leave tab expansion and ambiguous continuations to
+// the shared document grammar. Trailing blank lines belong to the next run.
+fn indented_code(source: &[u16], first: Line) -> Result<Record> {
+    let mut end = first;
+    let mut at = first.next;
+    while at < source.len() {
+        let line = Line::read(source, at);
+        let text = &source[at..line.end];
+        if !text.is_empty() {
+            if text.iter().copied().all(space) {
+                return Err(Fallback::Context);
+            }
+            if !text.starts_with(&[32; 4]) {
+                if space(text[0]) {
+                    return Err(Fallback::Context);
+                }
+                break;
+            }
+            end = line;
+        }
+        at = line.next;
+    }
+    let mut code = end.record(Kind::IndentedCode);
+    code.start = first.start as u32;
+    code.body_start = (first.start + 4) as u32;
+    Ok(code)
+}
+
+// A definition is a candidate only at a block boundary. The adapter
+// validates labels, destinations, titles, nesting and document-wide use.
+fn definition(text: &[u16]) -> bool {
+    text.first() == Some(&91) && text.windows(2).any(|pair| pair == [93, 58])
+}
+
+pub fn parse(source: &[u16], records: &mut Vec<Record>) -> Result<()> {
+    let mut offset = 0;
+    if source.first() == Some(&0xfeff) {
+        push(records, Line { start: 0, end: 1, next: 1 }.record(Kind::Blank))?;
+        offset = 1;
+    }
+    while offset < source.len() {
+        let mut line = Line::read(source, offset);
+        let text = &source[offset..line.end];
+        if text.iter().copied().all(space) {
+            while line.next < source.len() {
+                let next = Line::read(source, line.next);
+                if !source[next.start..next.end].iter().copied().all(space) {
+                    break;
+                }
+                line.end = next.end;
+                line.next = next.next;
+            }
+            push(records, line.record(Kind::Blank))?;
+        } else if text.starts_with(&[32; 4]) {
+            let code = indented_code(source, line)?;
+            line.next = code.next as usize;
+            push(records, code)?;
+        } else if definition(text) {
+            let next = Line::read(source, line.next);
+            let tail = &source[next.start..next.end];
+            if !tail.iter().copied().all(space) && !definition(tail) {
+                return Err(Fallback::Context);
+            }
+            push(records, line.record(Kind::Definition))?;
+        } else if text[0] == 60 {
+            push(records, line.record(Kind::Tag))?;
+        } else if matches!(text[0], 96 | 126) && run(text, text[0]) >= 3 {
+            let code = fence(source, line, run(text, text[0]))?;
+            line.next = code.next as usize;
+            push(records, code)?;
+        } else if rule(text) {
+            push(records, line.record(Kind::Rule))?;
+        } else if text[0] == 124 {
+            line.next = table(source, records, line)?;
+        } else if text[0] == 62 {
+            line.next = line_group(source, records, line, 62)?;
+        } else if let Some((_, marker)) = item_marker(text) {
+            line.next = line_group(source, records, line, marker)?;
+        } else if text.starts_with(&[36, 36]) || text.starts_with(&[92, 91]) {
+            let math = display_math(source, line)?;
+            line.next = math.next as usize;
+            push(records, math)?;
+        } else if heading(text) > 0 {
+            let depth = heading(text);
+            let mut start = offset + depth;
+            while start < line.end && space(source[start]) {
+                start += 1;
+            }
+            let mut end = trim_end(source, start, line.end);
+            let mut hashes = end;
+            while hashes > start && source[hashes - 1] == 35 {
+                hashes -= 1;
+            }
+            if hashes == start || (hashes < end && space(source[hashes - 1])) {
+                end = trim_end(source, start, hashes);
+            }
+            text_block(source, records, line, start, end, depth)?;
+        } else {
+            if contextual(text) {
+                return Err(Fallback::Context);
+            }
+            let mut depth = 0;
+            let mut content_end = line.end;
+            let mut previous_pipe = text.contains(&124);
+            while line.next < source.len() {
+                let next = Line::read(source, line.next);
+                let tail = &source[next.start..next.end];
+                if tail.is_empty()
+                    || tail.iter().copied().all(space)
+                    || heading(tail) > 0
+                    || tail[0] == 60
+                {
+                    break;
+                }
+                if tail.starts_with(&[92, 91]) || matches!(tail[0], 96 | 126) && run(tail, tail[0]) >= 3 {
+                    break;
+                }
+                let underline = trim_end(source, next.start, next.end) - next.start;
+                if matches!(tail[0], 45 | 61) && run(tail, tail[0]) == underline {
+                    depth = if tail[0] == 61 { 1 } else { 2 };
+                    line.end = next.end;
+                    line.next = next.next;
+                    break;
+                }
+                let pipe = tail.contains(&124);
+                if contextual(tail) || rule(tail) || tail[0] == 45
+                    || pipe && (previous_pipe
+                        || source[next.next..Line::read(source, next.next).end].contains(&124)) {
+                    return Err(Fallback::Context);
+                }
+                previous_pipe = pipe;
+                content_end = next.end;
+                line.end = next.end;
+                line.next = next.next;
+            }
+            text_block(
+                source,
+                records,
+                line,
+                offset,
+                trim_end(source, offset, content_end),
+                depth,
+            )?;
+        }
+        offset = line.next;
+    }
+    Ok(())
+}

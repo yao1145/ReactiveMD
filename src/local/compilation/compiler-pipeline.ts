@@ -469,7 +469,7 @@ function compileParsedLocal(
     html: optionCheck.html,
     embedding: optionCheck.embedding,
     markdownBreaks: optionCheck.markdownBreaks,
-    parser: Object.keys(optionCheck.capabilities).sort(),
+    parser: services?.parserCapabilities ?? Object.keys(optionCheck.capabilities).sort(),
   })) : undefined;
   const document: LocalDocument = {
     syntax: 'local',

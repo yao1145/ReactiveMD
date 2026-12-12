@@ -125,6 +125,26 @@ export function createRegionScanner({
   work, streaming, rawCloseCache, ensureDepth, parseMarkdown, node, codeRanges, recoveryRanges, recoveries,
   rootMathLiterals, rootDefinitionRanges, error, warning, headers, scanner, convert,
 }: RegionScannerOptions) {
+  const delimiters = sourceContext.lexical?.delimiters;
+  let delimiter = 0;
+  function proseEnd(at: number): number {
+    if (!delimiters) {
+      PROSE_RUN.lastIndex = at;
+      return PROSE_RUN.test(source) ? PROSE_RUN.lastIndex : at;
+    }
+    // Nested regions and recovery can revisit an earlier range.
+    if (delimiter && delimiters[delimiter - 1] >= at) {
+      let low = 0, high = delimiter;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (delimiters[mid] < at) low = mid + 1;
+        else high = mid;
+      }
+      delimiter = low;
+    }
+    while (delimiter < delimiters.length && delimiters[delimiter] < at) delimiter++;
+    return delimiters[delimiter] ?? source.length;
+  }
   const {
     tagAt, scanTag, htmlLiteralEnd, beginsLine, footnoteLabelAt, definitionLabelAt,
     htmlTagAt, htmlCloseEnd, selectHtmlAttributes, buildHtmlNode, protectedEnd,
@@ -375,10 +395,10 @@ export function createRegionScanner({
       }
       // Ordinary prose cannot start a token, but Markdown ranges may start
       // within it (for example, indented code or a quoted footnote definition).
-      PROSE_RUN.lastIndex = i;
-      if (PROSE_RUN.test(source)) {
+      const prose = proseEnd(i);
+      if (prose > i) {
         const definitionStart = regionDefinitions[definitionIndex]?.start ?? end;
-        i = Math.min(PROSE_RUN.lastIndex, end, nextCode?.start ?? end,
+        i = Math.min(prose, end, nextCode?.start ?? end,
           recovery?.start ?? end, definitionStart > i ? definitionStart : end);
         continue;
       }
