@@ -313,13 +313,14 @@ try {
     for (let i = 0; i < rounds; i++) {
       for (const name of i % 2 ? ['external', 'embedded'] : ['embedded', 'external']) {
         const page = await browser.newPage();
-        let download;
+        // Chromium may report identical requestStart, responseStart and
+        // responseEnd for a module Worker. responseEnd is already relative
+        // to startTime; this measures the whole request including queueing.
+        let workerRequestMs;
         page.on('requestfinished', request => {
           if (!request.url().endsWith('/compiler.js')) return;
-          const network = request.timing();
-          if (network.responseEnd >= network.requestStart && network.requestStart >= 0) {
-            download = network.responseEnd - network.requestStart;
-          }
+          const { responseEnd } = request.timing();
+          if (responseEnd > 0) workerRequestMs = responseEnd;
         });
         await page.goto('http://127.0.0.1:' + server.address().port + '/bench-' + name);
         const timing = await page.evaluate(async () => {
@@ -338,7 +339,15 @@ try {
           await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0);
           timing.fcp = await page.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0].startTime);
         }
-        if (download !== undefined) timing.workerDownloadMs = download;
+        if (workerRequestMs !== undefined) timing.workerRequestMs = workerRequestMs;
+        // Measure the transfer separately so that it cannot warm the actual
+        // worker or contaminate first paint, DOM or interaction samples.
+        timing.scriptFetchMs = await page.evaluate(async () => {
+          const start = performance.now();
+          const response = await fetch(location.pathname + '/compiler.js', { cache: 'no-store' });
+          if (!response.ok || !(await response.arrayBuffer()).byteLength) throw new Error('Missing worker');
+          return performance.now() - start;
+        });
         samples[name].push(timing);
         await page.close();
       }
