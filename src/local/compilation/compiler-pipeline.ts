@@ -38,7 +38,7 @@ import {
   componentDefinitionsFor,
   extensionRequirements,
   reportUnmatchedHostComponents,
-  validateChildren,
+  validateComponentStructure,
   validateConditionalBranches,
   type ReportDiagnostic,
 } from './compiler-structure';
@@ -285,7 +285,7 @@ export function compileLocalWithParser(
       parsed.syntaxNodes ?? 0, optionCheck.maxSyntaxNodes, report);
     if (!expanded) return withRecoveries({ ok: false, diagnostics }, recoveries);
     macroExpansion = expanded;
-    parsed = { ...parsed, nodes: expanded.nodes, hasAuthorOrDeclarations: true, checkpointFacts: undefined };
+    parsed = { ...parsed, nodes: expanded.nodes, hasAuthorOrDeclarations: true, hasAuthorContent: undefined, checkpointFacts: undefined };
   }
 
   // A fenced `reactive-md` block keeps the legacy configuration language name
@@ -301,7 +301,9 @@ export function compileLocalWithParser(
     );
   }
 
-  const context: ParsedCompile = { source, options, optionCheck, services, parsed, sourceContext, diagnostics, report, recoveries, mark };
+  const graph = optionCheck.embedding === readEmbedding(undefined) ? services?.graph : undefined;
+  graph?.configure(JSON.stringify([parsed.theme ?? 'default', !!macroExpansion]));
+  const context: ParsedCompile = { source, options, optionCheck, services: services && { ...services, graph }, parsed, sourceContext, diagnostics, report, recoveries, mark };
   if (optionCheck.embedding.onUnsupported !== 'fallback') return compileParsedLocal(context)!;
 
   const baseDiagnostics = diagnostics.slice();
@@ -332,6 +334,8 @@ function compileParsedLocal(
 ): LocalCompileResult | undefined {
   const state: CompileState = {
     semantic: services?.semantic,
+    graph: services?.graph,
+    macroExpansion: parsed.versionDeclaration?.features?.includes('macros'),
     display: services?.display,
     htmlFragment: services?.htmlFragment,
     plotMath: services?.plotMath,
@@ -373,7 +377,7 @@ function compileParsedLocal(
   });
   applyEmbedding(state, optionCheck.embedding);
   const processAuthorNodes = parsed.hasAuthorOrDeclarations !== false;
-  const capabilities = processAuthorNodes
+  const capabilities = processAuthorNodes && parsed.hasAuthorContent !== false
     ? compileDocumentCapabilities(state, optionCheck.html, optionCheck.maxSyntaxNodes, optionCheck.embedding)
     : undefined;
   if (rejected && diagnostics.some(item => item.severity === 'error'
@@ -390,7 +394,7 @@ function compileParsedLocal(
   if (rejected?.size) return;
 
   for (const entry of state.entries) {
-    validateChildren(entry, reportForNode ? { ...state, report: reportForNode(entry.node) } : state);
+    validateComponentStructure(entry, reportForNode ? { ...state, report: reportForNode(entry.node) } : state);
   }
   if (rejected?.size) return;
   computeSelections(state, reportForNode);
@@ -407,8 +411,18 @@ function compileParsedLocal(
   if (rejected?.size) return;
   mark?.('computationsMs');
   collectDynamicConstraints(state);
+  if (state.graph) {
+    const kinds = { ...state.bindingKinds, ...state.externalKinds, ...state.computationKinds };
+    state.graph.sync('kind', new Map(Object.entries(kinds)));
+    state.graph.sync('writable', new Map(Object.entries(state.bindingKinds)));
+    state.graph.sync('option-alias', new Map(Object.entries(state.computations).map(([name, computation]) =>
+      [name, JSON.stringify([computation.source, Array.isArray(computation.value) && computation.value.length === 0])])));
+    state.symbolKinds = kinds;
+    state.bindingKinds = state.graph.watch('writable', state.bindingKinds);
+  }
 
   validateExpressions(state, rejectAttribute, reportForNode, interpolations);
+  state.graph?.sync('interpolation', state.expressionKinds);
   mark?.('expressionsMs');
   validateDynamicOptions(state, rejectAttribute);
   validateGeneratedCharts(state, rejectAttribute);
@@ -420,7 +434,7 @@ function compileParsedLocal(
   if (rejected?.size) return;
   validatePlots(state, reportForNode);
   mark?.('plotsMs');
-  validateTables(state, reportForNode);
+  const tables = validateTables(state, reportForNode);
   mark?.('tablesMs');
   if (rejected?.size) return;
 
@@ -498,7 +512,7 @@ function compileParsedLocal(
     ...(usedDefinitions.length ? { componentDefinitions: Object.freeze(usedDefinitions) } : {}),
   };
   attachNodeDependencies(document, optionCheck.registry, state.semantic, publication?.postorder);
-  attachTableShapes(document, state.tableShapes);
+  attachTableShapes(document, tables);
   document.requiresRuntime = localDocumentRequiresRuntime(document);
   mark?.('publicationMs');
   return withRecoveries({ ok: true, document, diagnostics }, recoveries);

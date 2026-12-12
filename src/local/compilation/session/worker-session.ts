@@ -1,6 +1,7 @@
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../../types';
 import type { LocalParseSession } from '../../parsing/parse-session';
 import type { SemanticCacheStats } from '../compiler-services';
+import type { SemanticTaskStats } from './semantic-graph';
 
 export interface LocalIncrementalStats {
   mode: 'full' | 'incremental' | 'cached' | 'streaming';
@@ -13,6 +14,8 @@ export interface LocalIncrementalStats {
   cacheBuilds?: number;
   sharedNodes?: number;
   semantic?: SemanticCacheStats;
+  /** Tasks executed or reused during the semantic pass, independently of parser scope. */
+  semanticTasks?: SemanticTaskStats;
   parse?: Readonly<LocalParseSession['stats']>;
   stages?: Readonly<Record<string, number>>;
 }

@@ -31,7 +31,9 @@ export function indexDefinitions(source: string, words: Uint32Array, kind: numbe
 function links(text: string, start: number, end: number, options: InlineOptions) {
   const value = text.slice(start, end);
   const nodes: GreenNode[] = [];
-  const token = /(!?)\[([\p{L}\p{N} .,、《》/-]{1,999})\](?:\[([a-z0-9-]{0,64})\]|\(([a-z0-9./:?=#%_~+-]+)(?:[ \t]+"([^"\\&<>\r\n{}$\x60\0]+)")?\))?/giu;
+  const token = /[^\x00-\x7f]/.test(value)
+    ? /(!?)\[([\p{L}\p{N} .,、《》/-]{1,999})\](?:\[([a-z0-9-]{0,64})\]|\(([a-z0-9./:?=#%_~+-]+)(?:[ \t]+"([^"\\&<>\r\n{}$\x60\0]+)")?\))?/giu
+    : /(!?)\[([a-z0-9 .,、《》/-]{1,999})\](?:\[([a-z0-9-]{0,64})\]|\(([a-z0-9./:?=#%_~+-]+)(?:[ \t]+"([^"\\&<>\r\n{}$\x60\0]+)")?\))?/giu;
   let pos = 0;
   function prose(to: number) {
     const part = value.slice(pos, to);
@@ -59,7 +61,36 @@ function links(text: string, start: number, end: number, options: InlineOptions)
   if (pos && prose(value.length)) return nodes;
 }
 
+// A space-bounded run of word-only strong spans cannot interact with
+// adjacent delimiters or autolinks. Any other syntax is parsed normally.
+function simpleProse(text: string, start: number, end: number): GreenNode[] | undefined {
+  const value = text.slice(start, end);
+  if (/[_~\x60{$\\[\]\r\n<&\0@]|www\.|:\/\//i.test(value)) return;
+  if (!value.includes('*')) return value ? [{ type: 'text', from: start, to: end, value }] : [];
+  const nodes: GreenNode[] = [];
+  let at = 0;
+  while (at < value.length) {
+    const from = value.indexOf('*', at);
+    if (from < 0) {
+      nodes.push({ type: 'text', from: at + start, to: end, value: value.slice(at) });
+      break;
+    }
+    if (value[from + 1] !== '*' || (from && value[from - 1] !== ' ')) return;
+    const close = value.indexOf('*', from + 2);
+    if (close < 0 || value[close + 1] !== '*' || (close + 2 < value.length && value[close + 2] !== ' ')) return;
+    const word = value.slice(from + 2, close);
+    if (!/^[a-zA-Z0-9\u3400-\u9fff]+$/.test(word)) return;
+    if (from > at) nodes.push({ type: 'text', from: start + at, to: start + from, value: value.slice(at, from) });
+    nodes.push({ type: 'strong', from: start + from, to: start + close + 2,
+      children: [{ type: 'text', from: start + from + 2, to: start + close, value: word }] });
+    at = close + 2;
+  }
+  return nodes;
+}
+
 export function parseInline(text: string, start: number, end: number, options: InlineOptions) {
+  const simple = simpleProse(text, start, end);
+  if (simple) return simple;
   if (options.labels?.size && /\[[^\[\]\r\n]+\](?!\()/.test(text.slice(start, end))) {
     return links(text, start, end, options);
   }

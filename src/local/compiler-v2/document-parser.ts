@@ -117,6 +117,7 @@ export interface ParsedLocal {
   work?: ParserWork;
   /** Conservative facts collected as syntax nodes are allocated. */
   hasAuthorOrDeclarations?: boolean;
+  hasAuthorContent?: boolean;
   /** There are authored nodes for the shared semantic pipeline to inspect. */
   hasSemanticNodes?: boolean;
   checkpointFacts?: { hasElse: boolean; hasLegacyFence: boolean; hasDisplayMath: boolean };
@@ -358,6 +359,10 @@ export function parseDocumentSyntax(
   };
   let serial = 0;
   let nodeCount = 0;
+  let hasAuthorContent = false;
+  let hasDeclarations = false;
+  let hasSemanticNodes = false;
+  const checkpointFacts = { hasElse: false, hasLegacyFence: false, hasDisplayMath: false };
   /** Fast plans actually emitted, in document order (incremental reuse hints). */
   const fastPlans = new Set<FastMarkdownPlan>();
   const node = (type: string, start: number, end: number, extra: Partial<LocalNode> = {}): LocalNode => {
@@ -365,6 +370,17 @@ export function parseDocumentSyntax(
       throw new LocalBudgetError('local.budget', `Syntax nodes exceed the limit of ${maxSyntaxNodes}.`, start, end, 'local.budget.nodes', { limit: maxSyntaxNodes }, nodeCount + 1);
     }
     nodeCount += 1;
+    if (type === 'component' || type === 'hostComponent') {
+      hasAuthorContent ||= !!extra.attrs && (Object.hasOwn(extra.attrs, 'css') || Object.hasOwn(extra.attrs, 'action-id'));
+      if (type === 'component') {
+        const name = extra.name;
+        hasDeclarations ||= name === 'const' || name === 'computed' || name === 'dataset' || name === 'external';
+        checkpointFacts.hasElse ||= name === 'else';
+      }
+    } else if (type === 'authorCss' || type === 'authorJavaScript' || type === 'extendedHtmlRaw') hasAuthorContent = true;
+    else if (type === 'math' || type === 'inlineMath') checkpointFacts.hasDisplayMath = true;
+    else if (type === 'code' && extra.lang?.trim().toLowerCase() === 'reactive-md') checkpointFacts.hasLegacyFence = true;
+    hasSemanticNodes ||= type === 'component' || type === 'hostComponent' || type === 'interpolation';
     return { type, id: `local-${serial++}`, range: { start, end }, ...extra };
   };
   try {
@@ -382,7 +398,8 @@ export function parseDocumentSyntax(
     if (plain !== undefined) {
       work.fastBlocks=plain.length;work.fastCharacters=source.length;
       finishWork();
-      return { nodes: plain, diagnostics, syntaxNodes: nodeCount, work };
+      return { nodes: plain, diagnostics, syntaxNodes: nodeCount, regionNodes: 0, work,
+        hasAuthorOrDeclarations: false, hasAuthorContent: false, hasSemanticNodes: false, checkpointFacts };
     }
   } catch (cause) {
     if (cause instanceof ParseBudgetError) {
@@ -743,6 +760,7 @@ export function parseDocumentSyntax(
 
     const regionStart = clock();
     const result = region(0, source.length);
+    const regionNodes = nodeCount;
     regionPhaseMs = clock() - regionStart;
     const convertStart = clock();
     const nodes = convert(0, source.length, result.tokens);
@@ -757,7 +775,12 @@ export function parseDocumentSyntax(
     return {
       nodes,
       diagnostics,
+      hasAuthorOrDeclarations: hasAuthorContent || hasDeclarations,
+      hasAuthorContent,
+      hasSemanticNodes: hasSemanticNodes || hasAuthorContent || checkpointFacts.hasDisplayMath || checkpointFacts.hasLegacyFence,
+      checkpointFacts,
       syntaxNodes: nodeCount,
+      regionNodes,
       work,
       ...(fastPlans.size ? { plans: [...fastPlans] } : {}),
       ...(versionDeclaration ? { versionDeclaration } : {}),

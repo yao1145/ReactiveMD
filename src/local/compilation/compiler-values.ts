@@ -185,8 +185,11 @@ function editDistance(a: string, b: string): number {
 }
 
 /** Environment used by ordinary expressions: writable parameters plus read-only computations and externals. */
-export function expressionEnv(state: CompileState): Record<string, LocalValueKind> {
-  return { ...state.bindingKinds, ...state.externalKinds, ...state.computationKinds };
+export function expressionEnv(
+  state: CompileState, shadow?: Record<string, LocalValueKind>,
+): Record<string, LocalValueKind> {
+  const kinds = state.symbolKinds ?? { ...state.bindingKinds, ...state.externalKinds, ...state.computationKinds };
+  return state.graph ? state.graph.watch('kind', kinds, shadow) : shadow ? { ...kinds, ...shadow } : kinds;
 }
 
 /** Longer names are rejected before suggestion/edit-distance work. */

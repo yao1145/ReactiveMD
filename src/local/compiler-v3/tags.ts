@@ -2,10 +2,37 @@ import type { BlockOptions } from '../compiler-v2/block-parser';
 import { componentTag, type ComponentTag } from '../compiler-v2/component-tags';
 import type { ParsedLocal } from '../compiler-v2/document-parser';
 import { parseInline, type InlineOptions } from './references';
-import { shiftNodes, type GreenNode } from '../compiler-v2/syntax';
+import type { GreenNode } from '../compiler-v2/syntax';
 import { SOURCE_REVISION } from '../parsing/source-revision';
 import { standaloneTheme, themeNameFrom, themeTagAt } from '../parsing/theme-declaration';
 import { LOCAL_SYNTAX_VERSION } from '../types';
+
+// Inline parsing returns freshly allocated, unshared nodes. Translate these
+// before publication rather than rebuilding a subtree for each nesting level.
+export function shiftFresh(nodes: readonly GreenNode[], delta: number): readonly GreenNode[] {
+  if (delta) for (const node of nodes) {
+    const fresh = node as { from: number; to: number };
+    fresh.from += delta;
+    fresh.to += delta;
+    if (node.children) shiftFresh(node.children, delta);
+  }
+  return nodes;
+}
+
+const inlineHtml = new Map([
+  ['sub', 'sub'], ['sup', 'sup'], ['mark', 'mark'], ['span', 'span'], ['u', 'underline'],
+]);
+
+function nativeInline(text: string, at: number, tag: ComponentTag, options: InlineOptions): GreenNode | undefined {
+  if (options.components.has(tag.name) || options.externalNames.has(tag.name) || Object.keys(tag.attrs).length) return;
+  if (tag.name === 'br') return { type: 'break', from: at, to: at + tag.end, lexical: true, attrs: tag.attrs };
+  const type = inlineHtml.get(tag.name);
+  if (!type || tag.selfClosing) return;
+  const value = paired(text, at, tag, options, true);
+  if (!value) return;
+  const { name: _name, ...fields } = value;
+  return { ...fields, type };
+}
 
 export interface Prologue extends Pick<ParsedLocal, 'versionDeclaration' | 'theme' | 'themeRange'> {
   reserved: number;
@@ -38,25 +65,28 @@ function paired(text: string, at: number, tag: ComponentTag, options: InlineOpti
   const start = at + tag.end;
   const closeAt = text.indexOf('<', start);
   if (closeAt < 0) return;
-  const close = componentTag(text.slice(closeAt), true);
-  if (!close?.closing || close.name !== tag.name) return;
+  let closeLength = tag.name.length + 3;
+  if (!text.startsWith('</' + tag.name + '>', closeAt)) {
+    const close = componentTag(text.slice(closeAt), true);
+    if (!close?.closing || close.name !== tag.name) return;
+    closeLength = close.end;
+  }
   const value = text.slice(start, closeAt);
   if (/^[ \t>#]|^[-+*](?:\s|$)|^\d+[.)](?:\s|$)|[\r\n]|^(\x60{3}|~{3}|\$\$)/.test(value)
     || /^([*_-])(?:[ \t]*\1){2,}[ \t]*$/.test(value)) return;
   if (options.labels?.size && value.includes('[')) return;
   const content = parseInline(value, 0, value.replace(/[ \t]+$/, '').length, options);
   if (!content) return;
-  const body = shiftNodes(content, start);
+  const body = shiftFresh(content, start);
   const children = inline || !body.length ? body : [
     { type: 'paragraph' as const, from: start, to: closeAt, children: body },
   ];
   const node: GreenNode = { type: 'component', name: tag.name, attrs: tag.attrs, lexical: true,
-    from: at, to: closeAt + close.end, children, discardedParagraph: inline && children.length > 0 };
+    from: at, to: closeAt + closeLength, children, discardedParagraph: inline && children.length > 0 };
   return node;
 }
 
-export function singleLineComponent(text: string, options: BlockOptions): GreenNode | undefined {
-  const tag = componentTag(text, true);
+export function singleLineComponent(text: string, options: BlockOptions, tag?: ComponentTag): GreenNode | undefined {
   if (!tag || tag.closing || tag.selfClosing) return;
   const schema = options.components.get(tag.name);
   const inline = schema?.form === 'inline';
@@ -83,11 +113,12 @@ export function inlineComponents(text: string, options: BlockOptions): GreenNode
     }
     const children = parseInline(prose, 0, prose.length, options);
     if (!children) return;
-    nodes.push(...shiftNodes(children, offset));
+    nodes.push(...shiftFresh(children, offset));
     if (at < 0) break;
     const tag = componentTag(text.slice(at), true);
-    if (!tag || tag.closing || tag.selfClosing || options.components.get(tag.name)?.form !== 'inline') return;
-    const component = paired(text, at, tag, options, true);
+    if (!tag || tag.closing) return;
+    const component = !tag.selfClosing && options.components.get(tag.name)?.form === 'inline'
+      ? paired(text, at, tag, options, true) : nativeInline(text, at, tag, options);
     if (!component) return;
     nodes.push(component);
     offset = component.to;

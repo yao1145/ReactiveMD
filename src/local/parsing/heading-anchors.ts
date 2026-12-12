@@ -4,7 +4,7 @@ import type { LocalDocument, LocalNode, LocalValue } from '../types';
 import {walkLocalNodes} from '../source/source-context';
 import type { LocalComponentDefinition } from '../../sdk/types';
 
-function headingText(nodes: LocalNode[] | undefined, initialState: Record<string, LocalValue>): string {
+function headingText(nodes: LocalNode[] | undefined, initialState: () => Record<string, LocalValue>): string {
   return (nodes ?? []).map((node): string => {
     switch (node.type) {
       case 'text':
@@ -18,7 +18,7 @@ function headingText(nodes: LocalNode[] | undefined, initialState: Record<string
         return ' ';
       case 'interpolation':
         try {
-          const value = compileExpression(node.value ?? '').evaluate(initialState);
+          const value = compileExpression(node.value ?? '').evaluate(initialState());
           if (Array.isArray(value)) return 'Cannot compute';
           return value === null ? '' : String(value);
         } catch {
@@ -98,8 +98,10 @@ export function createHeadingAnchors(
   candidates?: readonly LocalNode[],
 ) {
   const attributes = anchorRuleAttributes(document, installed);
-  let initialState = document.initialState;
-  if (document.computations && candidates?.length !== 0) {
+  let environment: Record<string, LocalValue> | undefined;
+  const initialState = () => {
+    if (environment) return environment;
+    if (!document.computations) return document.initialState;
     const constants: Record<string, LocalValue> = {};
     const expressions = new Map<string, LocalExpression>();
     for (const [name, meta] of Object.entries(document.computations)) {
@@ -107,9 +109,9 @@ export function createHeadingAnchors(
       try { expressions.set(name, compileExpression(meta.source)); } catch { /* Invalid hand-built metadata stays absent. */ }
     }
     const { order } = orderComputations(document.computations);
-    const evaluated = evaluateComputations(document.computations, order, expressions, initialState, constants);
-    initialState = evaluated.environment;
-  }
+    const evaluated = evaluateComputations(document.computations, order, expressions, document.initialState, constants);
+    return environment = evaluated.environment;
+  };
   const ids = new Map<LocalNode, string>();
   const anchorIds = new Map<LocalNode, string>();
   /** Scoped DOM ids for P0 HTML nodes that author an explicit `id`. */

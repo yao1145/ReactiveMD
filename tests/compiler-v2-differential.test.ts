@@ -21,6 +21,96 @@ function check(
 }
 
 describe('V2 compiler syntax and IR parity', () => {
+  it('invalidates symbol readers across the document and retains unrelated semantic tasks', () => {
+    let source = [
+      '<const name="base" value="{{ 2 }}">',
+      '<computed name="derived" value="{{ base }}">',
+      'Dependent {{ derived }}.',
+      ...Array.from({ length: 40 }, (_, index) => `Independent {{ ${index} + 1 }}.`),
+      '[ref]: /document-context',
+    ].join('\n\n');
+    const session = createCompilerV2Session(source);
+    check('initial', compileLocal(source), session.compile());
+    function edit(before: string, insert: string) {
+      const from = source.indexOf(before);
+      const result = session.edit(from, from + before.length, insert);
+      source = source.slice(0, from) + insert + source.slice(from + before.length);
+      check(source, compileLocal(source), result);
+      expect(result.work.semanticTasks?.reused).toBeGreaterThanOrEqual(40);
+      expect(result.work.semanticTasks?.evaluated).toBeLessThan(15);
+      return result.result;
+    }
+    edit('{{ 2 }}', '{{ [2] }}');
+    edit('name="base"', 'name="renamed"');
+    edit('value="{{ base }}"', 'value="{{ renamed }}"');
+    expect(edit('{{ [2] }}', '{{ 2 }}').ok).toBe(true);
+    expect(edit('<const name="renamed"', 'New block {{ 42 }}.\n\n<const name="renamed"').ok).toBe(true);
+    expect(edit('New block {{ 42 }}.\n\n<const', '<const').ok).toBe(true);
+  });
+
+  it('propagates constant values and row types to their actual consumers', () => {
+    let source = [
+      '<const name="denominator" value="{{ 2 }}">',
+      '<const name="rate" value="{{ 10 / denominator }}">',
+      '<const name="rows" value="{{ [2] }}">',
+      '<data-table label="Rows" rows="{{ rows }}" key="{{ item }}">',
+      '<column label="Price" value="{{ item * rate }}">',
+      '</data-table>',
+      'Rate {{ rate }}.',
+      'Unrelated {{ 3 }}.',
+    ].join('\n\n');
+    const session = createCompilerV2Session(source);
+    expect(session.compile().result.ok).toBe(true);
+    for (const [before, after, ok] of [
+      ['{{ 2 }}', '{{ 0 }}', false],
+      ['{{ 0 }}', '{{ 4 }}', true],
+      ['{{ [2] }}', '{{ ["x"] }}', false],
+      ['{{ ["x"] }}', '{{ [2] }}', true],
+    ] as const) {
+      const from = source.indexOf(before);
+      source = source.slice(0, from) + after + source.slice(from + before.length);
+      const result = session.edit(from, from + before.length, after);
+      expect(result.result.ok).toBe(ok);
+      check(source, compileLocal(source), result);
+      expect(result.work.semanticTasks?.reused).toBeGreaterThan(0);
+    }
+  });
+
+  it('revalidates navigation targets when a document-scoped heading changes', () => {
+    const source = '<!-- document parser -->\n\n## Original heading\n\n<anchor id="reserved-heading">';
+    const session = createCompilerV2Session(source);
+    expect(session.compile().result.ok).toBe(true);
+    const from = source.indexOf('Original');
+    const changed = session.edit(from, from + 'Original'.length, 'Reserved');
+    const edited = source.replace('Original', 'Reserved');
+    expect(changed.result.ok).toBe(false);
+    check(edited, compileLocal(edited), changed);
+  });
+
+  it('invalidates expanded instances when a macro argument changes', () => {
+    let source = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<use macro="message" value="{{ 3 }}">',
+      '<use macro="message" value="{{ 4 }}">',
+      '<macro name="message" params="value">',
+      'Value {{ value }}.',
+      '</macro>',
+      'Outside {{ 2 }}.',
+    ].join('\n\n');
+    const session = createCompilerV2Session(source);
+    expect(session.compile().result.ok).toBe(true);
+    for (const [before, after, ok] of [
+      ['{{ 3 }}', '{{ [3] }}', false],
+      ['{{ [3] }}', '{{ 8 }}', true],
+    ] as const) {
+      const from = source.indexOf(before);
+      source = source.slice(0, from) + after + source.slice(from + before.length);
+      const result = session.edit(from, from + before.length, after);
+      expect(result.result.ok).toBe(ok);
+      check(source, compileLocal(source), result);
+      expect(result.work.semanticTasks?.reused).toBeGreaterThan(0);
+    }
+  });
   it.each(corpus.cases)('$name', ({ name, source, options, ok, diagnostic, recovery }) => {
     const expected = compileLocal(source, options);
     expect(expected.ok).toBe(ok);

@@ -5,13 +5,15 @@ use parser::{parse, Record};
 use std::cell::RefCell;
 
 const MAX_SOURCE: usize = 1_000_000;
-const ABI_VERSION: u32 = 3;
+const ABI_VERSION: u32 = 6;
 
 #[derive(Default)]
 struct Workspace {
     source: Vec<u16>,
     records: Vec<Record>,
     lexical: Vec<u32>,
+    forms: Vec<u8>,
+    ops: Vec<parser::plan::Op>,
 }
 
 thread_local! {
@@ -85,4 +87,25 @@ pub extern "C" fn index_source() -> usize {
 #[no_mangle]
 pub extern "C" fn lexical_index() -> *const u32 {
     WORKSPACE.with_borrow(|work| work.lexical.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn prepare_forms() -> *mut u8 {
+    WORKSPACE.with_borrow_mut(|w| {
+        w.forms.clear();
+        w.forms.resize(w.records.len(), 0);
+        w.forms.as_mut_ptr()
+    })
+}
+#[no_mangle]
+pub extern "C" fn plan_components() -> usize {
+    WORKSPACE.with_borrow_mut(|w| {
+        if parser::plan::build(&w.source, &w.records, &w.forms, &mut w.ops).is_some() {
+            w.ops.len()
+        } else { 0 }
+    })
+}
+#[no_mangle]
+pub extern "C" fn component_ops() -> *const parser::plan::Op {
+    WORKSPACE.with_borrow(|w| w.ops.as_ptr())
 }

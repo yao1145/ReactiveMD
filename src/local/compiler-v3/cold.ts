@@ -1,8 +1,10 @@
 import { DEFAULT_MAX_LOCAL_MARKDOWN_DEPTH, DEFAULT_MAX_LOCAL_SYNTAX_NODES } from '../../contracts/limits';
 import { withFinalStatus } from '../compilation/session/source-phase';
 import { StaticMarkdownPublisher } from '../compiler-v2/static-markdown';
-import { lowerSyntax } from '../compiler-v2/syntax';
+import type { ColdSyntaxFacts } from './lower';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
+import { directCompiler } from './direct';
+import { freezeManifest } from './preset';
 import { projectRevision } from './project';
 import { Kind } from './structured';
 import { RECORD_WORDS, WasmParser } from './wasm';
@@ -15,6 +17,7 @@ const markdown = {
 interface ColdResult {
   result: LocalCompileResult;
   route: string;
+  semanticRoute: 'static' | 'direct' | 'shared' | 'session';
   stages: Record<string, number | undefined>;
 }
 
@@ -29,23 +32,36 @@ function usesComponents(source: string, words: Uint32Array): boolean {
 
 /** One-shot, compiler-owned snapshot. Defer the standard assembly until the source needs it. */
 export function coldCompiler(componentConfigKey: string, parserCapabilities: readonly string[]) {
+  let defaults: ReturnType<typeof directCompiler> | undefined;
+  const preset = () => defaults ??= directCompiler(componentConfigKey);
   let assemblyPromise: Promise<ReturnType<typeof import('./semantics').createAssembly>> | undefined;
-  const loadAssembly = () => assemblyPromise ??= import('./semantics').then(api => api.createAssembly(componentConfigKey));
+  const loadAssembly = () => assemblyPromise ??= import('./semantics').then(api => {
+    const { options } = preset();
+    freezeManifest(options.registry);
+    return api.createAssembly(options);
+  });
   return async function compileColdV3(
     module: WebAssembly.Module, source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase,
   ): Promise<ColdResult> {
     const start = performance.now();
     if (typeof source === 'string' && options === undefined && (phase === undefined || phase === 'final')) {
       const parser = new WasmParser(module);
-      const records = parser.parse(source);
+      let records = parser.parse(source);
       if (typeof records !== 'string') {
         const scanned = performance.now();
-        let assembly = usesComponents(source, records) ? await loadAssembly() : undefined;
+        const hasTags = usesComponents(source, records);
+        const direct = hasTags ? preset() : undefined;
         const loaded = performance.now();
-        const staticOnly = !assembly && !source.includes('{{') && !source.includes('$') && !source.includes('\\(') && !source.includes('\\[')
+        const staticOnly = !hasTags && !source.includes('{{') && !source.includes('$') && !source.includes('\\(') && !source.includes('\\[')
           && !/reactive-md/i.test(source);
-        const projection = assembly ? { ...markdown, components: assembly.components } : markdown;
-        const revision = projectRevision(source, projection, records, staticOnly, true);
+        const projection = direct ? { ...markdown, components: direct.options.schemaByName } : markdown;
+        const cold: ColdSyntaxFacts = { ownedAttrs: [], displayFormulas: [], hasAuthorOrDeclarations: false };
+        if (direct && records.length > 256 * RECORD_WORDS && !source.includes('<!--')) {
+          const candidate = parser.plan(records, (forms, data) => direct.forms(source, forms, data));
+          records = candidate.records;
+          cold.plan = candidate.ops;
+        }
+        const revision = projectRevision(source, projection, records, staticOnly, cold);
         // Without lexical nodes there are no controls, HTML, expressions or math.
         // Markdown links and GFM table cells use the same static dependencies.
         if (revision && 'nodes' in revision && revision.hasSemanticNodes === false
@@ -53,24 +69,37 @@ export function coldCompiler(componentConfigKey: string, parserCapabilities: rea
           const parsed = performance.now();
           const publisher = new StaticMarkdownPublisher(componentConfigKey);
           const result = withFinalStatus(publisher.publish(source, revision.nodes, revision.syntaxNodes), phase);
-          return { result, route: 'static', stages: { parseMs: parsed - start, staticProjectionMs: performance.now() - parsed } };
+          return { result, route: 'static', semanticRoute: 'static', stages: { parseMs: parsed - start, staticProjectionMs: performance.now() - parsed } };
         }
-        if (revision && (revision.syntaxNodes ?? 0) <= DEFAULT_MAX_LOCAL_SYNTAX_NODES) {
-          const facts = { hasElse: false, hasLegacyFence: false, hasDisplayMath: false };
-          const ownedAttrs: Record<string, string>[] = [];
-          const tree = 'nodes' in revision ? revision : {
-            nodes: lowerSyntax(revision.tree, revision.lexicalSpans > 0, undefined, false, { facts, ownedAttrs }),
-            diagnostics: [], syntaxNodes: revision.syntaxNodes, checkpointFacts: facts,
-            hasAuthorOrDeclarations: revision.authorSpans > 0,
-          };
+        if (revision && 'nodes' in revision && (revision.syntaxNodes ?? 0) <= DEFAULT_MAX_LOCAL_SYNTAX_NODES) {
           const parsed = performance.now();
-          assembly ??= await loadAssembly();
-          const { result, ready, evaluated } = await assembly.evaluate(source, tree, parserCapabilities,
-            'nodes' in revision ? undefined : ownedAttrs);
-          return { result: withFinalStatus(result, phase), route: 'accepted', stages: {
-            parseMs: scanned - start + (parsed - loaded), assemblyMs: loaded - scanned + (ready - parsed),
-            semanticMs: evaluated - ready, publicationMs: performance.now() - evaluated,
-          } };
+          if (direct) {
+            const product = direct.compile(source, revision, cold);
+            if (product) {
+              const evaluated = performance.now();
+              return { result: withFinalStatus(product, phase), route: 'accepted', semanticRoute: 'direct', stages: {
+                scanMs: scanned - start, projectionMs: parsed - loaded,
+                parseMs: scanned - start + (parsed - loaded), assemblyMs: loaded - scanned,
+                planned: cold.plan ? 1 : 0, semanticMs: evaluated - parsed, directMs: evaluated - parsed, publicationMs: performance.now() - evaluated,
+              } };
+            }
+          }
+          const assembly = await loadAssembly();
+          let complete = await assembly.evaluate(source, revision, parserCapabilities, cold);
+          if (complete === 'retry') {
+            const fresh: ColdSyntaxFacts = { ownedAttrs: [], displayFormulas: [], hasAuthorOrDeclarations: false };
+            const restored = projectRevision(source, projection, records, staticOnly, fresh);
+            complete = restored && 'nodes' in restored
+              ? await assembly.evaluate(source, restored, parserCapabilities, fresh) : undefined;
+          }
+          if (complete && complete !== 'retry') {
+            const { result, ready, evaluated, timings } = complete;
+            return { result: withFinalStatus(result, phase), route: 'accepted', semanticRoute: 'shared', stages: {
+              ...timings, scanMs: scanned - start, projectionMs: parsed - loaded,
+              parseMs: scanned - start + (parsed - loaded), assemblyMs: loaded - scanned + (ready - parsed),
+              semanticMs: evaluated - ready, publicationMs: performance.now() - evaluated,
+            } };
+          }
         }
       }
     }
@@ -81,7 +110,7 @@ export function coldCompiler(componentConfigKey: string, parserCapabilities: rea
       const { accepted, indexed, fallbacks } = session.backendStats;
       const route = accepted ? 'accepted' : indexed ? 'indexed'
         : Object.keys(fallbacks).find(key => fallbacks[key as keyof typeof fallbacks]) ?? 'bypass';
-      return { result, route, stages: session.stats.stages ?? {} };
+      return { result, route, semanticRoute: 'session', stages: session.stats.stages ?? {} };
     } finally {
       session.dispose();
     }

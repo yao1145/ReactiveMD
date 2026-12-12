@@ -4,6 +4,7 @@ import { compileLocalRecoveringTracked, compileLocalStreamingTracked } from '../
 import { optionSourcePhase, withFinalStatus } from '../src/local/compilation/session/source-phase';
 import { plainCompiledData } from '../src/local/transport/compiled-data';
 import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
+import { createLocalRuntime, updateLocalRuntime } from '../src/local/runtime/runtime';
 import {
   applyLocalResultPatch,
   diffSourceEdit,
@@ -40,6 +41,96 @@ const source = [
 const edited = source.replace('Current headcount: {{ people }}.', 'The current headcount is {{ people }}.');
 
 describe('compiler V2 worker session', () => {
+  it('retains reference IDs outside a structural edit and rechecks a changed definition', () => {
+    const session = createCompilerV2CompileSession();
+    const initial = '[Link][docs]\n\nFirst paragraph\n\n[docs]: https://example.org/docs';
+    session.compileShared(initial);
+    const split = initial.replace('First paragraph', 'First\n\nparagraph');
+    expect(session.compileShared(split)).toStrictEqual(freshResult(split));
+    expect(session.stats.mode).toBe('incremental');
+    const renamed = split.replace('[docs]:', '[other]:');
+    expect(session.compileShared(renamed)).toStrictEqual(freshResult(renamed));
+  });
+
+  it('moves validation diagnostics after whitespace edits at a macro boundary', () => {
+    const session = createCompilerV2CompileSession();
+    const initial = ['<!-- reactive-md: local-draft-4 + macros -->', '',
+      '<macro name="greeting">', 'Hello', '</macro>', '', '<use macro="greeting">', '',
+      '<number bind="n" label="N" initial="1">', '',
+      '<validation when="{{ n > 2 }}" message="Too low" fields="n">'].join('\r\n');
+    const first = session.compileShared(initial);
+    if (!first.ok) throw new Error(JSON.stringify(first.diagnostics));
+    const runtime = createLocalRuntime(first.document);
+    expect(runtime.validate()).toHaveLength(1);
+    for (const gap of [' ', ' \t', ' \t\r\n', '\r\n\r\n', '']) {
+      const text = initial.replace('</macro>', '</macro>' + gap);
+      const result = session.compileShared(text);
+      expect(result).toStrictEqual(freshResult(text));
+      expect(session.stats.compiledCharacters).toBeLessThan(12);
+      if (!result.ok) throw new Error('Expected a valid document');
+      expect(updateLocalRuntime(runtime, result.document).ok).toBe(true);
+      const expected = createLocalRuntime(result.document);
+      expect(runtime.validate()).toStrictEqual(expected.validate());
+      expected.dispose();
+    }
+    runtime.dispose();
+  });
+
+  it.each(['', '<!-- mixed -->\r\n\r\n'])('splices structural edits and restores a rejected table edit %s', prefix => {
+    const session = createCompilerV2CompileSession();
+    let text = prefix + ['# Title', '', 'First paragraph', '', 'Second paragraph', '',
+      '<table key="id" bind="selected">', '| id | Amount |', '| --- | --- |', '| first | 123 |',
+      '</table>', '', 'Footer.'].join('\r\n');
+    const initial = text;
+    const snapshot = session.compileShared(text);
+    for (const [find, replacement] of [
+      ['First paragraph', 'First\r\n\r\nparagraph'],
+      ['paragraph\r\n\r\nSecond', 'paragraph Second'],
+      ['# Title', ' # Title'],
+      ['| id |', '| |id |'],
+      ['| |id |', '| id |'],
+      ['Footer.', 'Footer **emphasis**.'],
+    ]) {
+      text = text.replace(find, replacement);
+      const result = session.compileShared(text);
+      expect(result).toStrictEqual(freshResult(text));
+      expect(result.ok).toBe(replacement !== '| |id |');
+      expect(session.stats.compiledCharacters).toBeLessThan(text.length);
+    }
+    expect(snapshot).toStrictEqual(freshResult(initial));
+  });
+
+  it('keeps parse diagnostics in document coordinates and repairs an attribute separator', () => {
+    const session = createCompilerV2CompileSession();
+    const initial = '<!-- comment -->\n\n😀\n\n<number bind="n" label="N" initial="2">\n\nFooter.';
+    session.compileShared(initial);
+    for (const separator of ['!', '?', '  ']) {
+      const text = initial.replace(' label=', separator + ' label=');
+      expect(session.compileShared(text)).toStrictEqual(freshResult(text));
+      expect(session.stats.mode).toBe('incremental');
+    }
+  });
+
+  it('rechecks comment boundaries when the closing marker breaks', () => {
+    const session = createCompilerV2CompileSession();
+    const initial = '#<!-- test -->\n\n# Heading\n\n<number bind="n" label="N" initial="2">';
+    session.compileShared(initial);
+    const broken = initial.replace('-->', '--   >');
+    expect(session.compileShared(broken)).toStrictEqual(freshResult(broken));
+  });
+
+  it.each(['streaming', 'final'] as const)('retains clean %s fragments until recovery needs literal ranges', phase => {
+    const session = createCompilerV2CompileSession();
+    const options = { strict: false };
+    const initial = '<!-- comment -->\n\n# Title\n\nParagraph\n\nFooter';
+    session.compileShared(initial, options, phase);
+    for (const replacement of ['Para\n\ngraph', '<panel>\nText', 'Repaired']) {
+      const text = initial.replace('Paragraph', replacement);
+      expect(session.compileShared(text, options, phase)).toStrictEqual(freshResult(text, options, phase));
+      if (replacement.startsWith('Para')) expect(session.stats.compiledCharacters).toBeLessThan(text.length);
+    }
+  });
+
   it('matches a fresh session for implicit and explicit final compiles', () => {
     const session = createCompilerV2CompileSession();
     try {
@@ -121,6 +212,45 @@ describe('compiler V2 worker session', () => {
     );
     expect(session.stats.mode).toBe('full');
     session.dispose();
+  });
+
+  it('reparses quote content and individual rows in a document-scoped revision', () => {
+    const table = ['| Item | Value |', '| --- | --- |', ...Array.from({ length: 500 }, (_, i) =>
+      `| Row ${i} | A markdown cell with \`inline code\` and **emphasis** |`)].join('\r\n');
+    const source = ['> Read [the guide](/guide).', '> Start with this example.', '', table, '', 'Footer.'].join('\r\n');
+    const session = createCompilerV2CompileSession();
+    expect(session.compileShared(source).ok).toBe(true);
+    const quoted = source.replace('this example', 'that example');
+    expect(session.compileShared(quoted)).toStrictEqual(freshResult(quoted));
+    expect(session.stats.mode).toBe('incremental');
+    const row = quoted.replace('| Row 250 |', '| Row 250 revised |');
+    expect(session.compileShared(row)).toStrictEqual(freshResult(row));
+    expect(session.stats).toMatchObject({ mode: 'incremental', compiledBlocks: 1 });
+    expect(session.stats.compiledCharacters).toBeLessThan(150);
+  });
+
+  it('reuses document syntax while validating component attributes and body edits', () => {
+    const source = ['<!-- comment -->', '', '<number bind="seats" label="Seats" initial="2" max="5">', '',
+      '<card title="Summary">', '', 'Current seats: {{ seats }}.', '', '</card>', '', 'Footer.'].join('\n');
+    const session = createCompilerV2CompileSession();
+    expect(session.compileShared(source).ok).toBe(true);
+    let text = source.replace('Footer.', 'End of document.');
+    const proseEdit = session.compileShared(text);
+    expect(proseEdit).toStrictEqual(freshResult(text));
+    text = text.replace('label="Seats"', 'label="Available seats"');
+    const labelEdit = session.compileShared(text);
+    expect(labelEdit).toStrictEqual(freshResult(text));
+    expect(session.stats.mode).toBe('incremental');
+    if (!proseEdit.ok || !labelEdit.ok) throw new Error('Expected compiled documents');
+    expect(labelEdit.document.bindings).toBe(proseEdit.document.bindings);
+    for (const [before, after] of [
+      ['initial="2"', 'initial="3"'],
+      ['Current seats', 'Remaining seats'], ['initial="3"', 'initial="9"'], ['initial="9"', 'initial="4"'],
+    ]) {
+      text = text.replace(before, after);
+      expect(session.compileShared(text)).toStrictEqual(freshResult(text));
+      expect(session.stats.mode).toBe('incremental');
+    }
   });
 
   it('stabilizes streaming snapshots without replacing the final revision', () => {

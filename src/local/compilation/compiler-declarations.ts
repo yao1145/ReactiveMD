@@ -1,4 +1,5 @@
 import type { CompileState } from './compiler-services';
+import { semanticBodyKey, semanticTask } from './compiler-services';
 import type { LocalBinding, LocalDynamicConstraints, LocalNode, LocalValue, LocalValueKind } from '../types';
 import {
   kernelDefaultInitial,
@@ -281,6 +282,7 @@ export function resolveComputations(state: CompileState, reportForNode?: ReportF
     state.report,
     new Set(Object.keys(state.externalKinds)),
     state.semantic,
+    state.graph,
   );
   state.computations = resolved.computations;
   state.computationKinds = resolved.kinds;
@@ -313,11 +315,23 @@ function readDataset(
   }
   datasets.add(name);
   const table = state.tables.get(node.id);
-  const shape = table && readDatasetTable(table, entry, report);
+  if (!table) return;
+  const value = semanticTask({ ...state, report }, 'dataset', node,
+    taskReport => datasetValue(table, entry, key, attrs!.key.offset, taskReport),
+    state.graph ? [semanticBodyKey(state, table)] : []);
+  if (!value) return;
+  return { name: datasetSymbol(name), kind: 'const', source: '', expressionOffset: start, nodeId: node.id, range: { start, end }, value };
+}
+
+function datasetValue(
+  table: LocalNode, entry: Entry, key: string, keyOffset: number, report: CompileState['report'],
+): string[] | undefined {
+  const { start, end } = entry.node.range;
+  const shape = readDatasetTable(table, entry, report);
   if (!shape) return;
   const keyIndex = shape.header.indexOf(key);
   if (keyIndex < 0) {
-    report('local.dataset.key', { key: 'dataset.key', params: { column: key } }, attrs!.key.offset);
+    report('local.dataset.key', { key: 'dataset.key', params: { column: key } }, keyOffset);
     return;
   }
   const value = datasetValues(shape.header, keyIndex);
@@ -347,25 +361,34 @@ function readDataset(
     report('local.budget.dataset', { key: 'dataset.budget' }, start, end);
     return;
   }
-  return { name: datasetSymbol(name), kind: 'const', source: '', expressionOffset: start, nodeId: node.id, range: { start, end }, value };
+  return value;
 }
 
 /** Declaration tags never reach the published tree; they are metadata only. */
 export function stripDeclarationNodes(nodes: LocalNode[]): LocalNode[] {
-  const kept: LocalNode[] = [];
-  const pending=[{nodes,kept,index:0}];
-  while(pending.length){
-    const frame=pending[pending.length-1];
-    if(frame.index===frame.nodes.length){pending.pop();continue;}
-    const node=frame.nodes[frame.index++];
-    if (node.type === 'component' && (node.name === 'computed' || node.name === 'const' || node.name === 'external' || node.name === 'dataset')) continue;
-    frame.kept.push(node);
-    if(node.children){
-      const children=node.children;node.children=[];
-      pending.push({nodes:children,kept:node.children,index:0});
+  interface Frame { nodes: LocalNode[]; index: number; changed?: LocalNode[]; owner?: LocalNode }
+  const pending: Frame[] = [{ nodes, index: 0 }];
+  while (pending.length) {
+    const frame = pending[pending.length - 1];
+    if (frame.index === frame.nodes.length) {
+      pending.pop();
+      if (!frame.owner) return frame.changed ?? nodes;
+      const parent = pending[pending.length - 1];
+      if (frame.changed) {
+        parent.changed ??= parent.nodes.slice(0, parent.index - 1);
+        parent.changed.push({ ...frame.owner, children: frame.changed });
+      } else parent.changed?.push(frame.owner);
+      continue;
     }
+    const node = frame.nodes[frame.index++];
+    if (node.type === 'component' && (node.name === 'computed' || node.name === 'const'
+      || node.name === 'external' || node.name === 'dataset')) {
+      frame.changed ??= frame.nodes.slice(0, frame.index - 1);
+    } else if (node.children?.length) {
+      pending.push({ nodes: node.children, index: 0, owner: node });
+    } else frame.changed?.push(node);
   }
-  return kept;
+  return nodes;
 }
 
 /** Author-facing type names for `<external type="...">`. */

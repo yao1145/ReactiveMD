@@ -5,7 +5,7 @@ import { shiftNodes, syntaxFacts, type GreenBlock, type GreenNode } from '../com
 import { RECORD_WORDS } from './wasm';
 
 export const enum Kind {
-  Blank, TextBlock, InlineBlock, Code, Tag, Rule, Interpolation, List, Quote, Item, Table, Cell, Math, Definition, IndentedCode,
+  Blank, TextBlock, InlineBlock, Code, Tag, Rule, Interpolation, List, Quote, Item, Table, Cell, Math, Definition, IndentedCode, Attribute,
 }
 
 export function invalid(): never {

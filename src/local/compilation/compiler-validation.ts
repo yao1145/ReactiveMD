@@ -1,4 +1,5 @@
 import type { CompileState, LocalCompilerPlotMath } from './compiler-services';
+import { semanticBodyKey, semanticTask } from './compiler-services';
 import type { ReportForNode } from './compiler-embedding';
 import type { AttrMap, Entry } from './compiler-structure';
 import { kernelRule, type KernelRule } from '../../contracts/component-kernel';
@@ -53,8 +54,8 @@ function rowEnvironments(state: CompileState) {
     row(kind: RowItemKind): ExpressionEnvironment {
       // Keep row locals as own properties, shadowing globals of the same name.
       return kind === 'number'
-        ? numberRows ??= { ...global(), item: kind, index: 'number' }
-        : stringRows ??= { ...global(), item: kind, index: 'number' };
+        ? numberRows ??= expressionEnv(state, { item: kind, index: 'number' })
+        : stringRows ??= expressionEnv(state, { item: kind, index: 'number' });
     },
   };
 }
@@ -67,6 +68,7 @@ function isEmptyOptionExpression(expression: string, document: CompileState): bo
     if (/^\[\s*\]$/.test(current)) return true;
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(current) || seen.has(current)) return false;
     seen.add(current);
+    document.graph?.read('option-alias', current);
     const computation = document.computations?.[current];
     if (!computation) return false;
     if (Array.isArray(computation.value) && computation.value.length === 0) return true;
@@ -85,18 +87,20 @@ export function validateDynamicOptions(document: CompileState, reject?: (node: L
     if (!usesDynamicOptions(entry.definition)) continue;
     const attrs = document.attrs.get(entry.node.id) ?? {};
     if (attrs.options === undefined || !singleFullInterpolation(attrs.options.raw)) continue;
-    const state = attributeReports(document, entry.node, reject);
-    const options = fullExpressionAttribute(attrs.options, 'local.dynamic-options', entry.name, 'options', state);
-    if (!options) continue;
-    const result = validateScopedExpression(state, options.expression, options.base, env ??= expressionEnv(document), true, { node: entry.node, name: 'options' });
-    if (result && result.kind !== 'array'
-      && !(result.kind === 'number-array' && isEmptyOptionExpression(options.expression, document))) {
-      state.report(
-        'local.dynamic-options',
-        { key: 'local.dynamic-options.type', params: { name: entry.name } },
-        options.base,
-      );
-    }
+    semanticTask(attributeReports(document, entry.node, reject), 'dynamic-options', entry.node, report => {
+      const state = { ...document, report };
+      const options = fullExpressionAttribute(attrs.options, 'local.dynamic-options', entry.name, 'options', state);
+      if (!options) return;
+      const result = validateScopedExpression(state, options.expression, options.base, env ??= expressionEnv(document), true, { node: entry.node, name: 'options' });
+      if (result && result.kind !== 'array'
+        && !(result.kind === 'number-array' && isEmptyOptionExpression(options.expression, document))) {
+        state.report(
+          'local.dynamic-options',
+          { key: 'local.dynamic-options.type', params: { name: entry.name } },
+          options.base,
+        );
+      }
+    });
   }
 }
 
@@ -110,119 +114,121 @@ export function validateGeneratedCharts(document: CompileState, reject?: (node: 
   for (const entry of document.entries) {
     const attrs = document.attrs.get(entry.node.id) ?? {};
     if (!usesGeneratedChart(entry.definition, attrs.rows)) continue;
-    const state = attributeReports(document, entry.node, reject);
-    const kids = meaningful(entry.node.children);
-    const columns = kids.filter((kid) => (kid.type === 'component' || kid.type === 'hostComponent') && kid.name === 'column');
-    if (columns.length < 1 || columns.length > MAX_LOCAL_DATA_TABLE_COLUMNS || columns.length !== kids.length) {
-      state.report(
-        'local.structure.children',
-        { key: 'local.structure.children.only', params: { name: 'chart', children: '<column>' } },
-        entry.node.range.start,
-        entry.node.range.end,
-      );
-    }
-
-    const rows = fullExpressionAttribute(attrs.rows, 'local.data-table.rows', entry.name, 'rows', state);
-    let itemKind: RowItemKind = 'string';
-    let rowsInferred = false;
-    if (rows) {
-      const result = validateScopedExpression(state, rows.expression, rows.base, env.global(), true, { node: entry.node, name: 'rows' });
-      if (result?.kind === 'array') {
-        itemKind = 'string';
-        rowsInferred = true;
-      } else if (result?.kind === 'number-array') {
-        itemKind = 'number';
-        rowsInferred = true;
-      } else if (result && result.kind !== null) {
+    semanticTask(attributeReports(document, entry.node, reject), 'generated-chart', entry.node, report => {
+      const state = { ...document, report };
+      const kids = meaningful(entry.node.children);
+      const columns = kids.filter((kid) => (kid.type === 'component' || kid.type === 'hostComponent') && kid.name === 'column');
+      if (columns.length < 1 || columns.length > MAX_LOCAL_DATA_TABLE_COLUMNS || columns.length !== kids.length) {
         state.report(
-          'local.data-table.rows',
-          `<${entry.name}> rows must evaluate to an array, but the expression evaluates to ${typeName(result.kind)}.`,
-          rows.base,
+          'local.structure.children',
+          { key: 'local.structure.children.only', params: { name: 'chart', children: '<column>' } },
+          entry.node.range.start,
+          entry.node.range.end,
         );
       }
-    }
 
-    const rowEnv = env.row(itemKind);
-    const labels: string[] = [];
-    const stringColumns = new Map<string, LocalNode['range']>();
-    for (const column of columns) {
-      const columnAttrs = document.attrs.get(column.id) ?? {};
-      if (columnAttrs.summary) {
-        state.report('local.data-table.column', 'Column summaries apply to generated tables.', columnAttrs.summary.offset);
-      }
-      const label = columnAttrs.label;
-      const labelText = String(label?.value ?? '').trim();
-      if (label && !labelText) {
-        state.report('local.data-table.column', `<column> label cannot be empty.`, label.offset);
-      }
-      if (labelText) {
-        if (labelText.includes(',')) {
-          state.report('local.chart.column', { key: 'local.chart.column.comma', params: { name: labelText } }, label?.offset ?? column.range.start, undefined);
-        }
-        if (labels.includes(labelText)) {
-          state.report('local.table.header.duplicate', `Duplicate chart column label "${labelText}".`, label?.offset ?? column.range.start);
-        } else {
-          labels.push(labelText);
+      const rows = fullExpressionAttribute(attrs.rows, 'local.data-table.rows', entry.name, 'rows', state);
+      let itemKind: RowItemKind = 'string';
+      let rowsInferred = false;
+      if (rows) {
+        const result = validateScopedExpression(state, rows.expression, rows.base, env.global(), true, { node: entry.node, name: 'rows' });
+        if (result?.kind === 'array') {
+          itemKind = 'string';
+          rowsInferred = true;
+        } else if (result?.kind === 'number-array') {
+          itemKind = 'number';
+          rowsInferred = true;
+        } else if (result && result.kind !== null) {
+          state.report(
+            'local.data-table.rows',
+            `<${entry.name}> rows must evaluate to an array, but the expression evaluates to ${typeName(result.kind)}.`,
+            rows.base,
+          );
         }
       }
-      const value = fullExpressionAttribute(columnAttrs.value, 'local.data-table.value', 'column', 'value', state);
-      if (!value) continue;
-      const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred, { node: column, name: 'value' });
-      if (result?.kind === 'string') {
-        stringColumns.set(labelText, column.range);
-      } else if (result && result.kind !== null && result.kind !== 'number' && result.kind !== 'null') {
-        state.report(
-          'local.data-table.value',
-          `<column> value must evaluate to a string, number or null, but it evaluates to ${typeName(result.kind)}.`,
-          value.base,
-        );
-      }
-    }
 
-    const keyName = staticAttributeString(entry, attrs, 'key')?.trim() ?? '';
-    if (attrs.key && !keyName) {
-      state.report('local.selection.key', { key: 'local.selection.key.empty', params: { component: entry.name } }, attrs.key.offset);
-    } else if (keyName && !labels.includes(keyName)) {
-      state.report('local.selection.key', { key: 'local.selection.key.missing-column', params: { component: entry.name, name: keyName } }, attrs.key?.offset ?? entry.node.range.start, undefined);
-    }
-    const xName = staticAttributeString(entry, attrs, 'x')?.trim() ?? '';
-    if (xName && !labels.includes(xName)) {
-      state.report('local.chart.column', { key: 'local.chart.column.x-missing', params: { name: xName } }, attrs.x?.offset ?? entry.node.range.start, undefined);
-    }
-    const yRaw = staticAttributeString(entry, attrs, 'y')?.trim() ?? '';
-    const yNames = yRaw ? yRaw.split(',').map((name) => name.trim()).filter(Boolean) : [];
-    if (yRaw && yNames.length === 0) {
-      state.report('local.chart.column', { key: 'local.chart.column.y-required' }, attrs.y?.offset ?? entry.node.range.start, undefined);
-    }
-    for (const name of yNames) {
-      if (!labels.includes(name)) {
-        state.report('local.chart.column', { key: 'local.chart.column.y-missing', params: { name } }, attrs.y?.offset ?? entry.node.range.start, undefined);
+      const rowEnv = env.row(itemKind);
+      const labels: string[] = [];
+      const stringColumns = new Map<string, LocalNode['range']>();
+      for (const column of columns) {
+        const columnAttrs = document.attrs.get(column.id) ?? {};
+        if (columnAttrs.summary) {
+          state.report('local.data-table.column', 'Column summaries apply to generated tables.', columnAttrs.summary.offset);
+        }
+        const label = columnAttrs.label;
+        const labelText = String(label?.value ?? '').trim();
+        if (label && !labelText) {
+          state.report('local.data-table.column', `<column> label cannot be empty.`, label.offset);
+        }
+        if (labelText) {
+          if (labelText.includes(',')) {
+            state.report('local.chart.column', { key: 'local.chart.column.comma', params: { name: labelText } }, label?.offset ?? column.range.start, undefined);
+          }
+          if (labels.includes(labelText)) {
+            state.report('local.table.header.duplicate', `Duplicate chart column label "${labelText}".`, label?.offset ?? column.range.start);
+          } else {
+            labels.push(labelText);
+          }
+        }
+        const value = fullExpressionAttribute(columnAttrs.value, 'local.data-table.value', 'column', 'value', state);
+        if (!value) continue;
+        const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred, { node: column, name: 'value' });
+        if (result?.kind === 'string') {
+          stringColumns.set(labelText, column.range);
+        } else if (result && result.kind !== null && result.kind !== 'number' && result.kind !== 'null') {
+          state.report(
+            'local.data-table.value',
+            `<column> value must evaluate to a string, number or null, but it evaluates to ${typeName(result.kind)}.`,
+            value.base,
+          );
+        }
       }
-    }
-    const kind = staticAttributeString(entry, attrs, 'kind') ?? 'bar';
-    const sliceChart = kind === 'donut' || kind === 'pie';
-    if (sliceChart) {
-      if (labels.length < 2) {
-        state.report('local.chart.column', { key: 'local.chart.column.donut-columns' }, entry.node.range.start, entry.node.range.end);
-      } else if (yNames.length > 1) {
-        state.report('local.chart.column', { key: 'local.chart.column.donut-y' }, attrs.y?.offset ?? entry.node.range.start, undefined);
-      } else if (yNames.length === 0 && labels.length > 2) {
-        state.report('local.chart.column', { key: 'local.chart.column.donut-need-y' }, entry.node.range.start, entry.node.range.end);
-      }
-    } else if (yNames.length === 0 && labels.length < 2) {
-      state.report('local.chart.column', { key: 'local.chart.column.needs-numeric' }, entry.node.range.start, entry.node.range.end);
-    }
 
-    const xColumn = labels.includes(xName) ? xName : labels[0];
-    const defaultSeries = sliceChart ? labels.slice(1, 2) : labels.filter(label => label !== xColumn);
-    const numericColumns = new Set(yNames.length ? yNames : defaultSeries);
-    if (kind === 'scatter' && xColumn !== undefined) numericColumns.add(xColumn);
-    for (const name of numericColumns) {
-      const range = stringColumns.get(name);
-      if (range) {
-        state.report('local.chart.numeric', { key: 'chart.generatedNumericExpression', params: { name } }, range.start, range.end);
+      const keyName = staticAttributeString(entry, attrs, 'key')?.trim() ?? '';
+      if (attrs.key && !keyName) {
+        state.report('local.selection.key', { key: 'local.selection.key.empty', params: { component: entry.name } }, attrs.key.offset);
+      } else if (keyName && !labels.includes(keyName)) {
+        state.report('local.selection.key', { key: 'local.selection.key.missing-column', params: { component: entry.name, name: keyName } }, attrs.key?.offset ?? entry.node.range.start, undefined);
       }
-    }
+      const xName = staticAttributeString(entry, attrs, 'x')?.trim() ?? '';
+      if (xName && !labels.includes(xName)) {
+        state.report('local.chart.column', { key: 'local.chart.column.x-missing', params: { name: xName } }, attrs.x?.offset ?? entry.node.range.start, undefined);
+      }
+      const yRaw = staticAttributeString(entry, attrs, 'y')?.trim() ?? '';
+      const yNames = yRaw ? yRaw.split(',').map((name) => name.trim()).filter(Boolean) : [];
+      if (yRaw && yNames.length === 0) {
+        state.report('local.chart.column', { key: 'local.chart.column.y-required' }, attrs.y?.offset ?? entry.node.range.start, undefined);
+      }
+      for (const name of yNames) {
+        if (!labels.includes(name)) {
+          state.report('local.chart.column', { key: 'local.chart.column.y-missing', params: { name } }, attrs.y?.offset ?? entry.node.range.start, undefined);
+        }
+      }
+      const kind = staticAttributeString(entry, attrs, 'kind') ?? 'bar';
+      const sliceChart = kind === 'donut' || kind === 'pie';
+      if (sliceChart) {
+        if (labels.length < 2) {
+          state.report('local.chart.column', { key: 'local.chart.column.donut-columns' }, entry.node.range.start, entry.node.range.end);
+        } else if (yNames.length > 1) {
+          state.report('local.chart.column', { key: 'local.chart.column.donut-y' }, attrs.y?.offset ?? entry.node.range.start, undefined);
+        } else if (yNames.length === 0 && labels.length > 2) {
+          state.report('local.chart.column', { key: 'local.chart.column.donut-need-y' }, entry.node.range.start, entry.node.range.end);
+        }
+      } else if (yNames.length === 0 && labels.length < 2) {
+        state.report('local.chart.column', { key: 'local.chart.column.needs-numeric' }, entry.node.range.start, entry.node.range.end);
+      }
+
+      const xColumn = labels.includes(xName) ? xName : labels[0];
+      const defaultSeries = sliceChart ? labels.slice(1, 2) : labels.filter(label => label !== xColumn);
+      const numericColumns = new Set(yNames.length ? yNames : defaultSeries);
+      if (kind === 'scatter' && xColumn !== undefined) numericColumns.add(xColumn);
+      for (const name of numericColumns) {
+        const range = stringColumns.get(name);
+        if (range) {
+          state.report('local.chart.numeric', { key: 'chart.generatedNumericExpression', params: { name } }, range.start, range.end);
+        }
+      }
+    }, document.graph ? [semanticBodyKey(document, entry.node)] : []);
   }
 }
 
@@ -284,90 +290,93 @@ export function validateDataTables(document: CompileState, reject?: (node: Local
       );
     }
 
-    const rows = fullExpressionAttribute(attrs[rule.rows], 'local.data-table.rows', entry.name, rule.rows, state);
-    let itemKind: RowItemKind = 'string';
-    let rowsInferred = false;
-    if (rows) {
-      const result = validateScopedExpression(state, rows.expression, rows.base, env.global(), true, { node: entry.node, name: rule.rows });
-      if (result?.kind === 'array') {
-        itemKind = 'string';
-        rowsInferred = true;
-      } else if (result?.kind === 'number-array') {
-        itemKind = 'number';
-        rowsInferred = true;
-      } else if (result && result.kind !== null) {
-        state.report(
-          'local.data-table.rows',
-          `<${entry.name}> ${rule.rows} must evaluate to an array, but the expression evaluates to ${typeName(result.kind)}.`,
-          rows.base,
-        );
-      }
-    }
-
-    const rowEnv = env.row(itemKind);
-    const rowAlign = fullExpressionAttribute(attrs['row-align'], 'local.data-table.row-align', entry.name, 'row-align', state);
-    if (rowAlign) {
-      const result = validateScopedExpression(state, rowAlign.expression, rowAlign.base, rowEnv, rowsInferred, { node: entry.node, name: 'row-align' });
-      if (result && result.kind !== null && result.kind !== 'string') {
-        state.report(
-          'local.data-table.row-align',
-          `<${entry.name}> row-align must evaluate to a string, got ${typeName(result.kind)}.`,
-          rowAlign.base,
-        );
-      }
-    }
-    const key = fullExpressionAttribute(attrs[rule.key], 'local.data-table.key', entry.name, rule.key, state);
-    if (key) {
-      const result = validateScopedExpression(state, key.expression, key.base, rowEnv, rowsInferred, { node: entry.node, name: rule.key });
-      if (result) {
-        const dependencies = result.compiled.dependencies;
-        if (!dependencies.includes('item')) {
-          state.report('local.data-table.key', `<${entry.name}> key must depend on item.`, key.base);
+    semanticTask(state, 'generated-table', entry.node, report => {
+      const task = { ...state, report };
+      const rows = fullExpressionAttribute(attrs[rule.rows], 'local.data-table.rows', entry.name, rule.rows, task);
+      let itemKind: RowItemKind = 'string';
+      let rowsInferred = false;
+      if (rows) {
+        const result = validateScopedExpression(task, rows.expression, rows.base, env.global(), true, { node: entry.node, name: rule.rows });
+        if (result?.kind === 'array') {
+          itemKind = 'string';
+          rowsInferred = true;
+        } else if (result?.kind === 'number-array') {
+          itemKind = 'number';
+          rowsInferred = true;
+        } else if (result && result.kind !== null) {
+          task.report(
+            'local.data-table.rows',
+            `<${entry.name}> ${rule.rows} must evaluate to an array, but the expression evaluates to ${typeName(result.kind)}.`,
+            rows.base,
+          );
         }
-        for (const dependency of dependencies) {
-          if (dependency === 'item') continue;
-          if (dependency === 'index') {
-            state.report('local.data-table.key', `<${entry.name}> key cannot depend on index; use a stable item identifier.`, key.base);
-          } else if (Object.hasOwn(env.global(), dependency)) {
-            state.report(
+      }
+
+      const rowEnv = env.row(itemKind);
+      const rowAlign = fullExpressionAttribute(attrs['row-align'], 'local.data-table.row-align', entry.name, 'row-align', task);
+      if (rowAlign) {
+        const result = validateScopedExpression(task, rowAlign.expression, rowAlign.base, rowEnv, rowsInferred, { node: entry.node, name: 'row-align' });
+        if (result && result.kind !== null && result.kind !== 'string') {
+          task.report(
+            'local.data-table.row-align',
+            `<${entry.name}> row-align must evaluate to a string, got ${typeName(result.kind)}.`,
+            rowAlign.base,
+          );
+        }
+      }
+      const key = fullExpressionAttribute(attrs[rule.key], 'local.data-table.key', entry.name, rule.key, task);
+      if (key) {
+        const result = validateScopedExpression(task, key.expression, key.base, rowEnv, rowsInferred, { node: entry.node, name: rule.key });
+        if (result) {
+          const dependencies = result.compiled.dependencies;
+          if (!dependencies.includes('item')) {
+            task.report('local.data-table.key', `<${entry.name}> key must depend on item.`, key.base);
+          }
+          for (const dependency of dependencies) {
+            if (dependency === 'item') continue;
+            if (dependency === 'index') {
+              task.report('local.data-table.key', `<${entry.name}> key cannot depend on index; use a stable item identifier.`, key.base);
+            } else if (Object.hasOwn(env.global(), dependency)) {
+              task.report(
+                'local.data-table.key',
+                `<${entry.name}> key cannot depend on global parameter "${dependency}"; it must be derived from item only.`,
+                key.base,
+              );
+            }
+          }
+          if (result.kind !== null && result.kind !== 'string' && result.kind !== 'number') {
+            task.report(
               'local.data-table.key',
-              `<${entry.name}> key cannot depend on global parameter "${dependency}"; it must be derived from item only.`,
+              `<${entry.name}> key must evaluate to a string or number, got ${typeName(result.kind)}.`,
               key.base,
             );
           }
         }
-        if (result.kind !== null && result.kind !== 'string' && result.kind !== 'number') {
-          state.report(
-            'local.data-table.key',
-            `<${entry.name}> key must evaluate to a string or number, got ${typeName(result.kind)}.`,
-            key.base,
+      }
+
+      for (const column of columns) {
+        const columnAttrs = state.attrs.get(column.id) ?? {};
+        const label = columnAttrs[rule.label];
+        if (label && !String(label.value ?? '').trim()) {
+          task.report('local.data-table.column', `<${rule.child}> ${rule.label} cannot be empty.`, label.offset);
+        }
+        const value = fullExpressionAttribute(columnAttrs[rule.childValue], 'local.data-table.value', rule.child, rule.childValue, task);
+        if (!value) continue;
+        const result = validateScopedExpression(task, value.expression, value.base, rowEnv, rowsInferred, { node: column, name: rule.childValue });
+        if (entry.definition?.id === 'reactive-md/data-table' && entry.definition.replaces === undefined
+          && (columnAttrs.summary?.value === 'sum' || columnAttrs.summary?.value === 'average') && result?.kind
+          && result.kind !== 'number' && result.kind !== 'null') {
+          task.report('local.data-table.value', 'A sum or average summary requires a numeric column.', columnAttrs.summary.offset);
+        }
+        if (result && (result.kind === 'array' || result.kind === 'number-array')) {
+          task.report(
+            'local.data-table.value',
+            `<${rule.child}> ${rule.childValue} must be a scalar string, number, boolean or null, got ${typeName(result.kind)}.`,
+            value.base,
           );
         }
       }
-    }
-
-    for (const column of columns) {
-      const columnAttrs = state.attrs.get(column.id) ?? {};
-      const label = columnAttrs[rule.label];
-      if (label && !String(label.value ?? '').trim()) {
-        state.report('local.data-table.column', `<${rule.child}> ${rule.label} cannot be empty.`, label.offset);
-      }
-      const value = fullExpressionAttribute(columnAttrs[rule.childValue], 'local.data-table.value', rule.child, rule.childValue, state);
-      if (!value) continue;
-      const result = validateScopedExpression(state, value.expression, value.base, rowEnv, rowsInferred, { node: column, name: rule.childValue });
-      if (entry.definition?.id === 'reactive-md/data-table' && entry.definition.replaces === undefined
-        && (columnAttrs.summary?.value === 'sum' || columnAttrs.summary?.value === 'average') && result?.kind
-        && result.kind !== 'number' && result.kind !== 'null') {
-        state.report('local.data-table.value', 'A sum or average summary requires a numeric column.', columnAttrs.summary.offset);
-      }
-      if (result && (result.kind === 'array' || result.kind === 'number-array')) {
-        state.report(
-          'local.data-table.value',
-          `<${rule.child}> ${rule.childValue} must be a scalar string, number, boolean or null, got ${typeName(result.kind)}.`,
-          value.base,
-        );
-      }
-    }
+    }, state.graph ? [semanticBodyKey(state, entry.node)] : []);
   }
 
   for (const [entry, maxRows, columnCount] of generatedCharts) {
@@ -436,78 +445,79 @@ export function validateValidations(document: CompileState, reject?: (node: Loca
       );
     }
 
-    const state = attributeReports(document, node, reject);
-    const attrs = state.attrs.get(node.id) ?? {};
-    let expression = '';
-    let dependencies: string[] = [];
-    const when = attrs[rule.when];
-    if (when) {
-      const full = fullInterpolation(when.raw);
-      if (!full) {
-        state.report(
-          'local.validation.when',
-          `<${entry.name}> ${rule.when} must be exactly one {{ boolean }} interpolation.`,
-          when.offset,
-          when.offset + when.raw.length,
-        );
-      } else if (full.expression) {
-        expression = full.expression;
-        const result = validateScopedExpression(state, expression, when.offset + full.start, env ??= expressionEnv(document), true, { node, name: rule.when });
-        if (result) {
-          dependencies = [...result.compiled.dependencies];
-          if (result.kind !== null && result.kind !== 'boolean') {
-            state.report(
-              'local.type',
-              `Expected a boolean here, but the expression evaluates to ${typeName(result.kind)}.`,
-              when.offset + full.start,
-            );
+    const validation = semanticTask(attributeReports(document, node, reject), 'validation', node, report => {
+      const state = { ...document, report };
+      const attrs = state.attrs.get(node.id) ?? {};
+      let expression = '';
+      let dependencies: string[] = [];
+      const when = attrs[rule.when];
+      if (when) {
+        const full = fullInterpolation(when.raw);
+        if (!full) {
+          state.report(
+            'local.validation.when',
+            `<${entry.name}> ${rule.when} must be exactly one {{ boolean }} interpolation.`,
+            when.offset,
+            when.offset + when.raw.length,
+          );
+        } else if (full.expression) {
+          expression = full.expression;
+          const result = validateScopedExpression(state, expression, when.offset + full.start, env ??= expressionEnv(document), true, { node, name: rule.when });
+          if (result) {
+            dependencies = [...result.compiled.dependencies];
+            if (result.kind !== null && result.kind !== 'boolean') {
+              state.report(
+                'local.type',
+                `Expected a boolean here, but the expression evaluates to ${typeName(result.kind)}.`,
+                when.offset + full.start,
+              );
+            }
           }
         }
       }
-    }
 
-    const fieldsInfo = attrs[rule.fields];
-    const fields = fieldsInfo ? parseValidationFields(fieldsInfo.raw) : [];
-    if (fieldsInfo && !fields.length) {
-      state.report(
-        'local.validation.fields',
-        `<${entry.name}> requires at least one field name.`,
-        fieldsInfo.offset,
-        fieldsInfo.offset + fieldsInfo.raw.length,
-      );
-    }
-    const seen = new Set<string>();
-    for (const field of fields) {
-      if (seen.has(field)) {
+      const fieldsInfo = attrs[rule.fields];
+      const fields = fieldsInfo ? parseValidationFields(fieldsInfo.raw) : [];
+      if (fieldsInfo && !fields.length) {
         state.report(
           'local.validation.fields',
-          `Duplicate field "${field}" in <${entry.name}> fields.`,
-          fieldsInfo?.offset ?? node.range.start,
-        );
-        continue;
-      }
-      seen.add(field);
-      if (!Object.hasOwn(state.bindingKinds, field)) {
-        const suggestion = suggestName(field, writable ??= Object.keys(document.bindingKinds));
-        state.report(
-          'local.validation.fields',
-          `Field "${field}" is not a public writable parameter.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
-          fieldsInfo?.offset ?? node.range.start,
+          `<${entry.name}> requires at least one field name.`,
+          fieldsInfo.offset,
+          fieldsInfo.offset + fieldsInfo.raw.length,
         );
       }
-    }
+      const seen = new Set<string>();
+      for (const field of fields) {
+        if (seen.has(field)) {
+          state.report(
+            'local.validation.fields',
+            `Duplicate field "${field}" in <${entry.name}> fields.`,
+            fieldsInfo?.offset ?? node.range.start,
+          );
+          continue;
+        }
+        seen.add(field);
+        if (!Object.hasOwn(state.bindingKinds, field)) {
+          const suggestion = suggestName(field, writable ??= Object.keys(document.bindingKinds));
+          state.report(
+            'local.validation.fields',
+            `Field "${field}" is not a public writable parameter.${suggestion ? ` Did you mean ${suggestion}?` : ''}`,
+            fieldsInfo?.offset ?? node.range.start,
+          );
+        }
+      }
 
-    // The message is an ordinary text template: validateExpressions checks its
-    // interpolations. Rules without a usable `when` are already rejected.
-    if (!expression) continue;
-    validations.push({
-      nodeId: node.id,
-      expression,
-      dependencies,
-      message: typeof attrs[rule.message]?.value === 'string' ? String(attrs[rule.message].value) : '',
-      fields: [...seen],
-      range: { ...node.range },
+      // The message is an ordinary text template: validateExpressions checks its
+      // interpolations. Rules without a usable `when` are already rejected.
+      if (!expression) return;
+      return {
+        expression,
+        dependencies,
+        message: typeof attrs[rule.message]?.value === 'string' ? String(attrs[rule.message].value) : '',
+        fields: [...seen],
+      };
     });
+    if (validation) validations.push({ nodeId: node.id, ...validation, range: { ...node.range } });
   }
   return validations;
 }
@@ -579,38 +589,40 @@ export function validatePlots(state: CompileState, reportForNode?: ReportForNode
         report('local.math.formula', { key: 'local.math.formula.shape' }, node.range.start, node.range.end);
         continue;
       }
-      let compiled = formulaCache.get(recipe);
-      try {
-        if (compiled === undefined) {
-          compiled = plotMath.compile(recipe);
-          formulaCache.set(recipe, compiled);
+      semanticTask({ ...state, report }, 'plot-formula', node, report => {
+        let compiled = formulaCache.get(recipe);
+        try {
+          if (compiled === undefined) {
+            compiled = plotMath.compile(recipe);
+            formulaCache.set(recipe, compiled);
+          }
+        } catch (error) {
+          report('local.math', {
+              key: 'local.math.compute',
+              params: {
+                detail: error instanceof Error ? error.message : String(error),
+                code: error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+                  ? error.code
+                  : 'latex-syntax',
+                near: recipe.slice(0, 120),
+              },
+            }, node.range.start, node.range.end);
         }
-      } catch (error) {
-        report('local.math', {
-            key: 'local.math.compute',
-            params: {
-              detail: error instanceof Error ? error.message : String(error),
-              code: error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
-                ? error.code
-                : 'latex-syntax',
-              near: recipe.slice(0, 120),
-            },
-          }, node.range.start, node.range.end);
-      }
-      if (!compiled) continue;
-      const dependencies: readonly string[] = compiled.dependencies;
-      for (const dependency of dependencies) {
-        if (dependency === 'x' || dependency === 'y' || (dependency === 't' && compiled.kind !== 'polar')) continue;
-        const key: string | undefined = node.macroMathScope
-          ? (Object.hasOwn(node.macroMathScope, dependency) ? node.macroMathScope[dependency] : undefined)
-          : dependency;
-        const env = environment ??= expressionEnv(state);
-        if (key === undefined || !Object.hasOwn(env, key)) {
-          report(node.macroMathScope ? 'local.macro.scope' : 'local.math.binding', { key: 'local.math.binding.unknown', params: { name: dependency } }, node.range.start, node.range.end);
-        } else if (env[key] !== 'number') {
-          report('local.math.binding', { key: 'local.math.binding.type', params: { name: dependency, kind: typeName(env[key]) } }, node.range.start, node.range.end);
+        if (!compiled) return;
+        const dependencies: readonly string[] = compiled.dependencies;
+        for (const dependency of dependencies) {
+          if (dependency === 'x' || dependency === 'y' || (dependency === 't' && compiled.kind !== 'polar')) continue;
+          const key: string | undefined = node.macroMathScope
+            ? (Object.hasOwn(node.macroMathScope, dependency) ? node.macroMathScope[dependency] : undefined)
+            : dependency;
+          const env = environment ??= expressionEnv(state);
+          if (key === undefined || !Object.hasOwn(env, key)) {
+            report(node.macroMathScope ? 'local.macro.scope' : 'local.math.binding', { key: 'local.math.binding.unknown', params: { name: dependency } }, node.range.start, node.range.end);
+          } else if (env[key] !== 'number') {
+            report('local.math.binding', { key: 'local.math.binding.type', params: { name: dependency, kind: typeName(env[key]) } }, node.range.start, node.range.end);
+          }
         }
-      }
+      }, [recipe]);
     }
   }
 }

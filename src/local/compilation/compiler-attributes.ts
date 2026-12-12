@@ -57,6 +57,11 @@ function attributeOffset(start: number, text: string, name: string): number {
 
 export function validateAttributes(entry: Entry, state: CompileState): AttrMap {
   const { start, end } = entry.node.range;
+  // The one-shot path needs the tag only for a present attribute's
+  // historical source offset. A session also needs it as a revision key.
+  if (!state.semantic && (!entry.node.attrs || !Object.keys(entry.node.attrs).length)) {
+    return validateAttributesUncached(entry, state, '');
+  }
   const tag = openingTag(state.source, start, end);
   if (!state.semantic || entry.node.id.startsWith(MACRO_NODE_PREFIX)) return validateAttributesUncached(entry, state, tag);
   const fonts = entry.definition?.id === LOCAL_TEXT_COMPONENT_ID ? entry.kernel.props.font?.values?.join(',') ?? '' : '';
@@ -88,7 +93,9 @@ function validateAttributesUncached(entry: Entry, state: CompileState, tag: stri
     bindingAttributes = legacyBindingAttributes(entry);
     bindingProperties.set(entry.kernel, bindingAttributes);
   }
-  for (const [name, raw] of Object.entries(rawAttrs)) {
+  for (const name in rawAttrs) {
+    if (!Object.hasOwn(rawAttrs, name)) continue;
+    const raw = rawAttrs[name];
     const offset = attributeOffset(entry.node.range.start, tag, name);
     if (legacy && raw.length > MAX_LOCAL_STRING_LENGTH) {
       state.report('local.budget.attribute', { key: 'local.budget.attribute', params: { name, component: entry.name, limit: MAX_LOCAL_STRING_LENGTH } }, offset, offset + name.length);
@@ -233,6 +240,13 @@ function validatePropValue(
   const staticKey = legacy ? 'local.host.attribute.static' : 'local.attribute.static';
   const staticCode = legacy ? 'local.host.attribute' : 'local.attribute.static';
   if (prop.kind === 'string') {
+    // Literal strings cannot enter any interpolation branch. Pattern
+    // validation, length limits and the caller's color rules still apply.
+    if (!info.raw.includes('{{')) {
+      if (prop.pattern !== undefined) validateStringPattern(name, prop.pattern, info, state, legacy);
+      info.value = info.raw;
+      return;
+    }
     // A dynamic string attribute (for example `date.min`) accepts one complete
     // interpolation that must evaluate to a string, or a literal fallback.
     if (prop.dynamic) {
@@ -308,7 +322,7 @@ function validatePropValue(
   const dynamicAllowed = prop.static !== true && prop.dynamic !== false
     && (prop.dynamic === true || legacy);
   if (prop.kind === 'number') {
-    const full = dynamicAllowed ? fullInterpolation(info.raw) : null;
+    const full = dynamicAllowed && info.raw.includes('{{') ? fullInterpolation(info.raw) : null;
     if (full) {
       info.dynamic = true;
       info.expression = full.expression;
@@ -356,7 +370,7 @@ function validatePropValue(
   }
 
   if (prop.kind === 'boolean') {
-    const full = dynamicAllowed ? fullInterpolation(info.raw) : null;
+    const full = dynamicAllowed && info.raw.includes('{{') ? fullInterpolation(info.raw) : null;
     if (full) {
       info.dynamic = true;
       info.expression = full.expression;
@@ -379,7 +393,7 @@ function validatePropValue(
   }
 
   // enum
-  const full = dynamicAllowed ? fullInterpolation(info.raw) : null;
+  const full = dynamicAllowed && info.raw.includes('{{') ? fullInterpolation(info.raw) : null;
   if (full) {
     info.dynamic = true;
     info.expression = full.expression;

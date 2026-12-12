@@ -1,12 +1,14 @@
 import type { BlockOptions } from '../compiler-v2/block-parser';
-import { componentTag } from '../compiler-v2/component-tags';
+import { componentTag, type ComponentTag } from '../compiler-v2/component-tags';
 import { indexDefinitions, parseInline } from './references';
 import type { SyntaxRevision } from '../compiler-v2/revision';
 import { sequenceOf } from '../compiler-v2/sequence';
-import { lowerSyntax, shiftNodes, syntaxFacts, type FlatBlock, type GreenBlock, type GreenNode } from '../compiler-v2/syntax';
+import { coldLowering, type ColdSyntaxFacts } from './lower';
+import { lowerSyntax, syntaxFacts, type GreenBlock, type GreenNode } from '../compiler-v2/syntax';
 import type { LocalNode } from '../types';
 import type { ParsedLocal } from '../compiler-v2/document-parser';
-import { inlineComponents, readHeader, singleLineComponent, type Prologue } from './tags';
+import { inlineComponents, readHeader, shiftFresh, singleLineComponent, type Prologue } from './tags';
+import { plannedNodes } from './planned';
 import { RECORD_WORDS } from './wasm';
 
 import { invalid, Kind, readGroup, readTable } from './structured';
@@ -49,7 +51,7 @@ function proseSnapshot(source: string, words: Uint32Array): ParsedLocal | undefi
   return { nodes, syntaxNodes: id, diagnostics: [], hasSemanticNodes: false };
 }
 
-export function projectRevision(source: string, options: BlockOptions, words: Uint32Array, staticOnly = false, cold = false): SyntaxRevision | ParsedLocal | undefined {
+export function projectRevision(source: string, options: BlockOptions, words: Uint32Array, staticOnly = false, cold?: ColdSyntaxFacts): SyntaxRevision | ParsedLocal | undefined {
   if (staticOnly) {
     const prose = proseSnapshot(source, words);
     if (prose) return prose;
@@ -62,7 +64,9 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
   const header: Prologue = { reserved: 0 };
   let inHeader = true;
   const blocks: GreenBlock[] = [];
-  const flat: FlatBlock[] | undefined = staticOnly && !hasDocumentReferences ? [] : undefined;
+  const flat = cold && coldLowering(cold, header);
+  const planned = cold?.plan && plannedNodes(source, words, cold.plan, cold);
+  const staticTree = staticOnly && !hasDocumentReferences;
   const stack: Container[] = [];
   let syntaxNodes = 0;
   let lexicalSpans = 0;
@@ -112,7 +116,7 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
     // not resolve references inside a nested scope (or vice versa).
     if (hasDocumentReferences && stack.length && kind !== Kind.Tag
       && /\[[^\[\]\r\n]+\](?!\()/.test(source.slice(start, end))) return;
-    if (flat && (kind === Kind.Tag || kind === Kind.Math)) return;
+    if (staticTree && (kind === Kind.Tag || kind === Kind.Math)) return;
     let node: GreenNode;
     if (kind === Kind.Tag && inHeader && readHeader(source, start, end, header)) {
       // Removing inline comment tokens leaves the original soft breaks.
@@ -135,7 +139,8 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
         ? { type: 'paragraph', from: 0, to: last - start, children: separators } : undefined;
       const count = paragraph ? separators.length + 1 : 0;
       syntaxNodes += count;
-      blocks.push({ width: offset - start, node: paragraph, syntaxNodes: count,
+      if (flat) { if (paragraph) flat.push(paragraph, start); }
+      else blocks.push({ width: offset - start, node: paragraph, syntaxNodes: count,
         hasLexical: false, hasSemantics: false, hasAuthorOrDeclarations: false });
       continue;
     }
@@ -143,10 +148,7 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
     switch (kind) {
       case Kind.Blank:
         if (argument) invalid();
-        if (flat) {
-          flat.push({ width: next - start });
-          continue;
-        }
+        if (flat) continue;
         if (!stack.length) blocks.push({
           width: next - start, syntaxNodes: 0, hasLexical: false, hasSemantics: false, hasAuthorOrDeclarations: false,
         });
@@ -162,7 +164,7 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
           const parsed = parseInline(text, bodyStart - start, bodyEnd - start, inline)
             ?? (bodyStart === start && bodyEnd === end && text.includes('<') ? inlineComponents(text, inline) : undefined);
           if (!parsed) return;
-          children = from ? shiftNodes(parsed, from) : parsed;
+          children = from ? shiftFresh(parsed, from) : parsed;
         }
         if (!argument && !children.length) return;
         node = argument ? { type: 'heading', depth: argument, from, to, children }
@@ -173,7 +175,7 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
       case Kind.Quote:
       case Kind.Table: {
         const read = kind === Kind.Table ? readTable : readGroup;
-        const group = read(source, words, cursor - RECORD_WORDS, base, inline, cold);
+        const group = read(source, words, cursor - RECORD_WORDS, base, inline, !!cold);
         if (!group) return;
         node = group.node;
         cursor = group.cursor;
@@ -209,15 +211,68 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
         node = { type: 'thematicBreak', from, to };
         break;
       case Kind.Tag: {
-        if (argument) invalid();
+        if (planned && flat) {
+          const group = planned(cursor - RECORD_WORDS, flat.serial);
+          if (!group) return;
+          flat.segment(group.node, group.size);
+          cursor = group.cursor;
+          offset = cursor < words.length ? words[cursor + 1] : source.length;
+          continue;
+        }
         const line = source.slice(start, end);
-        const tag = componentTag(line);
-        if (!tag) {
+        let opening: ComponentTag | undefined;
+        if (argument) {
+          const count = ((argument & 0x7fffffff) >>> 22) - 1, tagEnd = argument & 0xfffff;
+          const closing = !!(argument & 0x100000), selfClosing = !!(argument & 0x200000);
+          if (count < 0 || count > 64 || (closing && (selfClosing || count)) ||
+            bodyStart !== start + (closing ? 2 : 1) || bodyEnd <= bodyStart || bodyEnd >= tagEnd ||
+            tagEnd > end || source[tagEnd - 1] !== '>') invalid();
+          const attrs: Record<string, string> = Object.create(null);
+          let previous = bodyEnd;
+          for (let i = 0; i < count; i++, cursor += RECORD_WORDS) {
+            const key = words[cursor + 1], keyEnd = words[cursor + 2];
+            const value = words[cursor + 4], valueEnd = words[cursor + 5];
+            if (words[cursor] !== Kind.Attribute || key <= previous || keyEnd <= key || value !== keyEnd + 2 ||
+              valueEnd < value || valueEnd + 1 >= tagEnd || words[cursor + 3] !== valueEnd + 1 || words[cursor + 6]) invalid();
+            const name = source.slice(key, keyEnd);
+            if (Object.hasOwn(attrs, name)) return;
+            attrs[name] = source.slice(value, valueEnd);
+            previous = valueEnd;
+          }
+          const name = source.slice(bodyStart, bodyEnd);
+          if (argument >>> 31) {
+            const closeAt = end - name.length - 3;
+            if (closing || selfClosing || words[cursor] !== Kind.TextBlock || words[cursor + 1] !== tagEnd ||
+              words[cursor + 2] !== closeAt || words[cursor + 3] !== closeAt || words[cursor + 4] !== tagEnd ||
+              words[cursor + 5] !== closeAt || words[cursor + 6] || closeAt <= tagEnd ||
+              !source.startsWith('</' + name + '>', closeAt)) invalid();
+            if (hasDocumentReferences && line.includes('[')) return;
+            cursor += RECORD_WORDS;
+            const content = interpolated(tagEnd, closeAt);
+            const schema = options.components.get(name);
+            const inline = schema?.form === 'inline';
+            if ((inline || schema?.form === 'container') && schema?.structure.rule !== 'raw-body') {
+              if (inline && ((!precededByBlank && stack.at(-1)?.children.length !== 0)
+                || (next < source.length && words[cursor] !== Kind.Blank && !(stack.length
+                  && source.startsWith('</' + stack.at(-1)!.name + '>', next))))) return;
+              const children = inline ? content : [{ type: 'paragraph' as const, from: tagEnd - base,
+                to: closeAt - base, children: content }];
+              const pair: GreenNode = { type: 'component', name, attrs, from, to, lexical: true,
+                discardedParagraph: inline, children };
+              node = inline ? { type: 'paragraph', from, to, children: [pair] } : pair;
+              break;
+            }
+          }
+          opening = { name, closing, selfClosing, attrs, end: tagEnd - start };
+        } else opening = componentTag(line, true);
+        const tag = opening && (opening.end === line.length || /^[ \t]*$/.test(line.slice(opening.end)))
+          ? opening : undefined;
+        if (!tag || (tag.name === 'br' && !tag.closing && !options.components.has(tag.name))) {
           if (hasDocumentReferences && line.includes('[')) return;
-          let paired = singleLineComponent(line, inline);
+          let paired = singleLineComponent(line, inline, opening);
           if (!paired) {
             const children = inlineComponents(line.replace(/[ \t]+$/, ''), inline);
-            if (!children?.some(child => child.type === 'component')) return;
+            if (!children?.some(child => child.lexical)) return;
             paired = { type: 'paragraph', from: 0, to: line.length, children };
           }
           if (paired.type === 'paragraph') {
@@ -225,7 +280,7 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
             if (next < source.length && words[cursor] !== Kind.Blank && !(stack.length
               && source.startsWith('</' + stack.at(-1)!.name + '>', next))) return;
           }
-          node = from ? shiftNodes([paired], from)[0] : paired;
+          node = from ? shiftFresh([paired], from)[0] : paired;
           break;
         }
         if (options.externalNames.has(tag.name)) return;
@@ -251,8 +306,8 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
       }
       default: invalid();
     }
-    if (flat) {
-      flat.push({ width: next - start, node });
+    if (flat && !stack.length) {
+      flat.push(node, base);
       continue;
     }
     const parent = stack.at(-1);
@@ -269,12 +324,14 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
   }
   if (offset !== source.length) invalid();
   if (stack.length) return;
-  if (flat) {
-    const facts = { hasElse: false, hasLegacyFence: false, hasDisplayMath: false };
-    const output = { facts, syntaxNodes: 0 };
-    const nodes = lowerSyntax(flat, false, undefined, false, output);
-    if (facts.hasLegacyFence || facts.hasDisplayMath) return;
-    return { nodes, syntaxNodes: output.syntaxNodes, diagnostics: [], hasSemanticNodes: false };
+  if (flat && cold) {
+    // One-shot compilation never edits the block sequence. Gather counts,
+    // lexical IDs and semantic facts during the one required lowering pass.
+    const { reserved: _reserved, ...metadata } = header;
+    const projected = flat.finish();
+    if (staticTree && (projected.checkpointFacts.hasLegacyFence || projected.checkpointFacts.hasDisplayMath)) return;
+    return { ...metadata, ...projected, diagnostics: [], hasSemanticNodes: !staticTree,
+      hasAuthorOrDeclarations: cold.hasAuthorOrDeclarations };
   }
   const tree = sequenceOf(blocks, block => block.width);
   if (header.reserved) {

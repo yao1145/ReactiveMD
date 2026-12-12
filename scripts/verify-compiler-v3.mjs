@@ -38,6 +38,22 @@ assert.throws(() => createCompilerV3Session(new WebAssembly.Module(
   Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0),
 )), /Incompatible/);
 
+// Race the first catalog load against successful and failing compiles.
+// No suspended or partially rewritten private tree can become observable.
+const concurrent = [
+  'Bad {{ unassigned }}', '<number label="" initial="bad">', control,
+  '<!-- reactive-md: local-draft-4 + macros -->\n\n' + component,
+  '$$ \\notacommand $$', '<computed name="result" value="{{ unknown + 1 }}">',
+];
+const concurrentProducts = await Promise.all(concurrent.map(source => compileColdV3(wasm, source, undefined, 'final')));
+for (let i = 0; i < concurrent.length; i++) {
+  reference.clear();
+  const baseline = reference.compileShared(concurrent[i], undefined, 'final', true);
+  assert.deepStrictEqual(concurrentProducts[i].result, baseline);
+  if (!i) assert.ok(baseline.diagnostics.length, 'First catalog request must include a diagnostic');
+  comparisons++;
+}
+
 for (const text of [
   '', '   \t\n\r\n', '#', '###### ###  \n# hello # \t\n#### title#', '# a\n\n# a\n',
   '普通文本😀\ud800\r\n\r\n孤立代理\udc00', 'One  \nTwo\rThree\r\nFour\t ',
@@ -66,6 +82,55 @@ await compare('Bad {{ 1 + }}', 'accepted');
 assert.equal(session.compileShared('Bad {{ 1 + }}').ok, false);
 
 await compare('unclosed {{', 'context');
+for (const line of ['<input bind="dup" bind="dup" label="A">', '<input label="Alpha &amp; Beta">',
+  '<input label="one" initial="{{ &quot;two&quot; }}">', '<input label="one" initial="{{ "two" }}">',
+  '<input label="A" initial="x > y">', "<input label='A' initial='X'>", '<input label = "A">',
+  '<input label="A" disabled>', '<input label="A" />', '<input label="😀" initial="☃️">',
+  '<input label="A" ' + Array.from({length: 70}, (_, i) => 'a' + i + '="x"').join(' ') + '>',
+  '<theme name="default">\n\n<panel title="Text">\n<badge tone="success">A</badge>\n</panel>']) {
+  await compare(line);
+  await compare('## Header\r\n\r\n' + line + '\r\n\r\nEnd');
+}
+await compare('p'.repeat(1023) + '\ud800\r\n\udc00😀' + 'q'.repeat(4096));
+await compare('α'.repeat(512) + '\ud800' + 'β'.repeat(511));
+for (const attrs of ['label="literal" bind="n"', 'label="a > b" min="oops"', 'label="min=x" min="oops"',
+  'label="x" initial="{{ unknown }}"', 'label="x" initial="not a number"', 'label="x" bind="{{ n }}"',
+  'label="x" initial="0" min="10"', 'label="x" max="0" min="1"', 'label="x" wrong="v"']) {
+  await compare('<slider ' + attrs + '>');
+}
+
+
+// Native inline wrappers reserve a discarded paragraph ID just like an
+// inline component. Continuations, unsafe attributes and nesting remain
+// with the shared grammar whenever an isolated boundary cannot be proved.
+for (const tag of ['sub', 'sup', 'mark', 'u', 'span']) {
+  for (const body of ['x', '', '中文😀', '**bold**', '{{ 3 }}', '<br>', 'x y', ' foo ']) {
+    const html = '<' + tag + '>' + body + '</' + tag + '>';
+    await compare(html);
+    await compare('a' + html + 'b' + html + '.');
+    await compare('<panel>\r\n' + html + '\r\n</panel>');
+  }
+}
+for (const text of ['<br>', '<br/>', 'a<br />b', 'H<sub>2</sub>O, x<sup>2</sup>.', '<mark>abc</mark>']) {
+  await compare(text, 'accepted');
+}
+for (const text of ['<br>\nnext', 'last\n<br>', '<br>  ', '<br id="x">', '<br></br>', '<sub bad>x</sub>',
+  'x<sup>a<sub>b</sub></sup>', '<mark>text</mark>\n\n' + control]) await compare(text);
+
+// Exercise the bounded display recognizer and the full diagnostic route.
+// Mix repeated, malformed and valid formulae; compare exact warning ranges.
+for (const formula of [
+  'x_1^2 + x^{a_1} + x^{a^{b}}', '\\frac{a}{b}', '\\sqrt{\\frac{a}{b}}', '\\mathrm{amp} \\sin x',
+  '\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}', '\\begin{cases} y=1 \\\\ y=-1 \\end{cases}',
+  '\\ce{2 H2 + O2 -> 2 H2O}', '\\ce{NaCl}', '\\ce{SO4^2-}', '\\ce{Bad + }',
+  '\\href{https://example.org}{x}', '\\includegraphics{x}', '\\def\\x{a}', '\\sqrt',
+  '\\sinus', '\\frac{1}', '\\frac{}{x}', '\\sqrt{', '\\begin{cases} x \\end{aligned}',
+  '\\begin{aligned} x && z \\end{aligned}', 'x^2^3', 'x_1_2', 'x^', 'x ^ ^', 'x}a', '\\',
+  '\\sqrt{'.repeat(130) + 'x' + '}'.repeat(130), 'a'.repeat(257), 'a'.repeat(50001),
+]) {
+  await compare(control + '\n\n$$ ' + formula + ' $$\n\n$$ ' + formula + ' $$');
+  await compare('Inline $' + formula + '$ with $x^2$.');
+}
 await compare(fence + 'js\nbody', 'fence');
 await compare(fence + 'js\u2028extra\nbody\n' + fence, 'fence');
 await compare('<number label="unfinished>', 'projection');
@@ -92,8 +157,135 @@ for (const text of [
   '![alt](file.png "title")', '\\[x + 1\\]', '[link](https://example.com "title")',
 ]) await compare(text);
 
+// Direct compilation is grammar-gated. Mutate controls independently to
+// exercise defaults, reserved identifiers, ordering, scopes and diagnostics.
+const knob = '<slider bind="rate" label="Rate" initial="2" min="0" max="8">';
+for (const value of [
+  '{{ "quoted" }}', '{{ "a }} b" }}', '{{ "a \\" b" }}', '{{ "x" }} {{ "y" }}', '{{ "a &amp; b" }}',
+  '{{ "unterminated }}', '{{ count', 'prefix {{ "}}" }} suffix', '{{ "𠮷" }}',
+]) {
+  await compare('<input label="Name" initial="' + value + '">');
+  await compare("<input label='Name' initial='" + value.replaceAll('"', "'") + "'>");
+}
+for (const body of ['Done', '已完成', 'A {{ rate }}.', 'Alpha {{ rate }} {{ rate * 2 }}',
+  'Opening {{ "a }} b" }}', 'A {{ rate > 0 }}', 'A {{ rate < 0 }}', '{{ }}', 'A {{ rate',
+  'Done ', '**Bold**', 'A &amp; B', 'A [text][id]', 'A <br> B', 'A * B', 'A www.site.com']) {
+  for (const name of ['badge', 'alert', 'span', 'unknown']) {
+    const pair = '<' + name + '>' + body + '</' + name + '>';
+    await compare(knob + '\n\n' + pair + '\n\n[id]: /notes');
+    await compare('<panel title="Test">\r\n' + pair + '\r\n</panel>');
+  }
+}
+for (const value of ['0', '2', '1.25', '-0', '-1', '1000000', '01', '999999', '1e3', 'false', '{{ unknown }}']) {
+  for (const prop of ['min', 'max', 'step', 'initial']) {
+    await compare('<!-- reactive-md: local-draft-4 + macros -->\n\n<slider label="Rate" ' + prop + '="' + value + '">');
+    await compare('<!-- header -->\n\n<number label="' + prop + '" ' + prop + '="' + value + '">');
+  }
+}
+const card = [
+  '<panel title="Inputs">', knob, '<input label="Place" bind="place" initial="Vienna">',
+  '<toggle label="Enabled" initial="true" bind="enabled">',
+  '<select label="Direction" initial="north" bind="direction">\n<option value="north">N</option>\n<option value="west">W</option>\n</select>',
+  '<badge tone="success">Done</badge>', '<alert title="Room">Ready.</alert>', '</panel>',
+  '<tabs>\n<tab label="Forecast">Result {{ rate * 4 }}</tab>\n<tab label="Details">Text</tab>\n</tabs>',
+  '<table label="Measurements">\n| Test | Reading |\n| - | - |\n| Air | {{ rate + 1 }} |\n</table>',
+  '<chart title="Output">\n| Place | Volume |\n| - | - |\n| Cell | 8 |\n</chart>',
+  '<diagram label="Route">\n<node id="one" label="First">Begin</node>\n<node id="two" label="Last">End</node>\n<edge from="one" to="two">\n</diagram>',
+  '<data-table label="Data" rows="{{ [4, 5] }}" key="{{ item }}" max-rows="8">\n<column label="Price" value="{{ item }}">\n</data-table>',
+  '<plot label="Model" min="0" max="12">\n$$ y = x + 2 $$\n</plot>',
+  '<validation when="{{ rate > 5 }}" fields="rate" message="Too hot">',
+  'See [notes][ref].', '[ref]: /notes',
+].join('\n\n');
+// Force the compact subtree plan, including lexical and nonlexical IDs,
+// sibling references, repeated attribute names, and source-offset shifts.
+const manyControls = Array.from({ length: 60 }, (_, i) =>
+  '<number label="Number ' + i + '" bind="field' + i + '" min="0" max="20" initial="5">').join('\n\n');
+for (const join of ['\n\n', '\r\n\r\n']) {
+  const long = [card, manyControls].join('\n\n').replaceAll('\n', join.slice(0, join.length / 2));
+  await compare(long);
+  const direct = await compileColdV3(wasm, long, undefined, 'final');
+  assert.equal(direct.semanticRoute, 'direct');
+  assert.equal(direct.stages.planned, 1);
+  for (const mutated of [long.replace('min="0"', 'min="0" min="1"'), long.replace('label="Rate"', 'label=""'),
+    long.replace('rate * 4', 'unknown * 4'), long.replace('max="20"', 'max="0"'),
+    long.replace('field4"', 'field3"'), long.replace('min="0"', 'min="0" css="a"')]) await compare(mutated);
+}
+for (const text of [knob, card, card.replaceAll('\n', '\r\n')]) {
+  await compare(text);
+  const first = await compileColdV3(wasm, text, undefined, 'final');
+  assert.equal(first.semanticRoute, 'direct');
+  assert.equal(typeof first.stages.directMs, 'number', 'Expected direct semantics');
+  assert.ok(first.result.ok);
+  assert.ok(Object.isFrozen(first.result.document.componentDefinitions));
+  assert.ok(first.result.document.componentDefinitions.every(item => Object.isFrozen(item.props)));
+  const saved = structuredClone(first.result);
+  first.result.document.nodes.length = 0;
+  first.result.document.bindings.rate.initial = -1;
+  assert.deepStrictEqual((await compileColdV3(wasm, text, undefined, 'final')).result, saved);
+}
+for (const field of card.matchAll(/ ([a-z-]+)="([^"]*)"/g)) {
+  for (const raw of [undefined, '', 'name', '0', 'x', '{{ broken }}', 'constructor', 'true']) {
+    const replacement = raw === undefined ? '' : ' ' + field[1] + '="' + raw + '"';
+    await compare(card.slice(0, field.index) + replacement + card.slice(field.index + field[0].length));
+  }
+}
+for (const tail of [knob, '<validation when="{{ rate }}" fields="rate" message="Bad">',
+  '<plot min="0" max="3">\n$$ y = x + 2 $$\n</plot>\n\n'.repeat(102),
+  '<validation when="{{ rate > 4 }}" fields="rate" message="Bad">\n\n'.repeat(101),
+  '{{ rate + missing }}', '***broken', 'x **nested *markdown***.', '[日本語][ref]\n\n[ref]: /abc',
+  '<if when="{{ false }}">\nText\n</if>', '<panel title="Test">\n<badge>Inline</badge>\n</panel>']) {
+  await compare(knob + '\n\n' + tail);
+}
+
+for (const name of ['slider', 'number', 'counter', 'input', 'textarea', 'toggle', 'checkbox']) {
+  for (const attrs of ['', ' initial="4"', ' min="1"', ' max="9"', ' initial="no"', ' initial="true"',
+    ' min="1" max="8" initial="3"', ' min="3" max="1"', ' bind="x"', ' bind="rate"', ' bind="constructor"']) {
+    await compare('<' + name + ' label="Rate"' + attrs + '>');
+  }
+}
+for (const name of ['select', 'radio-group', 'choices']) {
+  for (const attrs of ['', ' initial="one"', ' initial="missing"', ' bind="setting"']) {
+    await compare('<' + name + ' label="Mode"' + attrs + '>\n<option value="one">First</option>\n</' + name + '>');
+  }
+}
+for (const raw of ['<!-- reactive-md: local-draft-4 + macros -->\n\n' + knob,
+  '<computed name="price" value="{{ 3 }}">\n\n{{ price }}', knob + '\n\n{{ missing }}']) {
+  const cold = await compileColdV3(wasm, raw, undefined, 'final');
+  assert.equal(cold.semanticRoute, 'shared');
+  await compare(raw);
+}
+const staticRegion = Array.from({ length: 45 }, (_, i) => '普通段落 ' + i + ' 😀').join('\n\n');
+for (const active of [control, '<computed name="dim" value="{{ 2 }}">\n\n{{ dim }}',
+  '<if when="{{ true }}">\nVisible\n</if>', '{{ bad + }}', '$$ \\unknown $$', '<number label="One" bind="x">']) {
+  await compare('<!-- reactive-md: local-draft-4 + macros -->\n\n' + staticRegion + '\n\n' + active + '\n\n' + staticRegion);
+}
+await compare('<if when="{{ true }}">\nVisible\n</if>\n\n' + staticRegion + '\n\n<else>\nHidden\n</else>');
+
 // Exercise the same release corpus, syntax revisions and samples as the public compiler.
 const root = fileURLToPath(new URL('../', import.meta.url));
+// Expansion can remove definitions, splice calls, append private
+// computations and leave large windows of untouched siblings in between.
+{
+  const head = '<!-- reactive-md: local-draft-4 + macros -->';
+  const definition = '<macro name="sample" params="n">\n\n<computed name="double" value="{{n+n}}">\n\n{{ double }}\n\n</macro>';
+  const use = '<use macro="sample" n="{{2}}">';
+  const gap = ['before', '**rich**', '<badge>Test</badge>', '_after_'].join('\n\n');
+  for (const entity of [definition, use, '<use macro="missing">', '{{ @macro:m1:arg:n }}',
+    '<badge label="{{@macro:m1:arg:n}}">', '<badge css="color:red">X</badge>',
+    '<badge action-id="sync">X</badge>', '<else>orphan</else>', '```reactive-md\nstate\n```',
+    '<macro name="other">\n\n<use macro="other">\n\n</macro>',
+    '<macro name="other">\n\n' + use + '\n\n</macro>', '<use macro="other">',
+    '> ' + use, '<macro name="empty">\n\n</macro>', '<if test="{{ true }}">\n\n' + use + '\n\n</if>']) {
+    await compare([head, gap, use, gap, entity, gap, definition, gap, use, gap].join('\n\n'));
+    await compare([head, entity, gap, definition, gap, use].join('\n\n'));
+  }
+}
+
+for (const title of ['Example', '**Example**', '{{ n }}', '**{{ n }}**', '编号 {{ n + 1 }}', '中文 & α', '😀', 'x-c'])
+  for (const target of ['example', 'example-1', '3', '编号-4', 'missing'])
+    await compare(['<const name="n" value="{{ 3 }}">', '# ' + title, '## ' + title,
+      '<anchor id="' + target + '">', '<jump to="' + target + '">go</jump>'].join('\n\n'));
+
 for (const file of ['tests/fixtures/compiler-v2-corpus.json', 'examples/conformance/local-draft-4.json']) {
   const corpus = JSON.parse(readFileSync(join(root, file), 'utf8'));
   for (const test of corpus.cases) {

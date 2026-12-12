@@ -1,4 +1,5 @@
 import type { CompileState } from './compiler-services';
+import { semanticTask } from './compiler-services';
 import {
   expressionEnv,
   fullInterpolation,
@@ -27,10 +28,11 @@ export function validateExpressions(
   let names: string[] | undefined;
   let attributeOwner: LocalNode | undefined;
   let reportInterpolation: CompileState['report'] | undefined;
+  let reportTask = state.report;
   const report: CompileState['report'] = (code, ...args) => {
     if (reportInterpolation) reportInterpolation(code, ...args);
     else if (attributeOwner && rejectAttribute && !code.includes('budget')) rejectAttribute(attributeOwner);
-    else state.report(code, ...args);
+    else reportTask(code, ...args);
   };
 
   const expressionError = (error: unknown, base: number): void => {
@@ -111,76 +113,84 @@ export function validateExpressions(
     return kind;
   };
 
-    for (const node of interpolations ?? walkLocalNodes(state.nodes)) {
-      if (node.type === 'interpolation') {
+  for (const node of interpolations ?? walkLocalNodes(state.nodes)) {
+    if (node.type !== 'interpolation') continue;
+    const kind = semanticTask(state, 'interpolation', node, taskReport => {
+        reportTask = taskReport;
         const raw = state.source.slice(node.range.start + 2, Math.max(node.range.start + 2, node.range.end - 2));
         const value = node.value ?? '';
         const leading = Math.max(0, raw.indexOf(value));
         const base = node.range.start + 2 + leading;
         reportInterpolation = reportForNode?.(node);
-        state.expressionKinds.set(node.id, validate(value, base, 'text'));
-      }
-    }
+        return validate(value, base, 'text');
+    }, [node.value]);
+    state.expressionKinds.set(node.id, kind);
+  }
 
   reportInterpolation = undefined;
   for (const entry of state.entries) {
     // Declaration values are expressions, not text templates; they are
     // validated by resolveComputations with their own dependency graph.
     if (entry.name === 'computed' || entry.name === 'const') continue;
-    attributeOwner = entry.node;
-    const attrs = state.attrs.get(entry.node.id) ?? {};
-    const scoped = new Set<string>();
-    const fullRequired = new Set<string>();
-    for (const rule of kernelRules(entry.kernel)) {
-      if (rule.kind === 'scoped-expressions') for (const name of rule.attributes) scoped.add(name);
-      else if (rule.kind === 'row-values') {
-        scoped.add(rule.rows);
-        scoped.add(rule.key);
-      } else if (rule.kind === 'validation-rule') scoped.add(rule.when);
-      else if (rule.kind === 'require-full-interpolation') for (const name of rule.attributes) fullRequired.add(name);
-    }
-    for (const [name, info] of Object.entries(attrs)) {
-      const prop = entry.kernel.props[name];
-      if (!prop || prop.static) continue;
-      const attribute = { node: entry.node, name };
-      // Row-scoped and rule attributes have their own environment and are
-      // validated by validateDataTables / validateValidations.
-      if (scoped.has(name)) continue;
-      if (prop.kind === 'string') {
-        if (entry.node.literalAttributes || entry.node.macroLiteralAttrs?.includes(name)) continue;
-        if (prop.dynamic) {
-          // A full interpolation is a typed string expression; a literal is a
-          // static fallback and has no expression to validate.
-          if (info.dynamic) validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string', attribute);
+    if (!Object.values(entry.node.attrs ?? {}).some(value => value.includes('{{'))
+      && !kernelRules(entry.kernel).some(rule => rule.kind === 'require-full-interpolation')) continue;
+    semanticTask(state, 'attribute-expressions', entry.node, taskReport => {
+      reportTask = taskReport;
+      attributeOwner = entry.node;
+      const attrs = state.attrs.get(entry.node.id) ?? {};
+      const scoped = new Set<string>();
+      const fullRequired = new Set<string>();
+      for (const rule of kernelRules(entry.kernel)) {
+        if (rule.kind === 'scoped-expressions') for (const name of rule.attributes) scoped.add(name);
+        else if (rule.kind === 'row-values') {
+          scoped.add(rule.rows);
+          scoped.add(rule.key);
+        } else if (rule.kind === 'validation-rule') scoped.add(rule.when);
+        else if (rule.kind === 'require-full-interpolation') for (const name of rule.attributes) fullRequired.add(name);
+      }
+      for (const [name, info] of Object.entries(attrs)) {
+        const prop = entry.kernel.props[name];
+        if (!prop || prop.static) continue;
+        const attribute = { node: entry.node, name };
+        // Row-scoped and rule attributes have their own environment and are
+        // validated by validateDataTables / validateValidations.
+        if (scoped.has(name)) continue;
+        if (prop.kind === 'string') {
+          if (entry.node.literalAttributes || entry.node.macroLiteralAttrs?.includes(name)) continue;
+          if (prop.dynamic) {
+            // A full interpolation is a typed string expression; a literal is a
+            // static fallback and has no expression to validate.
+            if (info.dynamic) validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string', attribute);
+            continue;
+          }
+          if (!info.raw.includes('{{')) continue;
+          const scanned = scanInterpolations(info.raw);
+          for (const offset of scanned.unterminated) {
+            report('local.interpolation', { key: 'local.interpolation.unclosed' }, info.offset + offset, undefined);
+          }
+          for (const [index, segment] of scanned.segments.entries()) {
+            validate(segment.expression, info.offset + segment.start, 'text', { ...attribute, segment: index });
+          }
           continue;
         }
-        if (!info.raw.includes('{{')) continue;
-        const scanned = scanInterpolations(info.raw);
-        for (const offset of scanned.unterminated) {
-          report('local.interpolation', { key: 'local.interpolation.unclosed' }, info.offset + offset, undefined);
+        if (!info.dynamic) continue;
+        if (prop.kind === 'number') {
+          validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'number', attribute);
+        } else if (prop.kind === 'boolean') {
+          validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'boolean', attribute);
+        } else if (prop.kind === 'enum') {
+          validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string', attribute);
         }
-        for (const [index, segment] of scanned.segments.entries()) {
-          validate(segment.expression, info.offset + segment.start, 'text', { ...attribute, segment: index });
+      }
+      for (const name of fullRequired) {
+        const info = attrs[name];
+        if (entry.node.literalAttributes && (entry.definition?.id === 'reactive-md/if' || entry.definition?.id === 'reactive-md/else')
+          && name === 'when' && typeof info?.value === 'boolean') continue;
+        if (info && !singleFullInterpolation(info.raw)) {
+          report('local.attribute.interpolation', { key: 'local.attribute.interpolation', params: { name, component: entry.name } }, info.offset, undefined);
         }
-        continue;
       }
-      if (!info.dynamic) continue;
-      if (prop.kind === 'number') {
-        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'number', attribute);
-      } else if (prop.kind === 'boolean') {
-        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'boolean', attribute);
-      } else if (prop.kind === 'enum') {
-        validate(info.expression ?? '', info.expressionOffset ?? info.offset, 'string', attribute);
-      }
-    }
-    for (const name of fullRequired) {
-      const info = attrs[name];
-      if (entry.node.literalAttributes && (entry.definition?.id === 'reactive-md/if' || entry.definition?.id === 'reactive-md/else')
-        && name === 'when' && typeof info?.value === 'boolean') continue;
-      if (info && !singleFullInterpolation(info.raw)) {
-        report('local.attribute.interpolation', { key: 'local.attribute.interpolation', params: { name, component: entry.name } }, info.offset, undefined);
-      }
-    }
+    }, [entry.name]);
   }
 }
 

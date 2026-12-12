@@ -28,6 +28,7 @@ enum Kind {
     Math = 12,
     Definition = 13,
     IndentedCode = 14,
+    Attribute = 15,
 }
 
 pub enum Fallback {
@@ -563,6 +564,127 @@ fn definition(text: &[u16]) -> bool {
     text.first() == Some(&91) && text.windows(2).any(|pair| pair == [93, 58])
 }
 
+// Carry unambiguous single-line tag spans over the arena, avoiding a
+// second character scan in JS. The low 20 bits hold the absolute end
+// (source <= 1,000,000 units); the two flags precede the attribute count.
+fn name_end(text: &[u16], mut at: usize) -> Option<usize> {
+    let start = at;
+    if !matches!(text.get(at), Some(97..=122)) {
+        return None;
+    }
+    while let Some(unit) = text.get(at) {
+        match unit {
+            97..=122 | 48..=57 => at += 1,
+            45 if matches!(text.get(at + 1), Some(97..=122 | 48..=57)) => at += 1,
+            _ => break,
+        }
+    }
+    (at - start <= 128).then_some(at)
+}
+
+fn scan_tag(text: &[u16], base: usize, records: &mut Vec<Record>) -> Option<()> {
+    let token = records.len() - 1;
+    let closing = text.get(1) == Some(&47);
+    let from = if closing { 2 } else { 1 };
+    let name = name_end(text, from)?;
+    // Header recognition can consume more than one line.
+    if text[from..name] == [116, 104, 101, 109, 101] {
+        return None;
+    }
+    let mut at = name;
+    loop {
+        let before = at;
+        while text.get(at).is_some_and(|unit| space(*unit)) {
+            at += 1;
+        }
+        let empty = text.get(at) == Some(&47);
+        if empty {
+            if closing {
+                return None;
+            }
+            at += 1;
+        }
+        if text.get(at) == Some(&62) {
+            let count = (records.len() - token) as u32;
+            let header = &mut records[token];
+            header.body_start = (base + from) as u32;
+            header.body_end = (base + name) as u32;
+            header.argument = (count << 22) | ((empty as u32) << 21)
+                | ((closing as u32) << 20) | (base + at + 1) as u32;
+            return Some(());
+        }
+        if empty || closing || before == at || records.len() >= MAX_RECORDS || records.len() - token > 64 {
+            return None;
+        }
+        let start = at;
+        at = name_end(text, at)?;
+        let end = at;
+        if text.get(at) != Some(&61) {
+            return None;
+        }
+        let quote = *text.get(at + 1)?;
+        if !matches!(quote, 34 | 39) {
+            return None;
+        }
+        at += 2;
+        let value = at;
+        while *text.get(at)? != quote {
+            // Quoted strings inside interpolations may contain the outer
+            // delimiter. Keep entity decoding in the shared tag reader.
+            if text[at] == 123 && text.get(at + 1) == Some(&123) {
+                at = interpolation_end(text, at + 2, text.len())?;
+            } else {
+                at += 1;
+            }
+        }
+        if text[value..at].contains(&38) {
+            return None;
+        }
+        records.push(Record {
+            kind: Kind::Attribute,
+            start: (base + start) as u32,
+            end: (base + end) as u32,
+            next: (base + at + 1) as u32,
+            body_start: (base + value) as u32,
+            body_end: (base + at) as u32,
+            argument: 0,
+        });
+        at += 1;
+    }
+}
+
+// A same-line pair can share the text/interpolation arena with a normal
+// paragraph. Do not speculate across a block marker or a nested tag.
+// The schema, container shape and surrounding blocks are still checked by
+// the adapter. The top bit indicates an extra text record after attributes.
+fn paired_text(source: &[u16], line: Line, token: usize, records: &mut Vec<Record>) {
+    let header = &records[token];
+    if header.argument & 0x300000 != 0 {
+        return;
+    }
+    let from = (header.argument & 0xfffff) as usize;
+    let name = &source[header.body_start as usize..header.body_end as usize];
+    if from + name.len() + 3 >= line.end || source[line.end - 1] != 62 {
+        return;
+    }
+    let to = line.end - name.len() - 3;
+    if !matches!(source[from], 65..=90 | 97..=122 | 123 | 0x3400..=0x9fff)
+        || space(source[to - 1]) || !source[to..].starts_with(&[60, 47])
+        || &source[to + 2..line.end - 1] != name || source[from..to].contains(&60)
+    {
+        return;
+    }
+    let mark = records.len();
+    let body = Line { start: from, end: to, next: to };
+    if text_block(source, records, body, from, to, 0).is_ok()
+        && matches!(records[mark].kind, Kind::TextBlock)
+    {
+        records[token].argument |= 1 << 31;
+    } else {
+        records.truncate(mark);
+    }
+}
+
 pub fn parse(source: &[u16], records: &mut Vec<Record>) -> Result<()> {
     let mut offset = 0;
     if source.first() == Some(&0xfeff) {
@@ -595,6 +717,12 @@ pub fn parse(source: &[u16], records: &mut Vec<Record>) -> Result<()> {
             push(records, line.record(Kind::Definition))?;
         } else if text[0] == 60 {
             push(records, line.record(Kind::Tag))?;
+            let header = records.len();
+            if scan_tag(text, offset, records).is_none() {
+                records.truncate(header);
+            } else {
+                paired_text(source, line, header - 1, records);
+            }
         } else if matches!(text[0], 96 | 126) && run(text, text[0]) >= 3 {
             let code = fence(source, line, run(text, text[0]))?;
             line.next = code.next as usize;
@@ -677,3 +805,5 @@ pub fn parse(source: &[u16], records: &mut Vec<Record>) -> Result<()> {
     }
     Ok(())
 }
+
+pub mod plan;

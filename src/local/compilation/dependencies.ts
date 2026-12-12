@@ -1,4 +1,5 @@
 import type { LocalDocument, LocalNode, LocalRuntime } from '../types';
+import { MAX_LOCAL_STRING_LENGTH } from '../../contracts/limits';
 import { localKey } from '../types';
 import { compileExpression, templateDependencies } from '../evaluation/expression/compile';
 import { isMacroArgument, MACRO_SYMBOL_PREFIX } from '../evaluation/expression/internal-names';
@@ -155,8 +156,12 @@ function walkNodeDependencies(
     // attributes are the remaining template site. Any malformed template makes
     // the whole node undecidable.
     if (node.attrs !== undefined && !node.literalAttributes) {
-      for (const [name, value] of Object.entries(node.attrs)) {
-        if (node.macroLiteralAttrs?.includes(name)) continue;
+      for (const name in node.attrs) {
+        if (!Object.hasOwn(node.attrs, name) || node.macroLiteralAttrs?.includes(name)) continue;
+        const value = node.attrs[name];
+        // Keep the template budget and malformed-input checks even for
+        // hand-built documents. No template means no dependency collection.
+        if (typeof value === 'string' && value.length <= MAX_LOCAL_STRING_LENGTH && !value.includes('{{')) continue;
         try {
           dependencies = unionDependencies(dependencies, templateDependencies(value, readExpression));
         } catch {
@@ -258,10 +263,12 @@ function walkNodeDependencies(
       } else {
         // Set iteration visits dependencies appended by forwarded arguments
         // and terminates even when an argument is encountered more than once.
+        const names: string[] = [];
         for (const key of dependencies) {
           if (isMacroArgument(key)) addAll(dependencies, document.computations?.[key]?.dependencies ?? NO_DEPENDENCIES);
+          else names.push(key);
         }
-        entry = [...dependencies].filter(key => !isMacroArgument(key));
+        entry = names;
       }
     }
     emit(node.id, entry);

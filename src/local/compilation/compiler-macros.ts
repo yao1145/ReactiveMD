@@ -385,10 +385,10 @@ export function expandLocalMacros(
       }
       if (node.children?.length) {
         const children = expand(node.children, scope);
-        result.push({ ...cloned, children });
+        result.push(children === node.children ? cloned : { ...cloned, children });
       } else result.push(cloned);
     }
-    return result;
+    return result.length === input.length && result.every((node, index) => node === input[index]) ? input : result;
   }
 
   try {

@@ -4,6 +4,7 @@ import {
   expressionDependencyOffset,
   localValueBudgetError,
   LocalExpressionError,
+  MAX_TRANSFORM_STAGE_WORK,
   type LocalExpression,
 } from './expression/compile';
 import type {
@@ -17,6 +18,7 @@ import { currentMacroArgumentStage } from './expression/evaluation';
 import type { TransformStage } from './expression/transform-budget';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 import { datasetName, isMacroArgument } from './expression/internal-names';
+import type { SemanticGraph } from '../compilation/session/semantic-graph';
 
 /**
  * Declarations are resolved in one bounded pass: every expression is compiled
@@ -166,6 +168,7 @@ export function resolveComputationGraph(
   report: ComputationReport,
   externalNames: ReadonlySet<string> = new Set(),
   cache?:{expression(source:string):LocalExpression;infer(expression:LocalExpression,env:Record<string,LocalValueKind>):LocalValueKind},
+  incremental?: SemanticGraph,
 ): ResolvedComputations {
   const expressions = new Map<string, LocalExpression>();
   const dependencies = new Map<string, string[]>();
@@ -301,6 +304,8 @@ export function resolveComputationGraph(
 
   const kinds: Record<string, LocalValueKind> = {};
   const typeEnv: Record<string, LocalValueKind> = { ...controls };
+  incremental?.sync('declared-input-kind', new Map(Object.entries(controls)));
+  incremental?.removeOutputs('computed-kind', present);
   for (const name of order) {
     if (failed.has(name)) continue;
     const input = byName.get(name)!;
@@ -310,10 +315,18 @@ export function resolveComputationGraph(
     }
     const compiled = expressions.get(name)!;
     try {
-      const kind = input.value !== undefined ? 'array'
-        : cache ? cache.infer(compiled,typeEnv) : compiled.inferType(typeEnv);
+      const infer = () => cache ? cache.infer(compiled, typeEnv) : compiled.inferType(typeEnv);
+      const kind = input.value !== undefined ? 'array' : incremental
+        ? incremental.run('computation-type:' + name, [input.source, ...compiled.dependencies.map(dependency => present.has(dependency))], report, () => {
+          for (const dependency of compiled.dependencies) {
+            incremental.read(present.has(dependency) ? 'computed-kind' : 'declared-input-kind', dependency);
+          }
+          return infer();
+        })
+        : infer();
       kinds[name] = kind;
       typeEnv[name] = kind;
+      incremental?.write('computed-kind', name, kind);
     } catch (error) {
       expressionError(report, error, input.expressionOffset);
       failed.add(name);
@@ -331,8 +344,10 @@ export function resolveComputationGraph(
   // through a getter that throws this marker so they are skipped silently,
   // while branches that never read it still evaluate.
   const failedConstRead = new Error('failed constant read');
+  incremental?.removeOutputs('const-value', present);
   const markFailedConst = (name: string) => {
     failed.add(name);
+    incremental?.write('const-value', name, failedConstRead);
     Object.defineProperty(constEnv, name, {
       enumerable: true,
       configurable: true,
@@ -346,7 +361,20 @@ export function resolveComputationGraph(
     const input = byName.get(name)!;
     const compiled = expressions.get(name)!;
     try {
-      const value = input.value ?? compiled.evaluate(constEnv, constStage);
+      let value: LocalValue;
+      if (input.value !== undefined) value = input.value;
+      else if (incremental) {
+        const priorWork = constStage.work;
+        const product = incremental.run('constant:' + name, [input.source], report, () => {
+          for (const dependency of compiled.dependencies) incremental.read('const-value', dependency);
+          // The running stage is used on a miss so budget errors retain the
+          // same expression offset and partial work charge as a full pass.
+          const value = compiled.evaluate(constEnv, constStage);
+          return { value, work: constStage.work - priorWork };
+        }, cached => priorWork + cached.work <= MAX_TRANSFORM_STAGE_WORK);
+        constStage.work = priorWork + product.work;
+        value = product.value;
+      } else value = compiled.evaluate(constEnv, constStage);
       const budget = localValueBudgetError(value);
       if (budget) {
         report('local.computation.budget', `Constant "${name}": ${budget}`, input.expressionOffset);
@@ -355,6 +383,7 @@ export function resolveComputationGraph(
       }
       constValues[name] = Array.isArray(value) ? value.slice() : value;
       constEnv[name] = constValues[name];
+      incremental?.write('const-value', name, value);
     } catch (error) {
       if (error === failedConstRead) {
         markFailedConst(name);

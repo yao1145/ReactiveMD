@@ -93,7 +93,7 @@ export function resolveBindings(state: CompileState): Record<string, LocalBindin
     // Checklist defaults populate a separate validation index and must keep
     // their original side effects. Other groups depend on their own members,
     // constraints and already-resolved option sets, not unrelated bindings.
-    const cacheKey = state.semantic && family !== 'checklist'
+    const cacheKey = (state.semantic || state.graph) && family !== 'checklist'
       ? JSON.stringify([group.key, group.members.map(({ entry }) => [
           entry.name,
           entry.node.id,
@@ -101,7 +101,13 @@ export function resolveBindings(state: CompileState): Record<string, LocalBindin
           bindingOptions(entry, state, entry.kernel, family),
         ])])
       : undefined;
-    const cached = cacheKey ? state.semantic!.binding<LocalBinding>(cacheKey) : undefined;
+    if (cacheKey && state.graph) {
+      const binding = state.graph.run('binding:' + group.key, [cacheKey], state.report,
+        report => resolveGroup(group, { ...state, report }));
+      if (binding) bindings[group.key] = copyResolvedBinding(binding);
+      continue;
+    }
+    const cached = cacheKey ? state.semantic?.binding<LocalBinding>(cacheKey) : undefined;
     const count = state.diagnostics.length;
     const binding = cached ? copyResolvedBinding(cached) : resolveGroup(group, state);
     if (!cached && binding && cacheKey && count < MAX_LOCAL_DIAGNOSTICS && state.diagnostics.length === count) {

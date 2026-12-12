@@ -14,6 +14,7 @@ interface Snapshot {
   readonly timing: { mark?: (stage: string) => void };
   source: string;
   result?: LocalCompileResult;
+  lastValid?: { source: string; result: LocalCompileResult; blocks: number };
   blocks: number;
 }
 
@@ -110,8 +111,10 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
         source, key, observer, blocks: 0, timing,
         parser: this.createParser(source, adjusted, effective ?? 'final', stage => timing.mark?.(stage)),
       };
-    } else if (snapshot.source === source && snapshot.result?.ok) {
-      const blocks = snapshot.blocks;
+    } else if (snapshot.lastValid?.source === source) {
+      // Undoing a transient error can restore the immutable publication
+      // directly. The parser still owns snapshot.source for the next diff.
+      const { blocks, result } = snapshot.lastValid;
       this.lastStats = {
         mode: isStreaming ? 'streaming' : 'cached',
         totalBlocks: blocks,
@@ -120,10 +123,10 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
         compiledCharacters: 0,
         ...(collectPerformance ? {
           stages: { totalMs: clock() - started },
-          sharedNodes: countSharedNodes(snapshot.result, snapshot.result),
+          sharedNodes: countSharedNodes(result, result),
         } : {}),
       };
-      return withFinalStatus(snapshot.result, effective);
+      return withFinalStatus(result, effective);
     }
 
     const previous = snapshot.result;
@@ -149,9 +152,10 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
       else this.final = snapshot;
     }
 
-    const { parsedSpans, reusedSpans, scannedCodeUnits } = compiled.work;
+    const { parsedSpans, reusedSpans, scannedCodeUnits, semanticTasks } = compiled.work;
     snapshot.result = compiled.result;
     snapshot.blocks = parsedSpans + reusedSpans;
+    if (compiled.result.ok) snapshot.lastValid = { source, result: compiled.result, blocks: snapshot.blocks };
     this.lastStats = {
       mode: isStreaming ? 'streaming' : parsedSpans === 0 && scannedCodeUnits === 0
         ? 'cached' : reusedSpans > 0 ? 'incremental' : 'full',
@@ -159,6 +163,7 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
       compiledBlocks: parsedSpans,
       reusedBlocks: isStreaming ? 0 : reusedSpans,
       compiledCharacters: scannedCodeUnits,
+      ...(semanticTasks && { semanticTasks }),
       ...(timing ? {
         stages: { ...timing.stages, ...compiled.work.documentTimings, totalMs: clock() - started },
         sharedNodes: countSharedNodes(previous ?? null, compiled.result),

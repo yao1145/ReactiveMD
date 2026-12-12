@@ -3,8 +3,22 @@ import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
 export const RECORD_WORDS = 7;
 const MAX_RECORDS = 20_001;
 
+// Node can transcode a JS string straight into the Wasm input view.
+// Do not import a Node shim into the browser build or UTF-8-normalize lone
+// surrogates: source offsets are measured in UTF-16 code units.
+type NativeBuffer = {
+  from(memory: ArrayBuffer, offset: number, length: number): {
+    write(text: string, encoding: 'utf16le'): number;
+  };
+};
+const host = globalThis as typeof globalThis & { Buffer?: NativeBuffer; process?: { versions?: { node?: string } } };
+const nativeBuffer = host.process?.versions?.node ? host.Buffer : undefined;
+
 interface ParserExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
+  prepare_forms(): number;
+  plan_components(): number;
+  component_ops(): number;
   abi_version(): number;
   record_size(): number;
   prepare_source(length: number): number;
@@ -23,11 +37,12 @@ export class WasmParser {
 
   constructor(module: WebAssembly.Module) {
     const api = new WebAssembly.Instance(module).exports as ParserExports;
-    if (!(api.memory instanceof WebAssembly.Memory) || api.abi_version?.() !== 3
+    if (!(api.memory instanceof WebAssembly.Memory) || api.abi_version?.() !== 6
       || api.record_size?.() !== RECORD_WORDS * Uint32Array.BYTES_PER_ELEMENT
       || typeof api.prepare_source !== 'function' || typeof api.parse_document !== 'function'
       || typeof api.records !== 'function' || typeof api.index_source !== 'function'
-      || typeof api.lexical_index !== 'function') {
+      || typeof api.prepare_forms !== 'function' || typeof api.plan_components !== 'function'
+      || typeof api.component_ops !== 'function' || typeof api.lexical_index !== 'function') {
       throw new Error('Incompatible ReactiveMD compiler V3 module');
     }
     this.api = api;
@@ -38,8 +53,14 @@ export class WasmParser {
     const api = this.api;
     const address = api.prepare_source(source.length);
     if (!address) throw new Error('V3 input allocation failed');
-    const input = new Uint16Array(api.memory.buffer, address, source.length);
-    for (let i = 0; i < source.length; i++) input[i] = source.charCodeAt(i);
+    if (nativeBuffer && source.length >= 1024) {
+      const bytes = source.length * 2;
+      const view = nativeBuffer.from(api.memory.buffer, address, bytes);
+      if (view.write(source, 'utf16le') !== bytes) throw new Error('Incomplete V3 source transfer');
+    } else {
+      const input = new Uint16Array(api.memory.buffer, address, source.length);
+      for (let i = 0; i < source.length; i++) input[i] = source.charCodeAt(i);
+    }
     this.loaded = source;
   }
 
@@ -61,6 +82,17 @@ export class WasmParser {
       previous = at;
     }
     return { lineStarts, delimiters: delimiters.subarray(0, size) };
+  }
+
+  plan(records: Uint32Array, fill: (forms: Uint8Array, data: Uint32Array) => boolean) {
+    const { api } = this;
+    const length = records.length;
+    const start = api.prepare_forms();
+    const forms = new Uint8Array(api.memory.buffer, start, length / RECORD_WORDS);
+    const data = () => new Uint32Array(api.memory.buffer, api.records(), length);
+    const count = fill(forms, data()) ? api.plan_components() : 0;
+    if (count < 0 || count > 16_384) throw new Error('Invalid compiler V3 component plan');
+    return { records: data(), ops: count ? new Uint32Array(api.memory.buffer, api.component_ops(), count * RECORD_WORDS) : undefined };
   }
 
   clear(): void {

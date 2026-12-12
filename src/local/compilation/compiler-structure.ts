@@ -37,7 +37,7 @@ import { conditionalBranchIssue } from '../parsing/conditional-branches';
 import { usesDynamicOptions, usesGeneratedChart } from '../evaluation/choice-values';
 import type { CompileState } from './compiler-services';
 import { localComponentRequirement } from '../../sdk/manifest';
-import { reportWarning } from './compiler-services';
+import { reportWarning, semanticBodyKey, semanticTask } from './compiler-services';
 
 export interface AttrState {
   raw: string;
@@ -668,6 +668,25 @@ export function validateChildren(entry: Entry, state: StructureState): void {
     );
   }
   void attrs;
+}
+
+/** Rebind the table reference to the current tree when replaying projections. */
+export function validateComponentStructure(entry: Entry, state: CompileState): void {
+  const { node, parent } = entry;
+  if (!state.graph || !node.children?.length) return validateChildren(entry, state);
+  const { id } = node;
+  const projections = [state.options, state.tabs, state.steps, state.selections, state.diagramNodes];
+  const product = semanticTask(state, 'structure', node, report => {
+    validateChildren(entry, { ...state, report });
+    return {
+      projections: projections.map(index => index.get(id)),
+      checklist: state.checklists.get(id),
+      table: node.children!.indexOf(state.tables.get(id)!),
+    };
+  }, [parent?.name, semanticBodyKey(state, node)]);
+  product.projections.forEach((values, index) => { if (values) projections[index].set(id, values); });
+  if (product.checklist) state.checklists.set(id, product.checklist);
+  if (product.table !== -1) state.tables.set(id, node.children[product.table]);
 }
 
 /**

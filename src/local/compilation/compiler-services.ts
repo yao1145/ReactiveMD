@@ -14,9 +14,11 @@ import type { InlinePlanLookup } from '../parsing/fast-markdown';
 import type { ParsedLocal } from '../compiler-v2/document-parser';
 import type { LocalExpression } from '../evaluation/expression/compile';
 import type { CompiledPlotFormula, LatexExpression, PlotFormulaKind } from '../evaluation/math/latex';
-import type { Entry, StructureState } from './compiler-structure';
+import type { Entry, ReportDiagnostic, StructureState } from './compiler-structure';
 import type { LocalComponentDefinition } from '../../sdk/types';
 import type { TableShape } from './compiler-tables';
+import type { SemanticGraph } from './session/semantic-graph';
+import { MACRO_NODE_PREFIX } from '../evaluation/expression/internal-names';
 import {
   diagnosticEnglish,
   localDiagnosticDetails,
@@ -100,6 +102,7 @@ export interface LocalCompilerCoreServices {
   /** The checkpoint parser owns a new, uniquely numbered node graph. */
   ownedCheckpointNodes?: boolean;
   semantic?: LocalCompilerSemanticService;
+  graph?: SemanticGraph;
   /**
    * Per-row inline plans from the previous revision. Checked before the
    * session LRU so large sequential row blocks cannot thrash it.
@@ -114,6 +117,9 @@ export interface LocalCompilerCoreServices {
 
 export interface CompileState extends StructureState {
   semantic?: LocalCompilerSemanticService;
+  graph?: SemanticGraph;
+  macroExpansion?: boolean;
+  symbolKinds?: Record<string, LocalValueKind>;
   /** Optional KaTeX display precheck; absent in the minimal core entry. */
   display?: LocalMathDisplayInspector;
   /** Extended HTML fragment service; absent in the minimal assembly. */
@@ -135,6 +141,30 @@ export interface CompileState extends StructureState {
   externalKinds: Record<string, LocalValueKind>;
   dynamicConstraints: Record<string, LocalDynamicConstraints>;
   expressionKinds: Map<string, LocalValueKind | null>;
+}
+
+/** Replay a semantic product for unchanged authored input and symbol reads. */
+export function semanticTask<T>(
+  state: Pick<CompileState, 'graph' | 'source' | 'report'>,
+  stage: string, node: LocalNode, evaluate: (report: ReportDiagnostic) => T,
+  inputs: readonly unknown[] = [],
+  relocatable = true,
+): T {
+  if (!state.graph) return evaluate(state.report);
+  const expanded = node.id.startsWith(MACRO_NODE_PREFIX);
+  const key = relocatable && !expanded ? state.graph.location(stage, node.range) : stage + ':' + node.id;
+  return state.graph.run(key,
+    [state.source.slice(node.range.start, node.range.end),
+      ...(expanded ? [JSON.stringify([node.attrs, node.value, node.macroLiteralAttrs, node.macroMathScope])] : []),
+      ...inputs], state.report, evaluate);
+}
+
+/** Global Markdown definitions can change a reference-bearing subtree's shape. */
+export function semanticBodyKey(state: Pick<CompileState, 'source' | 'macroExpansion'>, node: LocalNode): string | undefined {
+  const text = state.source.slice(node.range.start, node.range.end);
+  if (!text.includes('[') && !(state.macroExpansion
+    && (node.id.startsWith(MACRO_NODE_PREFIX) || /<use(?:[\s/>])/i.test(text)))) return;
+  return JSON.stringify(node, (key, value) => key === 'range' ? undefined : value);
 }
 
 /** Host schemas are validated before parsing; an unmatched node only warns. */

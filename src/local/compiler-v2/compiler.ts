@@ -2,8 +2,8 @@ import { readLocalCompileOptions } from '../../assemblies/default-options';
 import { getLocalComponentDefinition } from '../../assemblies/default-registry';
 import { DEFAULT_MAX_LOCAL_PARSE_WORK, MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
 import { inheritControlRevision, markControlRevision } from '../compilation/control-revision';
-import { markStaticBlock } from '../compilation/static-block-identity';
-import { inheritPresentationRevision, markPresentationRevision } from '../compilation/presentation-revision';
+import { markStaticBlock, staticBlockIdentity } from '../compilation/static-block-identity';
+import { inheritDocumentPresentation, inheritPresentationRevision, markPresentationRevision } from '../compilation/presentation-revision';
 import { editControlLabel } from '../compilation/session/control-label-edit';
 import { compileLocalWithParser } from '../compilation/compiler-pipeline';
 import { compileLocalCore, invalidOptionsResult } from '../compilation/compiler-core';
@@ -12,6 +12,7 @@ import { readEmbedding } from '../configuration/embedding';
 import { compilerComponentConfigKey } from '../configuration/options-core';
 import { LocalParseSession } from '../parsing/parse-session';
 import { LocalSemanticCache } from '../compilation/session/semantic-cache';
+import { SemanticGraph, type SemanticTaskStats } from '../compilation/session/semantic-graph';
 import { compilePlotFormula, implicitGridSize, plotFormulaKind } from '../evaluation/math/latex';
 import { sanitizeLocalHtmlFragment } from '../html/html';
 import { sourceChange } from '../source/source-change';
@@ -21,7 +22,7 @@ import { DocumentContextRequired, type BlockOptions } from './block-parser';
 import { parseRevision, unchangedWork, type SourceEdit, type SyntaxRevision, type SyntaxWork } from './revision';
 import { isFlatControlSnapshot, publishFlatControls } from './control-label';
 import { parseDocumentSyntax, type ParsedLocal } from './document-parser';
-import { editDocumentBlock } from './document-edit';
+import { DocumentNodePublisher, editDocumentSyntax, editDocumentBlock, preserveDocumentPublication, retainPresentationEdit } from './document-edit';
 import { editNestedControlLabel, nestedNumericControls } from './nested-control-label';
 import { SourceText } from './source-text';
 import { lowerSyntax } from './syntax';
@@ -34,6 +35,7 @@ export interface CompilerV2Result {
   readonly work: SyntaxWork & {
     readonly scope?: 'document';
     readonly semantics: 'static' | 'evaluated' | 'reused';
+    readonly semanticTasks?: SemanticTaskStats;
     readonly documentTimings?: Readonly<Record<string, number>>;
   };
 }
@@ -41,6 +43,35 @@ export interface CompilerV2Result {
 export interface CompilerV2Session {
   compile(collectPerformance?: boolean): CompilerV2Result;
   edit(from: number, to: number, insert: string, collectPerformance?: boolean): CompilerV2Result;
+}
+
+interface DocumentSyntax {
+  source: string;
+  parsed: ParsedLocal;
+  pending?: { replacement: LocalNode; edit: SourceEdit; delta: number };
+}
+
+// A run of presentation edits in one paragraph shifts the same suffix.
+// Materialize the authored tree once when a subsequent parse needs it.
+function materializeSyntax(syntax: DocumentSyntax): DocumentSyntax | undefined {
+  const pending = syntax.pending;
+  if (!pending) return syntax;
+  const parsed = retainPresentationEdit(syntax.parsed, pending.replacement, pending.edit, pending.delta);
+  return parsed && { source: syntax.source, parsed };
+}
+
+function retainSyntax(syntax: DocumentSyntax, text: string, edit: SourceEdit, replacement?: LocalNode): DocumentSyntax | undefined {
+  const { pending } = syntax;
+  const delta = text.length - syntax.source.length;
+  if (replacement?.type === 'paragraph' && (!pending || pending.replacement.id === replacement.id)) {
+    return {
+      source: text, parsed: syntax.parsed,
+      pending: { replacement, delta: delta + (pending?.delta ?? 0), edit: pending?.edit ?? edit },
+    };
+  }
+  const current = materializeSyntax(syntax);
+  const parsed = current && retainPresentationEdit(current.parsed, replacement, edit, delta);
+  return parsed && { source: text, parsed };
 }
 
 let defaultOptions: ReturnType<typeof readLocalCompileOptions> | undefined;
@@ -104,19 +135,25 @@ function createSession(
   let revision: SyntaxRevision | undefined;
   let documentResult: CompilerV2Result | undefined;
   let documentEditWork: number | undefined;
+  let documentSyntax: DocumentSyntax | undefined;
+  let lastGood: { syntax: DocumentSyntax; result: CompilerV2Result; work: number } | undefined;
   let documentParser: LocalParseSession | undefined;
+  let documentPublisher: DocumentNodePublisher | undefined;
   let retainedSemantics: LocalSemanticCache | undefined;
+  const graph = retain && options?.embedding === undefined ? new SemanticGraph() : undefined;
   let retainedProse: ProseSnapshot | undefined;
   let retainedControls: Extract<LocalCompileResult, { ok: true }> | undefined;
   let retainedNested: typeof retainedControls;
   const canReuseControls = retain && checked.ok && options?.observer === undefined && options?.embedding === undefined
     && checked.componentByName.get('slider') === getLocalComponentDefinition('slider')
     && checked.componentByName.get('number') === getLocalComponentDefinition('number');
-  const canEditDocument = retain && checked.ok && checked.strict && preview !== 'streaming'
+  const recovering = preview === 'streaming' || !!preview && checked.ok && !checked.strict;
+  const fragmentOptions = preview === 'streaming' ? readLocalCompileOptions({ ...options, sourcePhase: 'streaming' }) : checked;
+  const canEditDocument = retain && checked.ok && fragmentOptions.ok
     && options?.observer === undefined && options?.embedding === undefined && options?.config === undefined
     && options?.hostComponents === undefined && options?.limits === undefined;
 
-  function publishControls(result: NonNullable<typeof retainedControls>, work: SyntaxWork, semantics: 'evaluated' | 'reused'): CompilerV2Result {
+  function publishControls(result: NonNullable<typeof retainedControls>, work: SyntaxWork & { semanticTasks?: SemanticTaskStats }, semantics: 'evaluated' | 'reused'): CompilerV2Result {
     retainedControls = result;
     return { supported: true, result: shared ? result : publishFlatControls(result), work: { ...work, semantics } };
   }
@@ -128,7 +165,13 @@ function createSession(
     if (!checked.ok) return { result: invalidOptionsResult(checked) };
     const semantic = semanticServices();
     let parsed: ParsedLocal | undefined;
-    const result = compileLocalCore(text, options, checked, { ...semantic, parser }, tree => { parsed = tree; }, mark);
+    const result = compileLocalCore(text, options, checked, { ...semantic, parser }, tree => {
+      // Semantic compilation can remove declaration nodes and rebuild children.
+      // Retain authored syntax before semantic stages can rewrite it.
+      parsed = canEditDocument && !tree.diagnostics.length
+        ? { ...tree, plans: undefined }
+        : tree;
+    }, mark);
     return { result, parsed };
   }
 
@@ -136,6 +179,7 @@ function createSession(
     const semantic = retain ? retainedSemantics ??= new LocalSemanticCache() : new LocalSemanticCache();
     if (checked.ok) semantic.begin(checked.componentConfigKey);
     return {
+      graph,
       semantic,
       display: (value: string, block: boolean) => semantic.display(value, block),
       htmlFragment: sanitizeLocalHtmlFragment,
@@ -143,7 +187,14 @@ function createSession(
     };
   }
 
-  function compileDocument(profile: boolean, initialTree?: ParsedLocal): CompilerV2Result {
+  function runSemantics(text: string, compile: () => LocalCompileResult) {
+    graph?.begin(typeof text === 'string' ? text : '');
+    const result = compile();
+    const semanticTasks = graph?.end();
+    return { result, semanticTasks: semanticTasks && (semanticTasks.evaluated || semanticTasks.reused) ? semanticTasks : undefined };
+  }
+
+  function compileDocument(profile: boolean, patch?: ReturnType<typeof editDocumentSyntax>, initialTree?: ParsedLocal): CompilerV2Result {
     if (documentResult) {
       const { work, result } = documentResult;
       return {
@@ -152,9 +203,15 @@ function createSession(
           scannedCodeUnits: 0, parsedSpans: 0, reusedSpans: work.parsedSpans + work.reusedSpans },
       };
     }
+    documentSyntax = undefined;
     const text = invalidSource ? invalidSource.value : source.toString();
-    const services = retain && checked.ok ? {
-      parser: documentParser ??= backend?.document() ?? new LocalParseSession(),
+    const parser = retain && checked.ok ? documentParser ??= backend?.document() ?? new LocalParseSession() : undefined;
+    const services = parser ? {
+      parser: patch ? {
+        parse(...args: Parameters<LocalParseSession['parse']>) {
+          return args[4]?.length ? parser.parse(...args) : patch.parsed;
+        },
+      } : parser,
       semantic: retainedSemantics ??= new LocalSemanticCache(),
     } : undefined;
     const collectPerformance = profile || options?.observer?.onTrace !== undefined;
@@ -163,24 +220,44 @@ function createSession(
       : preview && checked.ok && !checked.strict
         ? compileLocalRecoveringTracked(text, options, services, collectPerformance)
         : undefined;
-    const compiled = recovered ?? (initialTree && checked.ok ? {
-      result: compileLocalWithParser(text, options, checked, () => initialTree, semanticServices(), undefined, mark),
-      parsed: initialTree,
-    } : compileOptionsCheckedDocument(text, services?.parser));
-    const published = plainCompiledData(compiled.result);
+    let parsed: ParsedLocal | undefined;
+    const compiled = recovered ?? runSemantics(text, () => {
+      if (initialTree && checked.ok) {
+        parsed = initialTree;
+        return compileLocalWithParser(text, options, checked, () => initialTree, semanticServices(), undefined, mark);
+      }
+      const pass = compileOptionsCheckedDocument(text, parser);
+      parsed = pass.parsed;
+      return pass.result;
+    });
+    if (recovered) parsed = recovered.parsed;
+    const semanticTasks = 'semanticTasks' in compiled ? compiled.semanticTasks : undefined;
+    const published = shared && canEditDocument && !recovered
+      ? (documentPublisher ??= new DocumentNodePublisher()).publish(compiled.result)
+      : plainCompiledData(compiled.result);
     const outcome: CompilerV2Result = {
       supported: true, result: published,
       work: { scope: 'document', semantics: 'evaluated', reparsedFrom: 0, reparsedTo: source.length,
-        scannedCodeUnits: source.length, parsedSpans: compiled.parsed?.nodes.length ?? 0, reusedSpans: 0,
+        scannedCodeUnits: source.length, parsedSpans: parsed?.nodes.length ?? 0, reusedSpans: 0,
+        ...(semanticTasks && { semanticTasks }),
         ...(profile && recovered ? { documentTimings: recovered.timings } : {}) },
     };
+    if (patch && recovered?.attempts === 1 && parsed === patch.parsed) {
+      if (!parsed.diagnostics.length && !published.transientDiagnostics?.length) documentSyntax = { source: text, parsed };
+      else documentEditWork = undefined;
+      return publishDocumentEdit(published, patch.start, patch.end, parsed.nodes.length, 'evaluated', undefined, patch.spans);
+    }
     if (retain && checked.ok) {
-      const work = compiled.parsed?.work?.parseWork;
-      documentEditWork = canEditDocument && published.ok && !published.diagnostics.length && !published.recoveries?.length
+      const work = initialTree ? text.length * 64 : parsed?.work?.parseWork;
+      documentEditWork = canEditDocument && parsed && !parsed.diagnostics.length && !parsed.recoveries?.length
+        && !recovered?.literalRanges.length && !published.transientDiagnostics?.length
         ? work : undefined;
+      if (documentEditWork !== undefined && parsed) {
+        documentSyntax = { source: text, parsed };
+      }
       if (shared && documentEditWork !== undefined && published.ok) {
         markPresentationRevision(published.document, false);
-        for (const node of published.document.nodes) markStaticBlock(node, {});
+        for (const node of published.document.nodes) if (!staticBlockIdentity(node)) markStaticBlock(node, {});
       }
       documentResult = outcome;
       if (!shared) return { ...outcome, result: plainCompiledData(outcome.result) };
@@ -188,32 +265,53 @@ function createSession(
     return outcome;
   }
 
+  function publishDocumentEdit(result: LocalCompileResult, start: number, end: number, total: number,
+    semantics: 'evaluated' | 'reused', semanticTasks?: SemanticTaskStats, spans = 1,
+  ): CompilerV2Result {
+    documentResult = { supported: true, result, work: {
+      scope: 'document', semantics, reparsedFrom: start, reparsedTo: end,
+      scannedCodeUnits: end - start, parsedSpans: spans, reusedSpans: Math.max(0, total - spans),
+      ...(semanticTasks && { semanticTasks }),
+    } };
+    return shared ? documentResult : { ...documentResult, result: plainCompiledData(result) };
+  }
+
   function run(
     previous?: SyntaxRevision, edit?: SourceEdit, before?: ProseSnapshot, controls?: typeof retainedControls,
-    nested?: typeof retainedNested, profile = false,
+    nested?: typeof retainedNested, profile = false, original?: SourceText,
   ): CompilerV2Result {
     if (invalidSource || !checked.ok || !blockOptions || source.length > MAX_LOCAL_DOCUMENT_LENGTH || documentResult) {
       return compileDocument(profile);
     }
     // A definition edit can change a paragraph anywhere in the document.
-    if (previous?.hasDocumentReferences) { previous = undefined; edit = undefined; }
+    // Only a self-contained window may bypass re-indexing definitions.
+    if (previous?.hasDocumentReferences) {
+      const patch = bridgeCheckpoint(previous, original, edit, profile);
+      if (patch) return patch;
+      previous = undefined;
+      edit = undefined;
+    }
     let work: SyntaxWork;
     try {
       if (revision) work = unchangedWork(revision);
       else {
         mark?.('checkpoint-start');
-        const candidate = backend && canEditDocument && checked.strict && !previous && !edit
+        const candidate = backend && canEditDocument && checked.strict && !original && !previous && !edit
           ? backend.initial(source.toString(), blockOptions) : undefined;
         if (candidate && 'nodes' in candidate) {
           mark?.('checkpointMs');
-          return compileDocument(profile, candidate);
+          return compileDocument(profile, undefined, candidate);
         }
         revision = candidate ?? parseRevision(source, blockOptions, previous, edit);
         mark?.('checkpointMs');
         work = revision.work;
       }
     } catch (error) {
-      if (error instanceof DocumentContextRequired) return compileDocument(profile);
+      if (error instanceof DocumentContextRequired) {
+        const patch = previous && bridgeCheckpoint(previous, original, edit, profile);
+        if (patch) return patch;
+        return compileDocument(profile);
+      }
       throw error;
     }
     const tree = revision.tree;
@@ -280,8 +378,8 @@ function createSession(
       nodes: lowered = lowerSyntax(tree, hasLexical, undefined, false, { ownedAttrs: attrs, facts: checkpointFacts }),
       diagnostics: [], syntaxNodes, hasAuthorOrDeclarations, checkpointFacts,
     });
-    const compiled = compileLocalWithParser(text, options, checked, parse,
-      { ...semanticServices(), ownedCheckpointNodes: ownsNodes }, undefined, mark);
+    const { result: compiled, semanticTasks } = runSemantics(text, () => compileLocalWithParser(text, options, checked, parse,
+      { ...semanticServices(), ownedCheckpointNodes: ownsNodes }, undefined, mark));
     let owned: Set<object> | undefined;
     if (attrs && compiled.ok && compiled.diagnostics.length === 0 && compiled.document.nodes === lowered) {
       // Normalize these fresh dictionaries only after semantics, keeping
@@ -294,7 +392,7 @@ function createSession(
     const published = plainCompiledData(compiled, true, owned);
     if (canReuseControls && isFlatControlSnapshot(published)) {
       if (shared) markControlRevision(published.document);
-      return publishControls(published, work, 'evaluated');
+      return publishControls(published, semanticTasks ? { ...work, semanticTasks } : work, 'evaluated');
     }
     if (retain && options?.embedding === undefined) {
       retainedProse = proseSnapshot(shared ? published : compiled, published);
@@ -313,7 +411,38 @@ function createSession(
         }
       }
     }
-    return { supported: true, result: published, work: { ...work, semantics: 'evaluated' } };
+    return { supported: true, result: published, work: { ...work, semantics: 'evaluated', ...(semanticTasks && { semanticTasks }) } };
+  }
+
+  function bridgeCheckpoint(previous: SyntaxRevision, original: SourceText | undefined,
+    edit: SourceEdit | undefined, profile: boolean): CompilerV2Result | undefined {
+    if (!original || !edit || !checked.ok || !canEditDocument || original.length * 32 >= checked.maxParseWork / 2
+      || edit.to - edit.from + edit.inserted > 512) return;
+    const output = { facts: { hasElse: false, hasLegacyFence: false, hasDisplayMath: false }, regionNodes: 0 };
+    const nodes = lowerSyntax(previous.tree, previous.lexicalSpans > 0, undefined, false, output);
+    const parsed = { nodes, diagnostics: [], syntaxNodes: previous.syntaxNodes, regionNodes: output.regionNodes };
+    const text = source.toString();
+    const patch = editDocumentSyntax(parsed, original.toString(), text, edit,
+      part => parseDocumentSyntax(part, checked), checked.maxSyntaxNodes);
+    if (!patch) return;
+    documentEditWork = text.length * 32;
+    return compilePatch(text, patch, edit, profile);
+  }
+
+  function compilePatch(text: string, patch: NonNullable<ReturnType<typeof editDocumentSyntax>>,
+    edit: SourceEdit, profile: boolean, previousDocument?: LocalCompileResult): CompilerV2Result {
+    if (!checked.ok || recovering) return compileDocument(profile, patch);
+    documentSyntax = patch.parsed.diagnostics.length ? undefined : { source: text, parsed: patch.parsed };
+    const { result, semanticTasks } = runSemantics(text, () => compileLocalWithParser(text, options, checked,
+      () => patch.parsed, semanticServices(), undefined, mark));
+    const published = shared
+      ? (documentPublisher ??= new DocumentNodePublisher()).publish(result)
+      : plainCompiledData(result);
+    if (shared && published.ok) {
+      preserveDocumentPublication(previousDocument?.ok ? previousDocument.document : undefined,
+        published.document, edit, edit.inserted - (edit.to - edit.from));
+    }
+    return publishDocumentEdit(published, patch.start, patch.end, patch.parsed.nodes.length, 'evaluated', semanticTasks, patch.spans);
   }
 
   return {
@@ -324,23 +453,37 @@ function createSession(
       if (updated === source) return run(undefined, undefined, undefined, undefined, undefined, profile);
       const change = sourceChange(source.slice(from, to), insert);
       if (change.oldTo === change.from && change.newTo === change.from) return run(undefined, undefined, undefined, undefined, undefined, profile);
+      const original = source;
       source = updated;
       const previous = revision;
       const before = retainedProse;
-      const edit = {
+      let edit = {
         from: from + change.from,
         to: from + change.oldTo,
         inserted: change.newTo - change.from,
       };
       const controls = retainedControls;
       const nested = retainedNested;
+      if (shared && documentResult?.result.ok && documentSyntax && documentEditWork !== undefined) {
+        lastGood = { syntax: documentSyntax, result: documentResult, work: documentEditWork };
+      } else if (revision || documentResult?.result.ok) {
+        lastGood = undefined;
+      } else if (lastGood) {
+        // After an error the next keystroke is relative to the invalid text.
+        // Rebase it on the last successful tree, including an intervening undo.
+        const rebased = sourceChange(lastGood.syntax.source, updated.toString());
+        edit = { from: rebased.from, to: rebased.oldTo, inserted: rebased.newTo - rebased.from };
+        documentSyntax = lastGood.syntax;
+        documentResult = lastGood.result;
+        documentEditWork = lastGood.work;
+      }
       const previousDocument = documentResult?.result;
       revision = undefined;
       documentResult = undefined;
       retainedProse = undefined;
       retainedControls = undefined;
       retainedNested = undefined;
-      if (checked.ok && documentEditWork !== undefined && previousDocument?.ok
+      if (checked.ok && documentEditWork !== undefined && (previousDocument?.ok || documentSyntax)
         && source.length <= MAX_LOCAL_DOCUMENT_LENGTH
         && edit.to - edit.from + edit.inserted <= 512) {
         // Leave room for each changed string's contribution to the document
@@ -348,30 +491,34 @@ function createSession(
         // repeated edits consume this allowance.
         documentEditWork += (edit.to - edit.from + edit.inserted + 1) * 32;
         if (documentEditWork < checked.maxParseWork / 2) {
-          const updated = editDocumentBlock(previousDocument, source.toString(), edit,
-            text => parseDocumentSyntax(text, checked));
-          if (updated) {
-            const { result, start, end } = updated;
+          const text = source.toString();
+          const parse = (part: string) => parseDocumentSyntax(part, fragmentOptions);
+          const pendingRoot = documentSyntax?.pending?.replacement;
+          if (documentSyntax && pendingRoot && (edit.from <= pendingRoot.range.start || edit.to >= pendingRoot.range.end)) {
+            documentSyntax = materializeSyntax(documentSyntax);
+          }
+          const updated = previousDocument?.ok && !previousDocument.diagnostics.length
+            && editDocumentBlock(previousDocument, text, edit, parse, canReuseControls,
+              documentSyntax?.pending ? undefined : documentSyntax?.parsed);
+          if (updated && previousDocument?.ok) {
+            const { result, replacement, start, end } = updated;
+            if (documentSyntax) documentSyntax = retainSyntax(documentSyntax, text, edit, replacement);
             if (shared) {
               const before = previousDocument.document;
               const after = result.document;
-              // The runtime keeps its compiled computation and validation
-              // indexes when the edit leaves their source ranges intact.
-              if (before.computations === after.computations && before.validations === after.validations) {
-                inheritPresentationRevision(before, after);
-              } else {
-                markPresentationRevision(after, false);
-              }
+              inheritDocumentPresentation(before, after, replacement);
             }
-            documentResult = { supported: true, result, work: {
-              scope: 'document', semantics: 'reused', reparsedFrom: start, reparsedTo: end,
-              scannedCodeUnits: end - start, parsedSpans: 1, reusedSpans: result.document.nodes.length - 1,
-            } };
-            return shared ? documentResult : { ...documentResult, result: plainCompiledData(result) };
+            return publishDocumentEdit(result, start, end, result.document.nodes.length, 'reused');
+          }
+          if (documentSyntax) documentSyntax = materializeSyntax(documentSyntax);
+          if (documentSyntax) {
+            const patch = editDocumentSyntax(documentSyntax.parsed, documentSyntax.source, text, edit, parse, checked.maxSyntaxNodes);
+            if (patch) return compilePatch(text, patch, edit, !!profile, previousDocument);
           }
         }
       }
-      return run(previous, edit, before, controls, nested, profile);
+      documentSyntax = undefined;
+      return run(previous, edit, before, controls, nested, profile, original);
     },
   };
 }

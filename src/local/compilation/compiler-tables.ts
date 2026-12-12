@@ -4,9 +4,16 @@ import { usesGeneratedChart } from '../evaluation/choice-values';
 import type { AttrMap, Entry, ReportDiagnostic } from './compiler-structure';
 import { meaningful, parseNumberText, plainText, hasInterpolation, typeName } from './compiler-values';
 import type { ReportForNode } from './compiler-embedding';
+import { semanticBodyKey, semanticTask } from './compiler-services';
+import type { SemanticGraph } from './session/semantic-graph';
+
+type TableProjection = NonNullable<LocalDocument['tableShapes']>[string];
 
 /** Only the state consumed by table validation and selection projection. */
 interface TableCompileState {
+  readonly graph?: SemanticGraph;
+  readonly macroExpansion?: boolean;
+  readonly source: string;
   readonly entries: Entry[];
   readonly attrs: Map<string, AttrMap>;
   readonly tables: Map<string, LocalNode>;
@@ -68,6 +75,7 @@ export function readDatasetTable(table: LocalNode, entry: Entry, report: ReportD
 function cellNumeric(cell: LocalNode, state: TableCompileState): boolean {
   const kids = meaningful(cell.children);
   if (kids.length === 1 && kids[0].type === 'interpolation') {
+    state.graph?.read('interpolation', kids[0].id);
     const kind = state.expressionKinds.get(kids[0].id);
     if (kind === 'number' || kind === null) return true;
     if (kind !== undefined) return false;
@@ -92,6 +100,7 @@ function requireNumericColumn(
     if (!cell) return;
     const kids = meaningful(cell.children);
     if (kids.length === 1 && kids[0].type === 'interpolation') {
+      state.graph?.read('interpolation', kids[0].id);
       const kind = state.expressionKinds.get(kids[0].id);
       if (kind !== undefined && kind !== null && kind !== 'number') {
         state.report('local.chart.numeric', {
@@ -115,23 +124,27 @@ function columnIndex(header: string[], name: string): number {
   return header.indexOf(name);
 }
 
-export function validateTables(document: TableCompileState, reportForNode?: ReportForNode): void {
+export function validateTables(document: TableCompileState, reportForNode?: ReportForNode): Map<string, TableProjection> {
+  const projections = new Map<string, TableProjection>();
   for (const entry of document.entries) {
     if (entry.name === 'dataset') continue;
     if (!kernelRule(entry.kernel, 'single-table')) continue;
     if (usesGeneratedChart(entry.definition, document.attrs.get(entry.node.id)?.rows)) continue;
     const state = reportForNode ? { ...document, report: reportForNode(entry.node) } : document;
-    const chart = kernelRule(entry.kernel, 'chart-table');
-    const timeline = kernelRule(entry.kernel, 'timeline-table');
-    if (!chart && !timeline) {
-      tableShapeFor(entry, state);
-      continue;
-    }
-    const shape = tableShapeFor(entry, state);
-    if (!shape) continue;
-    if (chart) validateChart(entry, shape, state, chart);
-    else if (timeline) validateTimeline(entry, shape, state, timeline);
+    const table = state.tables.get(entry.node.id);
+    const projection = semanticTask(state, 'table', entry.node, report => {
+      const task = { ...state, report };
+      const shape = tableShapeFor(entry, task);
+      if (!shape) return;
+      const chart = kernelRule(entry.kernel, 'chart-table');
+      const timeline = kernelRule(entry.kernel, 'timeline-table');
+      if (chart) validateChart(entry, shape, task, chart);
+      else if (timeline) validateTimeline(entry, shape, task, timeline);
+      return projectTableShape(shape);
+    }, state.graph && table ? [table.id, semanticBodyKey(state, table)] : [], false);
+    if (projection) projections.set(entry.node.id, projection);
   }
+  return projections;
 }
 
 function tableShapeFor(entry: Entry, state: TableCompileState): TableShape | null {
@@ -147,22 +160,17 @@ function tableShapeFor(entry: Entry, state: TableCompileState): TableShape | nul
  * data. Only header text and cell node ids are kept, so the persisted form is
  * serializable and never references nodes or forms cycles.
  */
-export function attachTableShapes(document: LocalDocument, shapes: Map<string, TableShape | null>): void {
+function projectTableShape(shape: TableShape): TableProjection {
+  return Object.freeze({
+    header: Object.freeze([...shape.header]),
+    rowIds: Object.freeze(shape.rows.map((row) => Object.freeze(row.map((cell) => cell.id)))),
+  });
+}
+
+export function attachTableShapes(document: LocalDocument, shapes: Map<string, TableProjection>): void {
   if (shapes.size === 0) return;
-  const record: Record<
-    string,
-    { readonly header: readonly string[]; readonly rowIds: readonly (readonly string[])[] }
-  > = Object.create(null);
-  let count = 0;
-  for (const [id, shape] of shapes) {
-    if (!shape) continue;
-    record[id] = Object.freeze({
-      header: Object.freeze([...shape.header]),
-      rowIds: Object.freeze(shape.rows.map((row) => Object.freeze(row.map((cell) => cell.id)))),
-    });
-    count += 1;
-  }
-  if (count === 0) return;
+  const record: Record<string, TableProjection> = Object.create(null);
+  for (const [id, shape] of shapes) record[id] = shape;
   document.tableShapes = Object.freeze(record);
 }
 
@@ -180,49 +188,51 @@ export function computeSelections(document: TableCompileState, reportForNode?: R
     const keyInfo = attrs[rule.key];
     if (!keyInfo) continue;
     if (usesGeneratedChart(entry.definition, attrs.rows)) continue;
-    const keyName = typeof keyInfo.value === 'string' ? keyInfo.value.trim() : '';
-    if (!keyName) {
-      state.report('local.selection.key', { key: 'local.selection.key.empty', params: { component: entry.name } }, keyInfo.offset, undefined);
-      state.selections.set(entry.node.id, ['']);
-      continue;
-    }
-    const shape = tableShapeFor(entry, state);
-    if (!shape) {
-      state.selections.set(entry.node.id, ['']);
-      continue;
-    }
-    const column = columnIndex(shape.header, keyName);
-    if (column < 0) {
-      state.report('local.selection.key', { key: 'local.selection.key.missing-column', params: { component: entry.name, name: keyName } }, keyInfo.offset, undefined);
-      state.selections.set(entry.node.id, ['']);
-      continue;
-    }
-    const values: string[] = [];
-    const seen = new Set<string>();
-    shape.rows.forEach((row, rowIndex) => {
-      const cell = row[column];
-      if (!cell) return;
-      if (hasInterpolation(cell)) {
-        state.report('local.selection.key', { key: 'local.selection.key.interpolation', params: { component: entry.name, name: keyName, row: rowIndex + 1 } }, cell.range.start, cell.range.end);
-        return;
+    const table = state.tables.get(entry.node.id);
+    const selection = semanticTask(state, 'table-selection', entry.node, report => {
+      const task = { ...state, report };
+      const keyName = typeof keyInfo.value === 'string' ? keyInfo.value.trim() : '';
+      if (!keyName) {
+        report('local.selection.key', { key: 'local.selection.key.empty', params: { component: entry.name } }, keyInfo.offset, undefined);
+        return [''];
       }
-      const text = plainText(cell).trim();
-      if (!text) {
-        state.report('local.selection.key', { key: 'local.selection.key.empty-cell', params: { component: entry.name, name: keyName, row: rowIndex + 1 } }, cell.range.start, cell.range.end);
-        return;
+      const shape = tableShapeFor(entry, task);
+      if (!shape) {
+        return [''];
       }
-      if (seen.has(text)) {
-        state.report('local.selection.key', { key: 'local.selection.key.duplicate', params: { component: entry.name, name: keyName, value: text } }, cell.range.start, cell.range.end);
-        return;
+      const column = columnIndex(shape.header, keyName);
+      if (column < 0) {
+        report('local.selection.key', { key: 'local.selection.key.missing-column', params: { component: entry.name, name: keyName } }, keyInfo.offset, undefined);
+        return [''];
       }
-      seen.add(text);
-      values.push(text);
-    });
-    state.selections.set(entry.node.id, ['', ...values]);
-    const initial = attrs.initial;
-    if (initial && typeof initial.value === 'string' && initial.value !== '' && !values.includes(initial.value)) {
-      state.report('local.initial.option', { key: 'local.selection.key.initial', params: { value: initial.value, component: entry.name, name: keyName } }, initial.offset, undefined);
-    }
+      const values: string[] = [];
+      const seen = new Set<string>();
+      shape.rows.forEach((row, rowIndex) => {
+        const cell = row[column];
+        if (!cell) return;
+        if (hasInterpolation(cell)) {
+          report('local.selection.key', { key: 'local.selection.key.interpolation', params: { component: entry.name, name: keyName, row: rowIndex + 1 } }, cell.range.start, cell.range.end);
+          return;
+        }
+        const text = plainText(cell).trim();
+        if (!text) {
+          report('local.selection.key', { key: 'local.selection.key.empty-cell', params: { component: entry.name, name: keyName, row: rowIndex + 1 } }, cell.range.start, cell.range.end);
+          return;
+        }
+        if (seen.has(text)) {
+          report('local.selection.key', { key: 'local.selection.key.duplicate', params: { component: entry.name, name: keyName, value: text } }, cell.range.start, cell.range.end);
+          return;
+        }
+        seen.add(text);
+        values.push(text);
+      });
+      const initial = attrs.initial;
+      if (initial && typeof initial.value === 'string' && initial.value !== '' && !values.includes(initial.value)) {
+        report('local.initial.option', { key: 'local.selection.key.initial', params: { value: initial.value, component: entry.name, name: keyName } }, initial.offset, undefined);
+      }
+      return ['', ...values];
+    }, state.graph && table ? [table.id, semanticBodyKey(state, table)] : []);
+    state.selections.set(entry.node.id, selection);
   }
 }
 
