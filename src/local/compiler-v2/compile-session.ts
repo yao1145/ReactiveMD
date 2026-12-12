@@ -5,7 +5,7 @@ import { sourceChange } from '../source/source-change';
 import { plainCompiledData } from '../transport/compiled-data';
 import { countSharedNodes } from '../transport/shared-data';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
-import { createCompilerV2SharedSession, type CompilerV2Session } from './compiler';
+import { createCompilerV2SharedSession, type CompilerV2Result, type CompilerV2Session } from './compiler';
 
 interface Snapshot {
   readonly parser: CompilerV2Session;
@@ -13,10 +13,13 @@ interface Snapshot {
   readonly observer: LocalCompileOptions['observer'];
   readonly timing: { mark?: (stage: string) => void };
   source: string;
+  parserSource?: string;
   result?: LocalCompileResult;
   lastValid?: { source: string; result: LocalCompileResult; blocks: number };
   blocks: number;
 }
+
+let defaultKey: string | undefined;
 
 const emptyStats: LocalIncrementalStats = {
   mode: 'full', totalBlocks: 0, compiledBlocks: 0, reusedBlocks: 0, compiledCharacters: 0,
@@ -63,6 +66,9 @@ function stageTiming() {
 
 /** One checkpoint compile session per document, with separate streaming and final revisions. */
 export class LocalCompileSession implements LocalWorkerCompileSession {
+  protected editPresentation?: (
+    previous: LocalCompileResult, source: string, edit: ReturnType<typeof sourceChange>, blocks: number, profile: boolean,
+  ) => (CompilerV2Result & { sharedNodes?: number }) | undefined;
   protected createParser = createCompilerV2SharedSession;
   private final: Snapshot | undefined;
   private streaming: Snapshot | undefined;
@@ -133,11 +139,24 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
     const timing = collectPerformance ? stageTiming() : undefined;
     snapshot.timing.mark = timing?.mark;
     let compiled;
+    let sharedNodes: number | undefined;
     try {
       if (snapshot.source === source) compiled = snapshot.parser.compile(collectPerformance);
       else {
         const edit = sourceChange(snapshot.source, source);
-        compiled = snapshot.parser.edit(edit.from, edit.oldTo, source.slice(edit.from, edit.newTo), collectPerformance);
+        const patch = this.editPresentation && !isStreaming && !observer && previous
+          && (adjusted === undefined || key === (defaultKey ??= localCompileOptionsKey()))
+          ? this.editPresentation(previous, source, edit, snapshot.blocks, collectPerformance) : undefined;
+        if (patch) {
+          snapshot.parserSource ??= snapshot.source;
+          compiled = patch;
+          sharedNodes = patch.sharedNodes;
+        } else {
+          // Presentation-only updates can leave the parser several edits behind.
+          const replay = snapshot.parserSource === undefined ? edit : sourceChange(snapshot.parserSource, source);
+          compiled = snapshot.parser.edit(replay.from, replay.oldTo, source.slice(replay.from, replay.newTo), collectPerformance);
+          snapshot.parserSource = undefined;
+        }
         snapshot.source = source;
       }
     } catch (error) {
@@ -166,7 +185,7 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
       ...(semanticTasks && { semanticTasks }),
       ...(timing ? {
         stages: { ...timing.stages, ...compiled.work.documentTimings, totalMs: clock() - started },
-        sharedNodes: countSharedNodes(previous ?? null, compiled.result),
+        sharedNodes: sharedNodes ?? countSharedNodes(previous ?? null, compiled.result),
       } : {}),
     };
     return withFinalStatus(compiled.result, effective);

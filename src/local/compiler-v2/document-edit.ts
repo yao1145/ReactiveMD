@@ -43,7 +43,7 @@ function move(range: SourceRange, from: number, to: number, delta: number): Sour
 }
 
 /** Update coordinates without changing the canonical IDs or mutating a published snapshot. */
-function relocate(node: LocalNode, edit: SourceEdit, delta: number): LocalNode {
+export function relocate(node: LocalNode, edit: SourceEdit, delta: number): LocalNode {
   const range = move(node.range, edit.from, edit.to, delta);
   if (range === node.range && !node.id.startsWith('macro:')) return node;
   const next = { ...node, range };
@@ -395,6 +395,15 @@ export function editDocumentBlock(
     definition.rules?.some(rule => rule.kind === 'anchor' || rule.kind === 'navigation'))) {
     for (const node of walkLocalNodes([patch.replacement])) if (node.type === 'heading') return;
   }
+  const document = relocateDocument(doc, source, patch.nodes, edit);
+  if (patch.replacement) markStaticBlock(patch.replacement, {});
+  const { replacement, start, end } = patch;
+  return { result: { ...previous, document }, replacement, start, end };
+}
+
+/** Rebase positional metadata for presentation-only changes. */
+export function relocateDocument(doc: LocalDocument, source: string, nodes: LocalNode[], edit: SourceEdit): LocalDocument {
+  if (source.length === doc.source.length) return { ...doc, source, nodes };
   const delta = source.length - doc.source.length;
   const range = (value: SourceRange) => move(value, edit.from, edit.to, delta);
   const validations = delta && doc.validations?.some(item => item.range.end > edit.from)
@@ -405,9 +414,9 @@ export function editDocumentBlock(
       [id, Object.fromEntries(Object.entries(constraints).map(([name, constraint]) =>
         [name, constraint.offset < edit.to ? constraint : { ...constraint, offset: constraint.offset + delta }]))]));
   }
-  const document: LocalDocument = {
+  return {
     ...doc, source,
-    nodes: patch.nodes,
+    nodes,
     ...(delta && doc.versionDeclaration && { versionDeclaration: { ...doc.versionDeclaration, range: range(doc.versionDeclaration.range) } }),
     ...(delta && doc.themeRange && { themeRange: range(doc.themeRange) }),
     ...(delta && doc.computations && { computations: relocateEntries(doc.computations, range) }),
@@ -415,9 +424,6 @@ export function editDocumentBlock(
     ...(validations && { validations }),
     ...(dynamicConstraints && { dynamicConstraints }),
   };
-  if (patch.replacement) markStaticBlock(patch.replacement, {});
-  const { replacement, start, end } = patch;
-  return { result: { ...previous, document }, replacement, start, end };
 }
 
 export function editDocumentSyntax(

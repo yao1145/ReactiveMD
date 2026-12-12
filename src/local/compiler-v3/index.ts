@@ -3,6 +3,7 @@ import { LocalParseSession } from '../parsing/parse-session';
 import { SourceContext, type LexicalIndex } from '../source/source-context';
 import { LocalCompileSession } from '../compiler-v2/compile-session';
 import { createCompilerV2SharedSession, type InitialParser } from '../compiler-v2/compiler';
+import { editPresentation } from './live-edit';
 import { projectRevision } from './project';
 import { WasmParser, type Fallback } from './wasm';
 
@@ -27,6 +28,13 @@ class IndexedDocumentSession extends LocalParseSession {
 
 /** Experimental opt-in session. The host can share a compiled module across documents. */
 export class CompilerV3Session extends LocalCompileSession {
+  private presentationEdits = 0;
+  protected override editPresentation: typeof editPresentation = (...args) => {
+    const patch = editPresentation(...args);
+    if (patch) this.presentationEdits++;
+    return patch;
+  };
+
   private parser?: WasmParser;
   private accepted = 0;
   private indexed = 0;
@@ -39,7 +47,7 @@ export class CompilerV3Session extends LocalCompileSession {
 
   /** Counts accepted block revisions, shared grammar indexes and rejected candidates independently. */
   get backendStats() {
-    return { accepted: this.accepted, indexed: this.indexed, fallbacks: { ...this.fallbacks } };
+    return { accepted: this.accepted, indexed: this.indexed, presentationEdits: this.presentationEdits, fallbacks: { ...this.fallbacks } };
   }
 
   private readonly initial: InitialParser = (source, options) => {

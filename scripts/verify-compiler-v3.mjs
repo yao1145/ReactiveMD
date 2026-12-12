@@ -380,6 +380,78 @@ for (const prefix of ['', '<theme name="default">\n\n']) {
   assert.deepStrictEqual(retained, saved);
 }
 
+// Value-only edits keep the parser at its last materialized revision.
+// Test that a subsequent structural edit diffs against that revision,
+// including the error, undo and recovery paths. Keep all old outputs live.
+function checkEdits(changes, options, phase = 'final') {
+  const editor = createCompilerV3Session(wasm);
+  const retained = [];
+  let last;
+  const flatten = nodes => nodes.flatMap(node => [node, ...flatten(node.children ?? [])]);
+  try {
+    for (const source of changes) {
+      const fresh = createLocalCompileSession();
+      const expected = fresh.compileShared(source, options, phase, true);
+      fresh.dispose();
+      const actual = editor.compileShared(source, options, phase, true);
+      assert.deepStrictEqual(actual, expected, 'live edit: ' + JSON.stringify(source.slice(0, 100)));
+      if (last?.ok && actual.ok && editor.stats.mode !== 'cached') {
+        const old = new Set(flatten(last.document.nodes));
+        const reused = flatten(actual.document.nodes).filter(node => old.has(node)).length;
+        assert.equal(editor.stats.sharedNodes, reused, 'reported shared node count');
+      }
+      retained.push([actual, structuredClone(actual)]);
+      // Cached undo does not advance the parser's comparison baseline.
+      if (editor.stats.mode !== 'cached') last = actual;
+      comparisons++;
+    }
+    for (const [actual, saved] of retained) assert.deepStrictEqual(actual, saved);
+    return editor.backendStats.presentationEdits;
+  } finally {
+    editor.dispose();
+  }
+}
+
+for (const newline of ['\n', '\r\n']) {
+  const source = [
+    '# Budget {{ n }}', '', '<panel title="Head">', '', '<slider bind="n" label="Gain" initial="3" min="0" max="10">',
+    '', '</panel>', '', 'One', '', 'Two', '', '[go][link]', '', '[link]: /a',
+  ].join(newline);
+  const title = source.replace('Budget', '预算');
+  const label = title.replace('Gain', '阻尼系数');
+  const value = label.replace('initial="3"', 'initial="4"');
+  const ref = value.replace('[link]: /a', '[link]: /b');
+  const reordered = ref.replace('One' + newline.repeat(2) + 'Two', 'Two' + newline.repeat(2) + 'One');
+  const changed = reordered.replace('n }}', 'n * 3 }}');
+  checkEdits([source, title, label, value, ref, reordered, changed, changed.replace('n * 3', 'bad'),
+    changed, changed.replace('n * 3', 'n + 9'), source, source.replace('One', '输入法'),
+    source.replace('One', '输\u0301入'), source.replace('One', '输入📚'), source.replace('One', '### New'),
+    source.replace('One', ''), source]);
+  assert.equal(checkEdits([source, title, label, value], { strict: false }), 0);
+  assert.equal(checkEdits([source, title, label, value], { strict: true, sourcePhase: 'final' }), 2);
+  checkEdits([source, title, label, value], { limits: { maxSyntaxNodes: 4 } });
+  assert.equal(checkEdits([source, title, source], undefined, 'streaming'), 0);
+}
+
+const widthTrace = ['# Alpha', '# Alphaa', '# Alphab', '# Alphc', '# Alphcd', '# Q', '# Alphxy', '# Title'];
+assert.equal(checkEdits(widthTrace.map(text => text + '\n\nEnd.\n\n' + control)), widthTrace.length - 1);
+checkEdits(['1', '1.', '1. item', 'One.', 'One letter.', 'One.', '📚', '👨‍👩‍👦', '👨', 'One.']);
+const mixedProse = 'A **local** paragraph with *more* text.\n\n' + control + '\n\nValue {{ count }} here.';
+checkEdits([mixedProse, mixedProse.replace('local', 'field'), mixedProse.replace('local', '互动文档'),
+  mixedProse.replace('local', '词'), mixedProse.replace('more', 'shared'), mixedProse.replace('Value', 'Results'),
+  mixedProse.replace('Value', '数值'), mixedProse.replace('here.', 'over here.'), mixedProse.replace('count }}', 'other }}')]);
+const nav = '# Intro\n\n## Other\n\n<anchor id="end">\n\n<jump to="intro">Read</jump>';
+checkEdits([nav, nav.replace('Other', 'Longer'), nav.replace('Other', 'End'),
+  nav, nav.replace('Intro', 'Gone'), nav, nav.replace('Other', 'Intro'), nav.replace('Other', 'Intro Again')]);
+const reactiveTable = '<slider bind="n" label="Value" initial="2">\n\n<table label="Totals">\n'
+  + '| Key | Total |\n| --- | --- |\n| First | {{ n }} |\n| Second | {{ n * 2 }} |\n</table>';
+checkEdits([reactiveTable, reactiveTable.replace('First', '第一行'), reactiveTable.replace('First', '中'),
+  reactiveTable.replace('First', '重新输入'), reactiveTable.replace('Key', 'Total'), reactiveTable,
+  reactiveTable.replace('First', '[link](/x)'), reactiveTable.replace('Second', 'Second Longer'),
+  reactiveTable.replace('n * 2', 'n * 3'), reactiveTable.replace('n * 2', 'missing'), reactiveTable]);
+checkEdits(['Plain', 'Rewritten', 'Mixed Words', '1. list', 'Plain', '# Heading', '# Headings', '# Heading\n\nText']);
+checkEdits(['# A\n\n# A\n\n<jump to="a-1">Go</jump>', '# B\n\n# A\n\n<jump to="a-1">Go</jump>']);
+
 // Edit the Rust revision through the ordinary session entry, including
 // recovery after a transient invalid expression and undo.
 const source = '# Intro\n\n' + component + '\n\nMiddle.\n\nEnd.\n\nLast.';
