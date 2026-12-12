@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { startTransition, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { LocalDocument } from '../../../local/types';
 import type { RenderEnv } from './view-render-context';
@@ -7,19 +7,17 @@ import { indexProgressiveRoots, PAGE } from './progressive-index';
 const subscribe = () => () => {};
 const client = () => typeof window !== 'undefined' && typeof requestAnimationFrame === 'function';
 const server = () => false;
-type Selection = ReadonlySet<number> | null;
 
 /** The SSR/hydration path and subsequent edits never hide already mounted controls. */
 export function useProgressiveRoots(env: RenderEnv, doc: LocalDocument, enabled: boolean) {
   const browser = useSyncExternalStore(subscribe, client, server);
   const mounted = useRef({ browser, runtime: env.runtime, doc });
-  const [state, setState] = useState<{ doc: LocalDocument; ready: Selection } | null>(null);
-  const complete = state?.doc === doc && !state.ready;
-  const eligible = !complete && enabled && browser && mounted.current.browser && doc.nodes.length > PAGE * 3
+  const [completed, setCompleted] = useState<LocalDocument | null>(null);
+  const eligible = completed !== doc && enabled && browser && mounted.current.browser && doc.nodes.length > PAGE * 3
     && !window.location.hash && (mounted.current.runtime !== env.runtime || mounted.current.doc === doc);
   const plan = useMemo(() => eligible ? indexProgressiveRoots(doc, env.dependencies, window.innerHeight) : null,
     [eligible, doc, env.dependencies]);
-  const ready = plan && (state?.doc === doc ? state.ready : plan.first);
+  const ready = plan?.first;
   const rootRef = env.rootRef;
 
   useLayoutEffect(() => {
@@ -28,7 +26,7 @@ export function useProgressiveRoots(env: RenderEnv, doc: LocalDocument, enabled:
     // Once the user edits a live document, project it in full. Retain neither
     // the original IR nor its declaration map throughout the edit session.
     mounted.current = { browser: previous.runtime !== env.runtime && browser, runtime: env.runtime, doc };
-    setState(null);
+    setCompleted(null);
   }, [doc, env.runtime, browser]);
 
   useLayoutEffect(() => {
@@ -36,45 +34,29 @@ export function useProgressiveRoots(env: RenderEnv, doc: LocalDocument, enabled:
     if (!plan?.first || !root) return;
     let active = true;
     let frame = 0;
-    let next = plan.start;
-    let batch = 2;
-    let previousFrame = 0;
-    const pages = new Set<number>();
     const finish = () => {
-      if (active) flushSync(() => setState({ doc, ready: null }));
+      if (active) flushSync(() => setCompleted(doc));
     };
     const follow = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest('a[href^="#"]')) finish();
     };
     const tab = (event: KeyboardEvent) => { if (event.key === 'Tab') finish(); };
-    // Read-ahead works in nested scrollports too. A page is mounted once;
-    // scrolling backwards never tears down subscriptions or component state.
+    // Immediately fill a gap if the estimate is too short or the reader
+    // scrolls into deferred content before React completes its transition.
     const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) pages.add(Number((entry.target as HTMLElement).dataset.rmdDeferred));
-      }
-    }, { rootMargin: '400px' });
+      if (entries.some(entry => entry.isIntersecting)) finish();
+    });
     for (const gap of root.querySelectorAll(':scope > [data-rmd-deferred]')) observer?.observe(gap);
-    const advance = (time: number) => {
-      if (!active) return;
-      const starts = [...pages];
-      pages.clear();
-      // Grow while the browser keeps up and back off after a long frame.
-      // Prioritize a distant scroll target over all background work.
-      if (previousFrame) batch = time - previousFrame > 25
-        ? Math.max(1, Math.floor(batch / 2)) : Math.min(8, batch + 1);
-      previousFrame = time;
-      for (let i = 0; i < batch && next < doc.nodes.length; i++) {
-        starts.push(next);
-        next += PAGE;
-      }
-      setState(previous => {
-        const current = previous?.doc === doc ? previous.ready : plan.first;
-        return current ? { doc, ready: plan.expand(current, starts) } : previous;
+    // Yield one real frame to the first viewport. React can interrupt the
+    // remaining render on input. Publish the rest in one commit so a long
+    // article does not re-run style/layout and reconcile every previous page
+    // on every animation frame. A reveal or print still takes priority.
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (!active) return;
+        startTransition(() => setCompleted(doc));
       });
-      if (next < doc.nodes.length) frame = requestAnimationFrame(advance);
-    };
-    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(advance); });
+    });
     window.addEventListener('beforeprint', finish);
     window.addEventListener('hashchange', finish);
     root.addEventListener('rmd:reveal', finish);

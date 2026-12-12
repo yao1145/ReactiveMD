@@ -10,8 +10,9 @@ export const PAGE = 16;
 export function indexProgressiveRoots(document: LocalDocument, dependencies: RenderEnv['dependencies'], viewportHeight = 0) {
   const owners = new Map<string, number[]>();
   const roots = new Map<string, number>();
+  const bindings = Object.entries(document.bindings);
   const stack: LocalNode[] = [];
-  for (const [index, root] of document.nodes.entries()) {
+  if (bindings.length) for (const [index, root] of document.nodes.entries()) {
     stack.push(root);
     while (stack.length) {
       const node = stack.pop()!;
@@ -19,7 +20,7 @@ export function indexProgressiveRoots(document: LocalDocument, dependencies: Ren
       if (node.children) for (const child of node.children) stack.push(child);
     }
   }
-  for (const [key, binding] of Object.entries(document.bindings)) {
+  for (const [key, binding] of bindings) {
     const indices: number[] = [];
     for (const id of binding.nodeIds) {
       const index = roots.get(id);
@@ -28,40 +29,39 @@ export function indexProgressiveRoots(document: LocalDocument, dependencies: Ren
     owners.set(key, indices);
   }
 
-  // Computations may depend on each other, on externals or on a control
-  // declared much later. A repeated key or owner terminates a cycle.
-  function expand(previous: ReadonlySet<number>, starts: Iterable<number>) {
-    const ready = new Set(previous);
-    const queue: number[] = [];
-    const seen = new Set<string>();
-    const keys: string[] = [];
-    const add = (index: number) => {
-      if (ready.has(index)) return;
-      ready.add(index);
-      queue.push(index);
-    };
-    for (const start of starts) {
-      for (let i = start; i < Math.min(start + PAGE, document.nodes.length); i++) add(i);
-    }
-    while (queue.length) {
-      const reads = dependencies.get(document.nodes[queue.pop()!].id);
-      if (reads == null) return null; // Undecidable reads require the entire projection.
-      for (const key of reads) keys.push(key);
-      while (keys.length) {
-        const key = keys.pop()!;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        for (const i of owners.get(key) ?? []) add(i);
-        const computed = document.computations?.[key];
-        if (computed?.dependencies) for (const other of computed.dependencies) keys.push(other);
-      }
-    }
-    return ready.size === document.nodes.length ? null : ready;
+  // Count nested controls and containers too. A panel of form fields can
+  // occupy an entire viewport even though the panel is only one root.
+  let budget = Math.max(PAGE, Math.ceil(viewportHeight / 36));
+  const ready = new Set<number>();
+  const queue: number[] = [];
+  const add = (index: number) => {
+    if (ready.has(index)) return;
+    ready.add(index);
+    queue.push(index);
+  };
+  for (let index = 0; budget > 0 && index < document.nodes.length; index++) {
+    add(index);
+    const root = document.nodes[index];
+    if (root.type !== 'component') budget--;
+    else if (root.name !== 'validation') budget -= 2 + 2 * Math.min(6, root.children?.length ?? 0);
   }
 
-  // Estimate the first viewport plus overscan before any elements exist.
-  // The observer corrects for short, hidden or unusually tall roots.
-  const count = Math.max(2, Math.ceil(viewportHeight / (PAGE * 36)));
-  const pages = Array.from({ length: Math.min(Math.ceil(document.nodes.length / PAGE), count) }, (_, i) => i * PAGE);
-  return { expand, first: expand(new Set(), pages), start: pages.length * PAGE };
+  // Resolve forward declarations, computed reads, and cycles without
+  // exposing an incomplete dependency graph during the first interaction.
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  while (queue.length) {
+    const reads = dependencies.get(document.nodes[queue.pop()!].id);
+    if (reads == null) return { first: null };
+    for (const key of reads) keys.push(key);
+    while (keys.length) {
+      const key = keys.pop()!;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const i of owners.get(key) ?? []) add(i);
+      const computed = document.computations?.[key];
+      if (computed?.dependencies) for (const other of computed.dependencies) keys.push(other);
+    }
+  }
+  return { first: ready.size === document.nodes.length ? null : ready };
 }
