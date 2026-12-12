@@ -1,4 +1,6 @@
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
+import { OFFLINE_IR_PIN, sealOfflineIr } from './precompiled';
+import { compileLocal } from './local/compilation/compiler';
 import { readLocalCompileOptions } from './assemblies/default-options';
 import { portableCompileOptions } from './local/configuration/portable-options';
 import type { LocalExtensionRequirements } from './sdk/types';
@@ -15,7 +17,7 @@ import {
   type LocalStateFile,
   type LocalStateGenerator,
 } from './local/runtime/state';
-import type { Diagnostic, LocalCompileOptions, LocalDocument, LocalHtmlPolicy, LocalValue } from './local/types';
+import type { Diagnostic, LocalCompileOptions, LocalCompileResult, LocalDocument, LocalHtmlPolicy, LocalValue } from './local/types';
 import {
   parseLocalComponentStateDocument,
   type LocalComponentStateDocument,
@@ -31,6 +33,8 @@ export type ShareableAssetMode = 'inline' | 'omit';
 
 export interface ShareableMountPayload {
   version: 1 | 2;
+  /** Opaque build artifact; accepted only by its matching exported runtime. */
+  precompiled?: string;
   /** Source interpretation, independent of the restoration envelope. */
   sourceSemantics?: 'mixed-rmd-v1';
   target: string;
@@ -71,6 +75,8 @@ export interface ShareableHtmlOptions {
   mode?: ShareableHtmlMode;
   /** Required for interactive output; the standalone IIFE source. */
   runtimeScript?: string;
+  /** Trusted host's original compilation, before applying saved runtime state. */
+  compiled?: Extract<LocalCompileResult, { ok: true }>;
   locale?: 'en' | 'zh';
   colorScheme?: 'light' | 'dark' | 'auto';
   generator?: LocalStateGenerator;
@@ -416,9 +422,18 @@ export function createShareableHtml(options: ShareableHtmlOptions): string {
 
   const policy = envelopePolicy(interactive, optionCheck.html);
 
+  let script = options.runtimeScript ?? '';
+  if (interactive && script.includes(OFFLINE_IR_PIN)) {
+    const compiled = options.compiled ?? compileLocal(options.source, payload.compileOptions);
+    const sealed = sealOfflineIr(compiled, options.source, payload.compileOptions);
+    if (sealed) {
+      payload.precompiled = sealed.file;
+      script = script.replaceAll(OFFLINE_IR_PIN, sealed.pin);
+    }
+  }
   const payloadScript = interactive
     ? `<script type="application/reactive-md+json" data-reactive-md-auto>${serializeForScript(payload)}</script>
-<script>${escapeInlineScript(options.runtimeScript!)}</script>`
+<script>${escapeInlineScript(script)}</script>`
     : '';
   const notices = options.notices?.trim()
     ? `<template id="reactive-md-notices"><pre>${escapeHtml(options.notices)}</pre></template>`

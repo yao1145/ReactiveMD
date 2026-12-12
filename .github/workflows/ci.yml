@@ -19,8 +19,11 @@ jobs:
       - run: npm run check
       - run: rustup target add wasm32-unknown-unknown
       - run: npm run test:compiler-v3
+        env:
+          RMD_VERIFY_DISPATCH: '1'
       - run: npx playwright install --with-deps chromium
       - run: npm run test:compiler-v3:browser
+      - run: npm run test:offline-ir
       - run: npm run test:v2-hydration:browser
       - run: npm run test:streaming:browser
       - run: npm run test:static-embed:browser

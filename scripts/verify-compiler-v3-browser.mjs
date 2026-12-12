@@ -35,7 +35,7 @@ function asset(req, res) {
 async function packageWorker(entry) {
   return build({
     configFile: false, publicDir: false, logLevel: 'error', base: '/preview/',
-    resolve: { alias: Object.fromEntries(['reactive-md/compiler/v3-external', 'reactive-md/compiler/v3.wasm', 'reactive-md/compiler/v3']
+    resolve: { alias: Object.fromEntries(['reactive-md/compiler/v3-external', 'reactive-md/compiler/v3.wasm', 'reactive-md/compiler/v3', 'reactive-md/compiler/v2', ...(entry === 'default' ? ['reactive-md'] : [])]
       .map(id => [id, exported(id)])) },
     build: {
       write: false, assetsInlineLimit: 0,
@@ -44,6 +44,10 @@ async function packageWorker(entry) {
   });
 }
 const embedded = (await packageWorker('embedded')).output.find(item => item.isEntry).code;
+const automatic = (await packageWorker('default')).output.find(item => item.isEntry).code;
+const js = (await packageWorker('js')).output.find(item => item.isEntry).code;
+assert.ok(automatic.includes(wasm.toString('base64').slice(0, 128)));
+assert.ok(!js.includes(wasm.toString('base64').slice(0, 128)));
 const externalBundle = await packageWorker('external');
 const external = externalBundle.output.find(item => item.isEntry).code;
 const binary = externalBundle.output.find(item => item.fileName.endsWith('.wasm'));
@@ -130,7 +134,8 @@ const server = createServer((req, res) => {
         };
       `);
     }
-    res.end(req.url === '/standalone/compiler.js' ? worker : (modes.includes(req.url.split('/')[1]) || req.url.startsWith('/bench-external/'))
+    res.end(req.url === '/standalone/compiler.js' ? worker : req.url === '/default/compiler.js' ? automatic
+      : req.url === '/js/compiler.js' ? js : (modes.includes(req.url.split('/')[1]) || req.url.startsWith('/bench-external/'))
       ? external.replaceAll('__TEST_CDN_PORT__', JSON.stringify(String(cdn.address().port))) : embedded);
   } else if (req.url === '/fixture.js') {
     res.setHeader('Content-Type', 'text/javascript');
@@ -147,7 +152,7 @@ try {
   const engine = process.env.PLAYWRIGHT_ENGINE ?? 'chromium';
   browser = await ({ chromium, firefox, webkit }[engine]).launch({ headless: true,
     ...(engine === 'chromium' && process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
-  for (const mode of ['wasm', 'standalone', 'csp', 'abi', 'trap', ...modes]) {
+  for (const mode of ['default', 'js', 'wasm', 'standalone', 'csp', 'abi', 'trap', ...modes]) {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -184,12 +189,13 @@ try {
         await page.evaluate(args => window.fixture.edit(...args), [from, to]);
       assert.deepStrictEqual(result, expected);
       assert.equal(result.ok, valid);
-      assert.equal(stats.backend, fallback ? 'v2' : 'v3');
+      assert.equal(stats.backend, fallback || mode === 'js' ? 'v2' : 'v3');
       assert.equal(stats.fallbackReason, fallback);
       if (patch) patches++;
       return { stats, workerMs, commitMs };
     }
     const open = await edit();
+    assert.equal(open.stats.route, fallback || mode === 'js' ? 'js' : 'rust-blocks');
     const value = page.locator('[data-rating-value]');
     await expect(value).toHaveText('3');
     const up = page.locator('[data-rating-up]');

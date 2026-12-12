@@ -67,6 +67,7 @@ export default defineConfig({
         'reactive-md-compiler': fileURLToPath(new URL('./src/compiler/index.ts', import.meta.url)),
         'reactive-md-compiler-standard': fileURLToPath(new URL('./src/compiler/standard.ts', import.meta.url)),
         'reactive-md-compiler-session': fileURLToPath(new URL('./src/compiler/session.ts', import.meta.url)),
+        'reactive-md-compiler-v2': fileURLToPath(new URL('./src/compiler/v2.ts', import.meta.url)),
         'reactive-md-compiler-v3': fileURLToPath(new URL('./src/compiler/v3.ts', import.meta.url)),
         'reactive-md-compiler-v3-external': fileURLToPath(new URL('./src/compiler/v3-external.ts', import.meta.url)),
         'reactive-md-scan': fileURLToPath(new URL('./src/scan/index.ts', import.meta.url)),

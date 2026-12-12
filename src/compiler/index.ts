@@ -13,6 +13,9 @@
  * only the semantic pass: it creates no runtime, session, worker, timer or
  * cross-source cache.
  */
+import { singlePassIndex } from './single-pass';
+import type { CompilerInvocation } from '../local/compilation/backend';
+export type { CompilerBackend, CompilerSelection, CompilerInvocation, CompilerReport } from '../local/compilation/backend';
 import type { LocalCompileOptions } from '../local/types';
 import type { LocalOptionCheck } from '../local/configuration/options-core';
 import { compileLocalCore } from '../local/compilation/compiler-core';
@@ -54,12 +57,13 @@ function snapshotOptions(options?: LocalCompileOptions): LocalCompileOptions | u
   return options === undefined ? undefined : Object.freeze({ ...options });
 }
 
-export function createCompiler(options?: LocalCompileOptions): Compiler {
+export function createCompiler(options?: LocalCompileOptions, selection?: CompilerInvocation): Compiler {
   const optionCheck = requireOptions(options);
   const snapshot = snapshotOptions(options);
+  const sourceIndex = singlePassIndex(selection);
   return {
     compile(source: string): CompileResult {
-      return toCompileResult(compileLocalCore(source, snapshot, optionCheck), MINIMAL_CHECKS);
+      return toCompileResult(compileLocalCore(source, snapshot, optionCheck, { sourceIndex }), MINIMAL_CHECKS);
     },
   };
 }

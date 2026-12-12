@@ -13,7 +13,8 @@ const consumer = mkdtempSync(join(process.env.REACTIVE_MD_BOUNDARY_TEMP ?? tmpdi
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 // Keep existing specifiers in the same minor series, including compatibility aliases.
 const stableEntries = [
-  '.', './compiler', './compiler/standard', './compiler/session', './scan', './authoring', './sdk',
+  '.', './compiler', './compiler/standard', './compiler/session', './compiler/v2',
+  './compiler/v3', './compiler/v3-external', './compiler/v3.wasm', './scan', './authoring', './sdk',
   './presets/default', './presets/default/packs', './presets/minimal', './presets/minimal/react',
   './plugins/forms', './plugins/network', './plugins/navigation', './plugins/data',
   './plugins/chart', './plugins/plot', './plugins/diagram', './plugins/gallery',
@@ -217,6 +218,7 @@ import { fileURLToPath } from 'node:url';
 import { createStandardCompiler } from 'reactive-md/compiler/standard';
 import { createCompiler } from 'reactive-md/compiler';
 import { createLocalCompileSession as createNarrowCompileSession, localCompileOptionsKey as narrowCompileOptionsKey } from 'reactive-md/compiler/session';
+import { createCompilerV2CompileSession, startCompilerV2Worker } from 'reactive-md/compiler/v2';
 import { createCompilerV3Session, startCompilerV3Worker } from 'reactive-md/compiler/v3';
 import { createCompilerV3SessionWithModule, startExternalCompilerV3Worker, loadCompilerV3Module } from 'reactive-md/compiler/v3-external';
 import { readFileSync as readWasm } from 'node:fs';
@@ -279,6 +281,22 @@ const staticMarkup = renderLocalStaticMarkup({ document: slots.document, renderE
 assert.ok(staticMarkup.ok && staticMarkup.markup.includes('references'));
 assert.equal(createLocalPerformanceReport([]).schema, 'reactive-md-performance/v1');
 const compilePool = createLocalCompilePool({ workers: 1, createWorker() { throw new Error('No Worker in Node'); } });
+assert.equal(typeof startCompilerV2Worker, 'function');
+const automatic = createNarrowCompileSession();
+const forced = createCompilerV2CompileSession();
+const dispatched = '# Automatic backend';
+assert.deepEqual(automatic.compile(dispatched), forced.compile(dispatched));
+assert.equal(automatic.stats.backend, 'v3');
+assert.equal(automatic.stats.route, 'rust-blocks');
+assert.equal(forced.stats.backend, 'v2');
+const seen = [];
+const policy = { onBackend(report) { seen.push(report.route); } };
+assert.deepEqual(compileLocal(dispatched, undefined, policy), forced.compile(dispatched));
+assert.ok(createCompiler(undefined, policy).compile(dispatched).ok);
+assert.ok(createStandardCompiler(undefined, policy).compile(dispatched).ok);
+assert.deepEqual(seen, ['rust-blocks', 'rust-index', 'rust-index']);
+automatic.dispose();
+forced.dispose();
 const v3 = createCompilerV3Session();
 const firstV3 = v3.compile('Packed example');
 assert.equal(v3.stats.backend, 'v3');
@@ -311,6 +329,8 @@ try {
   const outcome = await compilePool.schedule({ documentId: 'packed-smoke', revision: 1, source: 'Worker fallback' });
   assert.equal(outcome.mode, 'fallback');
   assert.equal(outcome.result.ok, true);
+  assert.equal(outcome.metrics.main.backend, 'v3');
+  assert.equal(outcome.metrics.main.route, 'rust-blocks');
 } finally { compilePool.dispose(); }
 const diagnosticReport = createDiagnosticReport('plain text');
 assert.equal(diagnosticReport.schema, 'reactive-md-diagnostic/v1');
@@ -434,10 +454,42 @@ assert.throws(() => readExportAsset('not-an-asset'), TypeError, 'Unknown export 
 console.log('Packed public compiler, session, scan, authoring, Worker, SDK, React/SSR, export and export-asset boundaries passed.');
 `);
   process.stdout.write(run(process.execPath, ['smoke.mjs'], consumer));
+  writeFileSync(join(consumer, 'no-wasm.mjs'), `
+import assert from 'node:assert/strict';
+globalThis.WebAssembly = undefined;
+const { compileLocal, createLocalCompileSession } = await import('reactive-md');
+const { createCompiler } = await import('reactive-md/compiler');
+const { createStandardCompiler } = await import('reactive-md/compiler/standard');
+const { createCompilerV2CompileSession } = await import('reactive-md/compiler/v2');
+const { LocalReactiveDocument } = await import('reactive-md/react');
+const { createElement } = await import('react');
+const { renderToString } = await import('react-dom/server');
+const source = '# Restricted host';
+const reports = [];
+const policy = { onBackend: data => reports.push(data) };
+const session = createLocalCompileSession();
+const reference = createCompilerV2CompileSession();
+assert.deepEqual(compileLocal(source, undefined, policy), reference.compile(source));
+assert.deepEqual(session.compile(source), reference.compile(source));
+assert.equal(session.stats.backend, 'v2');
+assert.equal(session.stats.fallbackReason, 'wasm-load');
+assert.ok(createCompiler(undefined, policy).compile(source).ok);
+assert.ok(createStandardCompiler(undefined, policy).compile(source).ok);
+assert.equal(reports.length, 3);
+for (const report of reports) assert.deepEqual(report, { backend: 'v2', route: 'js', fallbackReason: 'wasm-load' });
+assert.match(renderToString(createElement(LocalReactiveDocument, { source })), /Restricted host/);
+session.dispose();
+reference.dispose();
+console.log('Packed default, narrow and React SSR entries passed without WebAssembly.');
+`);
+  process.stdout.write(run(process.execPath, ['no-wasm.mjs'], consumer));
   writeFileSync(join(consumer, 'consumer.ts'), `import {createCompiler} from 'reactive-md/compiler';
 import {createStandardCompiler} from 'reactive-md/compiler/standard';
-import {createLocalCompileSession, localCompileOptionsKey} from 'reactive-md/compiler/session';
+import {createLocalCompileSession, createCompilerV2CompileSession as legacySession, localCompileOptionsKey} from 'reactive-md/compiler/session';
 import type {LocalCompileSession, LocalIncrementalStats} from 'reactive-md/compiler/session';
+import {createCompilerV2CompileSession, startCompilerV2Worker} from 'reactive-md/compiler/v2';
+createCompilerV2CompileSession().dispose();
+void startCompilerV2Worker;
 import {createCompilerV3Session, startCompilerV3Worker, type CompilerV3CompileSession} from 'reactive-md/compiler/v3';
 const v3: CompilerV3CompileSession = createCompilerV3Session();
 v3.compileShared('Hello');
@@ -475,6 +527,8 @@ void request; void release; void LocalStaticDocumentView; void performance; crea
 const styleManifest: LocalPackStyleManifest = packStyleManifest;
 const resolveSync: LocalReactSynchronousComponentResolver = () => null;
 createPackedHost({ presets: [card] }); void styleManifest; void resolveSync;
+const compatSession: LocalCompileSession = legacySession();
+compatSession.dispose();
 const narrowSession: LocalCompileSession = createLocalCompileSession();
 const narrowStats: LocalIncrementalStats = narrowSession.stats;
 narrowSession.dispose();

@@ -1,5 +1,6 @@
 import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
-import { createLocalCompileSession } from '../compiler-v2/compile-session';
+import { createLocalCompileSession } from '../compilation/dispatch';
+import type { CompilerSelection } from '../compilation/backend';
 import { compileTraceStatus } from '../compilation/compile-status';
 import { createLocalTraceId, emitLocalTrace, type LocalObserver, type LocalTraceEvent } from '../observability-core';
 import type { LocalCompileOptions, LocalSourcePhase } from '../types';
@@ -40,7 +41,7 @@ export interface LocalCompilePoolReadyEvent {
   readonly failedWorkers: number;
 }
 
-export interface LocalCompilePoolOptions {
+export interface LocalCompilePoolOptions extends CompilerSelection {
   readonly workers: number | 'auto';
   readonly createWorker: (workerId: number) => LocalCompileWorker;
   readonly warmup?: boolean;
@@ -231,19 +232,20 @@ export function createLocalCompilePool(options: LocalCompilePoolOptions): LocalC
       let phases: ReturnType<typeof compilePhaseMetrics> | undefined;
       if (options.fallbackCompile) result = options.fallbackCompile(source, compileOptions, sourcePhase);
       else {
-        const session = createLocalCompileSession();
+        const session = createLocalCompileSession(options);
         try {
           if (options.observer?.onTrace) {
             result = cloneLocalCompileResult(session.compileShared(source, compileOptions, sourcePhase, true));
-            phases = compilePhaseMetrics(session.stats);
           } else result = session.compile(source, compileOptions, sourcePhase);
+          phases = compilePhaseMetrics(session.stats);
         }
         finally { session.dispose(); }
       }
       const duration = safeDuration(now() - before);
       if (!pending.has(task)) return;
       resolve(task, { source, result, options: compileOptions, duration, mode: 'fallback', sourcePhase,
-        metrics: { queueMs: safeDuration(before - task.queuedAt) } });
+        metrics: { queueMs: safeDuration(before - task.queuedAt),
+          ...(phases ? { main: { compileMs: duration, ...phases } } : {}) } });
       if (options.observer?.onTrace) trace('worker-response', undefined, task, compileTraceStatus(result), duration,
         { queueMs: safeDuration(before - task.queuedAt), ...phases });
     } catch { fail(task, 'worker-failed'); }

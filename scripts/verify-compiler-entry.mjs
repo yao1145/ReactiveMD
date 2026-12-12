@@ -68,8 +68,14 @@ async function inspectRuntimeGraph(entry, label) {
     seen.add(file);
     files.push(file);
     const source = await readFile(file, 'utf8');
-    assert.ok(!source.includes('AGFzbQEAAA') && !source.includes('// src/local/compiler-v3/'),
-      `Opt-in V3 compiler leaked into ${label} via ${relative(file)}`);
+    if (label === 'scan runtime') {
+      assert.ok(!source.includes('AGFzbQEAAA') && !source.includes('// src/local/compiler-v3/'),
+        `Wasm compiler leaked into the read-only scanner via ${relative(file)}`);
+    }
+    if (label === 'compiler runtime' || label === 'standard runtime') {
+      assert.ok(!source.includes('// src/local/compiler-v3/index.ts') && !source.includes('// src/local/compiler-v3/project.ts'),
+        `Checkpoint session leaked into ${label} via ${relative(file)}`);
+    }
     // Rolldown keeps one `// src/...` provenance comment per bundled module.
     // The entry-reachable set of these comments is the true module graph.
     for (const match of source.matchAll(/^\/\/ (src\/\S+)\s*$/gm)) modules.add(match[1]);
@@ -242,7 +248,7 @@ const narrowDeclarationForbiddenPaths = {
   ],
 };
 const narrowDeclarationRequiredFiles = {
-  session: ['dist-library/types/local/compiler-v2/compile-session.d.ts'],
+  session: ['dist-library/types/local/compilation/dispatch.d.ts', 'dist-library/types/local/compilation/session/worker-session.d.ts'],
   scan: ['dist-library/types/local/source/authoring.d.ts'],
 };
 

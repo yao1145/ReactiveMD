@@ -15,7 +15,7 @@ if (process.argv.includes('--update-prebuilt')) {
 // The browser export uses document.createElement, unavailable in workers.
 const resolve = { alias: { 'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')) } };
 
-// Keep the experimental entry independent from the published package builds.
+// Keep the independent JavaScript oracle out of the default dispatcher.
 await build({
   root: fileURLToPath(root),
   configFile: false,
@@ -26,7 +26,7 @@ await build({
     lib: {
       entry: {
         'compiler-v3': fileURLToPath(new URL('src/local/compiler-v3/index.ts', root)),
-        'compiler-v2': fileURLToPath(new URL('src/compiler/session.ts', root)),
+        'compiler-v2': fileURLToPath(new URL('src/local/compiler-v2/compile-session.ts', root)),
         'metadata': fileURLToPath(new URL('src/local/compiler-v3/metadata.ts', root)),
         'assembly': fileURLToPath(new URL('src/assemblies/default-options.ts', root)),
       },
@@ -36,8 +36,7 @@ await build({
   },
 });
 await copyFile(new URL(binary, root), new URL('compiler-v3.wasm', out));
-// Keep the browser experiment self-contained. The public compiler and
-// ordinary worker builds do not load the Wasm or its session adapter.
+// This standalone test worker uses the fresh Rust build rather than the checked-in binary.
 await build({
   configFile: false,
   publicDir: false,

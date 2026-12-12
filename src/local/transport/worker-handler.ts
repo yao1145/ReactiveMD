@@ -7,7 +7,7 @@ import type {
   LocalCompileResponse,
   LocalCompileWorkerMetrics,
 } from './worker';
-import { createLocalCompileSession } from '../compiler-v2/compile-session';
+import type { CompilerSelection } from '../compilation/backend';
 import type { LocalIncrementalStats, LocalWorkerCompileSession } from '../compilation/session/worker-session';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
 import {
@@ -48,7 +48,7 @@ export interface LocalCompileWorkerControl {
   readonly disposed: boolean;
 }
 
-export interface LocalCompileWorkerOptions {
+export interface LocalCompileWorkerOptions extends CompilerSelection {
   /** Optional trusted build artifact for the first full request in a scope. */
   loadPrecompiled?: (documentId: string | undefined, source: string, signal: AbortSignal) =>
     string | undefined | Promise<string | undefined>;
@@ -154,20 +154,7 @@ export function isPatchEdit(value: unknown): value is LocalSourceEdit {
     && typeof edit.insert === 'string';
 }
 
-/**
- * Install the worker-side compile handler on a DedicatedWorkerGlobalScope-like
- * object. Returns a cleanup handle (ignored by existing callers) and accepts
- * `{control: 'dispose' | 'cancel-preparation'}` messages for transports that
- * prefer lifecycle messages over the handle.
- */
-export function startLocalCompileWorker(
-  scope?: LocalCompileWorkerScope,
-  options: LocalCompileWorkerOptions = {},
-): LocalCompileWorkerControl {
-  return startLocalCompileWorkerWithSession(scope, options, createLocalCompileSession);
-}
-
-/** Shared worker transport for the default and opt-in compiler entries. */
+/** Backend-neutral transport; compatibility and external entries import no embedded binary. */
 export function startLocalCompileWorkerWithSession(
   scope: LocalCompileWorkerScope | undefined,
   options: LocalCompileWorkerOptions,
@@ -350,6 +337,9 @@ function startCompileContext(
     const state = current;
     if (state === null) return false;
     const duration = safeDuration(compileMs);
+    const incremental: Readonly<LocalIncrementalStats> = extraMetrics?.route === 'precompiled'
+      ? { ...sessionStats(session), route: 'precompiled' }
+      : sessionStats(session);
     const metrics = extraMetrics === undefined
       ? workerMetrics(duration)
       : { ...workerMetrics(duration), ...extraMetrics };
@@ -362,7 +352,7 @@ function startCompileContext(
             ok: true,
             result: state.result,
             duration,
-            incremental: sessionStats(session),
+            incremental,
             ...(state.sourcePhase === undefined ? {} : { sourcePhase: state.sourcePhase }),
             protocol: LOCAL_RESULT_PATCH_PROTOCOL,
             revision,
@@ -375,7 +365,7 @@ function startCompileContext(
             ok: true,
             result: state.result,
             duration,
-            incremental: sessionStats(session),
+            incremental,
             ...(state.sourcePhase === undefined ? {} : { sourcePhase: state.sourcePhase }),
           };
       if (includeAnalysis && response.ok) {
@@ -454,7 +444,7 @@ function startCompileContext(
             ...(sourcePhase === undefined ? {} : { sourcePhase }),
           };
           if (respondFull(full, revision, compileMs, negotiated, full.includeAuthorAnalysis === true,
-            restored ? { precompiledMs } : undefined) && !restored) {
+            restored ? { precompiledMs, route: 'precompiled' } : undefined) && !restored) {
             schedulePreparation();
           }
         } catch (error) {

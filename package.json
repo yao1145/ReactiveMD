@@ -71,6 +71,7 @@
     "test:boundary": "node scripts/verify-public-package.mjs",
     "test:compiler-entry": "node scripts/verify-compiler-entry.mjs",
     "test:pdf": "node scripts/verify-pdf.mjs",
+    "test:offline-ir": "node scripts/verify-offline-ir.mjs",
     "test:preset-scaffold": "node scripts/verify-preset-scaffold.mjs",
     "check:versions": "node scripts/check-versions.mjs",
     "check:loc": "node scripts/check-loc.mjs",
@@ -112,6 +113,10 @@
     "./compiler/session": {
       "types": "./dist-library/types/compiler/session.d.ts",
       "import": "./dist-library/reactive-md-compiler-session.js"
+    },
+    "./compiler/v2": {
+      "types": "./dist-library/types/compiler/v2.d.ts",
+      "import": "./dist-library/reactive-md-compiler-v2.js"
     },
     "./compiler/v3": {
       "types": "./dist-library/types/compiler/v3.d.ts",

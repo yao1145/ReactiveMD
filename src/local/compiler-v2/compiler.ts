@@ -96,9 +96,9 @@ let defaultOptions: ReturnType<typeof readLocalCompileOptions> | undefined;
 
 /** Compile a document through the V2 grammar. */
 export function compileV2(
-  source: string, options?: LocalCompileOptions, mark?: (stage: string) => void,
+  source: string, options?: LocalCompileOptions, mark?: (stage: string) => void, backend?: ParserBackend,
 ): CompilerV2Result {
-  return createSession(source, options, false, false, undefined, mark).compile();
+  return createSession(source, options, false, false, undefined, mark, backend).compile();
 }
 
 export function createCompilerV2Session(source: string, options?: LocalCompileOptions): CompilerV2Session {
@@ -108,6 +108,8 @@ export function createCompilerV2Session(source: string, options?: LocalCompileOp
 export type InitialParser = (source: string, options: BlockOptions) => SyntaxRevision | ParsedLocal | undefined;
 
 interface ParserBackend {
+  /** No checkpoint state is needed for a single pass through document grammar. */
+  sourceIndex?: import('../compilation/compiler-services').LocalCompilerCoreServices['sourceIndex'];
   initial: InitialParser;
   advance(revision: SyntaxRevision, leaf: LocalNode, delta: number): SyntaxRevision | undefined;
   document(): LocalParseSession;
@@ -168,12 +170,12 @@ function createSession(
     && checked.componentByName.get('number') === getLocalComponentDefinition('number');
   const recovering = preview === 'streaming' || !!preview && checked.ok && !checked.strict;
   const fragmentOptions = preview === 'streaming' ? readLocalCompileOptions({ ...options, sourcePhase: 'streaming' }) : checked;
-  const canProjectDocument = retain && checked.ok && fragmentOptions.ok
+  const canProjectDocument = (retain || !!backend) && checked.ok && fragmentOptions.ok
     && options?.observer === undefined && options?.embedding === undefined
     && options?.hostComponents === undefined && options?.limits === undefined;
   // V3 can also retain authored syntax for validated plugin registries.
   // Reparse fragments with the same registry and run shared semantics.
-  const canEditDocument = canProjectDocument && (options?.config === undefined
+  const canEditDocument = retain && canProjectDocument && (options?.config === undefined
     || !!backend && !!blockOptions && checked.strict);
 
   function publishControls(result: NonNullable<typeof retainedControls>, work: SyntaxWork & { semanticTasks?: SemanticTaskStats }, semantics: 'evaluated' | 'reused'): CompilerV2Result {
@@ -188,7 +190,7 @@ function createSession(
     if (!checked.ok) return { result: invalidOptionsResult(checked) };
     const semantic = semanticServices();
     let parsed: ParsedLocal | undefined;
-    const result = compileLocalCore(text, options, checked, { ...semantic, parser }, tree => {
+    const result = compileLocalCore(text, options, checked, { ...semantic, parser, sourceIndex: backend?.sourceIndex }, tree => {
       // Semantic compilation can remove declaration nodes and rebuild children.
       // Retain authored syntax before semantic stages can rewrite it.
       parsed = canEditDocument && !tree.diagnostics.length
@@ -204,6 +206,7 @@ function createSession(
     return {
       graph,
       semantic,
+      publishDependencies: backend !== undefined,
       display: (value: string, block: boolean) => semantic.display(value, block),
       htmlFragment: sanitizeLocalHtmlFragment,
       plotMath: { kind: plotFormulaKind, gridSize: implicitGridSize, compile: compilePlotFormula },
@@ -403,8 +406,11 @@ function createSession(
     // read-only shared path, publish these nodes instead of copying them a
     // second time. Generic parsing/rewrites and mutable retained sessions keep
     // the defensive copy. Other metadata still needs it (e.g. cached rules).
-    const ownsNodes = shared && !hasAuthorOrDeclarations && checked.embedding === readEmbedding(undefined) && options?.embedding === undefined;
-    const canStrip = backend && shared && hasAuthorOrDeclarations
+    // A single-shot Wasm invocation has no editor checkpoints to alias.
+    // Public calls still own their mutable node arrays and attribute maps.
+    const ownsFreshGraph = shared || (!!backend && !retain && options?.observer === undefined);
+    const ownsNodes = ownsFreshGraph && !hasAuthorOrDeclarations && checked.embedding === readEmbedding(undefined) && options?.embedding === undefined;
+    const canStrip = backend && ownsFreshGraph && hasAuthorOrDeclarations
       && checked.embedding === readEmbedding(undefined) && options?.embedding === undefined;
     const attrs = ownsNodes || canStrip ? [] as Record<string, string>[] : undefined;
     const checkpointFacts = { hasElse: false, hasLegacyFence: false, hasDisplayMath: false };
@@ -424,8 +430,10 @@ function createSession(
       // inherited properties out of every validation/diagnostic lookup.
       for (const attributeMap of attrs) Object.setPrototypeOf(attributeMap, Object.prototype);
       owned = new Set([compiled.document.nodes]);
+    }
+    if (compiled.ok && (backend || owned)) {
       const dependencies = compiled.document.dependencies;
-      if (dependencies && Object.getPrototypeOf(dependencies) === Object.prototype) owned.add(dependencies);
+      if (dependencies && Object.getPrototypeOf(dependencies) === Object.prototype) (owned ??= new Set()).add(dependencies);
     }
     if (profile) mark?.('publication-start');
     const published = plainCompiledData(compiled, true, owned);

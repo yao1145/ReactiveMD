@@ -1,3 +1,4 @@
+import { readOfflineIr } from '../precompiled';
 import { compileLocal } from '../local/compilation/compiler';
 import { createLocalStateFile, parseLocalState, type LocalStateFile } from '../local/runtime/state';
 import type { Diagnostic, LocalCompileOptions, LocalDocument, LocalValue } from '../local/types';
@@ -10,6 +11,7 @@ import { sanitizeLocalHtmlDocument } from '../local/html/html';
 
 export interface PreparedStandaloneDocument {
   document: LocalDocument;
+  precompiled?: true;
   /** Joint state to apply before first render, with private Reset defaults intact. */
   restoredValues?: Readonly<Record<string, LocalValue>>;
   /** Compiler diagnostics, including errors retained for native source fallback. */
@@ -37,6 +39,7 @@ export function prepareStandaloneDocument(
   beforeState?: (document: LocalDocument) => void,
   legacyPayload = false,
   macroState?: unknown,
+  offlineIr?: string,
 ): PreparedStandaloneDocument {
   if (typeof source !== 'string') {
     throw new ReactiveMDMountError(
@@ -51,9 +54,10 @@ export function prepareStandaloneDocument(
   const options = readLocalCompileOptions(effectiveOptions);
   const legacyHtml = legacyPayload && options.ok
     && (options.html.enableCss || options.html.enableJavaScript || options.html.enableExtendedHtml);
+  const restored = !legacyPayload && options.ok ? readOfflineIr(offlineIr, source, effectiveOptions) : undefined;
   const compiled = legacyHtml
     ? compileLegacyHtmlLocal(source, options, sanitizeLocalHtmlDocument)
-    : compileLocal(source, effectiveOptions);
+    : restored ?? compileLocal(source, effectiveOptions);
   let document: LocalDocument;
   if (!compiled.ok) {
     if (!legacyHtml) {
@@ -100,5 +104,5 @@ export function prepareStandaloneDocument(
     document = { ...document, theme: theme.trim(), themeRange: undefined };
   }
 
-  return { document, ...(restoredValues ? { restoredValues } : {}), diagnostics: compiled.diagnostics.slice() };
+  return { document, ...(restored ? { precompiled: true } : {}), ...(restoredValues ? { restoredValues } : {}), diagnostics: compiled.diagnostics.slice() };
 }

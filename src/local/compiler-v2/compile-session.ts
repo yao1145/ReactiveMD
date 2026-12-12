@@ -86,7 +86,9 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
   private disposed = false;
   private lastStats = emptyStats;
 
-  get stats(): Readonly<LocalIncrementalStats> { return { ...this.lastStats }; }
+  get stats(): Readonly<LocalIncrementalStats> {
+    return { backend: 'v2', route: this.lastStats.mode === 'cached' ? 'cached' : 'js', ...this.lastStats };
+  }
 
   compile(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult {
     const result = this.compileShared(source, options, phase);
@@ -133,7 +135,7 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
       // directly. The parser still owns snapshot.source for the next diff.
       const { blocks, result } = snapshot.lastValid;
       this.lastStats = {
-        mode: isStreaming ? 'streaming' : 'cached',
+        mode: isStreaming ? 'streaming' : 'cached', route: 'cached',
         totalBlocks: blocks,
         compiledBlocks: 0,
         reusedBlocks: isStreaming ? 0 : blocks,

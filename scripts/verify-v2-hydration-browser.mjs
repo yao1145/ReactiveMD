@@ -18,11 +18,12 @@ const server = await createServer({
 });
 const hydrate = '/tests/browser/v2-hydration-fixture.tsx';
 server.middlewares.use(async (request, response, next) => {
-  if (!/^\/v[23]-(ssr|static)$/.test(request.url)) return next();
+  if (!/^\/(?:v[23]|default)-(ssr|static)$/.test(request.url)) return next();
   try {
     const interactive = request.url.endsWith('-ssr');
     const v3 = request.url.startsWith('/v3-');
-    const view = interactive ? props : { ...props, mode: 'static' };
+    const view = { ...props, ...(interactive ? {} : { mode: 'static' }),
+      ...(request.url.startsWith('/v2-') ? { compilerBackend: 'v2' } : {}) };
     let runtime;
     if (v3) {
       const session = createCompilerV3Session();
@@ -52,7 +53,7 @@ try {
     ...(engine === 'chromium' && process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
   });
   const staticPage = await browser.newPage({ javaScriptEnabled: false });
-  for (const route of ['v2-static', 'v2-ssr', 'v3-static', 'v3-ssr']) {
+  for (const route of ['default-static', 'default-ssr', 'v2-static', 'v2-ssr', 'v3-static', 'v3-ssr']) {
     await staticPage.goto(base + route);
     await expect(staticPage.getByText('Server-ready badge')).toBeVisible();
     await expect(staticPage.getByText('Server row')).toBeVisible();
@@ -61,7 +62,7 @@ try {
   }
   await staticPage.close();
 
-  for (const version of ['v2', 'v3']) {
+  for (const version of ['default', 'v2', 'v3']) {
     const page = await browser.newPage();
     const crashes = [];
     page.on('pageerror', error => crashes.push(String(error)));

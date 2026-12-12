@@ -362,6 +362,8 @@ export async function runBuild(options, context) {
     const htmlOptions = {
       title,
       source: baseline.document.source,
+      compiled,
+      compileOptions: project?.host.compileOptions,
       state: stateFile,
       staticMarkup,
       css,

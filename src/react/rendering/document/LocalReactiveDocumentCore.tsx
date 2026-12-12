@@ -25,7 +25,7 @@ import {
   parameterRecordsEqual,
   themesSignature,
 } from './view-revision';
-import { createLocalCompileSession } from '../../../local/compiler-v2/compile-session';
+import { createLocalCompileSession } from '../../../local/compilation/dispatch';
 import { resolveLocalTheme } from '../../../themes/document-theme';
 import { localize } from '../../localization';
 import { formatLocalDiagnostic } from '../../../local/configuration/diagnostics';
@@ -51,6 +51,7 @@ export interface SharedCompileSession {
 
 export function LocalReactiveDocumentCore({
   source,
+  compilerBackend,
   stableComponentKeys,
   progressive,
   trace,
@@ -119,7 +120,7 @@ export function LocalReactiveDocumentCore({
   // An explicit SDK config owns themes; otherwise the host theme manifest
   // wins and the implicit default only fills an omitted prop.
   const effectiveThemes = reactConfig?.themes ?? themes ?? implicitConfig?.themes;
-  const optionsKey = localCompileOptionsKey(effectiveCompileOptions);
+  const optionsKey = (compilerBackend ?? 'auto') + ':' + localCompileOptionsKey(effectiveCompileOptions);
   const runtimeKey = `${localRuntimeOptionsKey(effectiveCompileOptions)}|${documentId ?? ''}|${randomSeed ?? ''}`;
   // The phase travels beside the options, so a streaming snapshot reuses the
   // same session and runtime. It never enters the compile identity below. A
@@ -189,7 +190,7 @@ export function LocalReactiveDocumentCore({
     // the compiler can keep its block cache and structural sharing.
     if (!compileSession.current || sessionOptionsKey.current !== optionsKey) {
       compileSession.current?.dispose();
-      compileSession.current = createLocalCompileSession();
+      compileSession.current = createLocalCompileSession({ backend: compilerBackend });
       sessionOptionsKey.current = optionsKey;
     }
     const session = compileSession.current;

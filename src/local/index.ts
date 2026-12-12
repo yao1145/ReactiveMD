@@ -2,7 +2,8 @@ export { LOCAL_PRECOMPILED_FORMAT, serializeLocalPrecompiled, readLocalPrecompil
 export { analyzeLocalSource, completeLocalSource, renameLocalBinding, formatLocalSource } from './source/authoring';
 export type { AuthorToken, AuthorBinding, AuthorAnalysis, AuthorCompletion, AuthorCompletionKind, AuthorMacroDefinition, AuthorRename } from './source/authoring';
 export { compileLocal } from './compilation/compiler';
-export { createLocalCompileSession, LocalCompileSession } from './compiler-v2/compile-session';
+export { createLocalCompileSession, LocalCompileSession } from './compilation/dispatch';
+export type { CompilerBackend, CompilerSelection, CompilerInvocation, CompilerReport } from './compilation/backend';
 export type { LocalIncrementalStats } from './compilation/session/worker-session';
 /** Public re-export of the default-assembly option key; see src/local/README.md. */
 export { localCompileOptionsKey } from '../assemblies/default-options';

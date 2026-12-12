@@ -97,7 +97,10 @@ export class DocumentNodePublisher {
       if (!staticBlockIdentity(node)) markStaticBlock(node, {});
       return this.node(node);
     });
-    return plainCompiledData({ ...result, document: { ...result.document, nodes } }, true, new Set([nodes]));
+    const owned = new Set<object>([nodes]);
+    const deps = result.document.dependencies;
+    if (deps && Object.getPrototypeOf(deps) === Object.prototype) owned.add(deps);
+    return plainCompiledData({ ...result, document: { ...result.document, nodes } }, true, owned);
   }
 
   private node(input: LocalNode): LocalNode {

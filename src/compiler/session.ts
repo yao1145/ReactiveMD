@@ -13,10 +13,11 @@
  * does not depend on `reactive-md/compiler`, `reactive-md/compiler/standard`,
  * `reactive-md/authoring` or the root entry.
  */
-export { createLocalCompileSession, LocalCompileSession } from '../local/compiler-v2/compile-session';
+export { createLocalCompileSession, LocalCompileSession } from '../local/compilation/dispatch';
+export type { CompilerBackend, CompilerSelection } from '../local/compilation/backend';
 export type { LocalIncrementalStats } from '../local/compilation/session/worker-session';
-/** Existing explicit checkpoint name, now an alias of the default compiler session. */
-export { createCompilerV2CompileSession } from '../local/compiler-v2/compile-session';
+/** Explicit JavaScript checkpoint backend, independent of host Wasm support. */
+export { createCompilerV2CompileSession } from '../local/compilation/dispatch';
 export type { LocalWorkerCompileSession } from '../local/compilation/session/worker-session';
 export { localCompileOptionsKey } from '../assemblies/default-options';
 export { localCompileCacheKey, type LocalCompileCacheKeyOptions } from '../assemblies/compile-cache-key';

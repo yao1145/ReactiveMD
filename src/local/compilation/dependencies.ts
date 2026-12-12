@@ -286,6 +286,7 @@ export function attachNodeDependencies(
   installed?: readonly LocalComponentDefinition[],
   semantic?: DependencySemanticReaders,
   syntaxPostorder?: readonly LocalNode[],
+  publishPlain = false,
 ): void {
   if (document.dependencies !== undefined) return;
   const record: Record<string, NodeDependencies> = Object.create(null);
@@ -301,7 +302,10 @@ export function attachNodeDependencies(
   } else {
     const checkpoint = syntaxPostorder && { postorder: syntaxPostorder, record };
     walkNodeDependencies(document, installed, semantic, write, checkpoint);
-    if (checkpoint) Object.setPrototypeOf(record, Object.prototype);
   }
+  // Keep inherited keys out of the writer. Every value is now null or a
+  // frozen string array, so publication needs neither a deep copy nor a
+  // second pass to change thousands of dictionary entries.
+  if (syntaxPostorder || publishPlain) Object.setPrototypeOf(record, Object.prototype);
   document.dependencies = Object.freeze(record);
 }

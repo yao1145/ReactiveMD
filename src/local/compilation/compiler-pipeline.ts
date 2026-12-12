@@ -160,7 +160,7 @@ export function compileLocalWithParser(
   literalRanges?: readonly SourceRange[],
 ): LocalCompileResult {
   const diagnostics: Diagnostic[] = [];
-  const sourceContext = new SourceContext(source);
+  const sourceContext = new SourceContext(source, services?.sourceIndex?.(source));
   let macroExpansion: LocalMacroExpansion | undefined;
   const report: ReportDiagnostic = (
     code: string,
@@ -511,7 +511,7 @@ function compileParsedLocal(
     kernel: kernelMetadata,
     ...(usedDefinitions.length ? { componentDefinitions: Object.freeze(usedDefinitions) } : {}),
   };
-  attachNodeDependencies(document, optionCheck.registry, state.semantic, publication?.postorder);
+  attachNodeDependencies(document, optionCheck.registry, state.semantic, publication?.postorder, services?.publishDependencies);
   attachTableShapes(document, tables);
   document.requiresRuntime = localDocumentRequiresRuntime(document);
   mark?.('publicationMs');

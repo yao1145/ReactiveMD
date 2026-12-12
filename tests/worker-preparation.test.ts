@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LocalIncrementalStats, LocalWorkerCompileSession } from '../src/local/compilation/session/worker-session';
-import { startLocalCompileWorker, startLocalCompileWorkerWithSession } from '../src/local/transport/worker-handler';
+import { startLocalCompileWorker } from '../src/local/transport/worker-default';
+import { startLocalCompileWorkerWithSession } from '../src/local/transport/worker-handler';
 import type { LocalCompileResult } from '../src/local/types';
 import {
   type LocalCompileRequest,

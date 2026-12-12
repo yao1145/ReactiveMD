@@ -1,3 +1,4 @@
+import { sha256Utf16 } from './contracts/sha256-utf16';
 import { localComponentConfigKey } from './assemblies/default-config';
 import { getLocalComponentRegistry } from './assemblies/default-registry';
 import { readLocalCompileOptions } from './assemblies/default-options';
@@ -111,5 +112,43 @@ export async function readLocalPrecompiled(file: string, source: string, options
     return { ok: true, result };
   } catch {
     return { ok: false, reason: 'corrupt' };
+  }
+}
+
+/**
+ * An offline HTML file has a synchronous mount contract (including file://,
+ * without SubtleCrypto). Reuse the .rmdc lossless codec and compatibility
+ * checks, but seal the complete envelope with ONE pin in the trusted IIFE.
+ * JSON, DOM attributes and editable checksums never confer trust.
+ */
+export const OFFLINE_IR_PIN = '__RMD_OFFLINE_IR_SHA256_V1_4AEFE7316D__';
+
+function offlineKey(options?: LocalCompileOptions): string {
+  return JSON.stringify([
+    LOCAL_PRECOMPILED_FORMAT, LOCAL_ENGINE_VERSION, LOCAL_SYNTAX_VERSION,
+    localWorkerOptionsKey(options), options?.sourcePhase, localComponentConfigKey(options?.config),
+  ]);
+}
+
+/** For the trusted HTML builder only. A codec miss must not prevent export. */
+export function sealOfflineIr(result: LocalCompileResult, source: string, options?: LocalCompileOptions) {
+  try {
+    if (!result.ok || result.document.source !== source || !compatible(result, options)) return;
+    const file = JSON.stringify([offlineKey(options), result], encode);
+    if (file.length <= MAX_CHARS) return { file, pin: sha256Utf16(file) };
+  } catch {
+    // Non-portable data (e.g. an unsupported value) keeps the source path.
+  }
+}
+
+/** The exporter substitutes the pin in executable code, never in the payload. */
+export function readOfflineIr(file: string | undefined, source: string, options?: LocalCompileOptions): Success | undefined {
+  try {
+    if (typeof file !== 'string' || file.length > MAX_CHARS || sha256Utf16(file) !== OFFLINE_IR_PIN) return;
+    const [key, result] = JSON.parse(file, decode) as [string, Success];
+    if (key === offlineKey(options) && result.ok === true && result.document.source === source
+      && compatible(result, options)) return result;
+  } catch {
+    // Do not allow a missing/corrupt/incompatible sidecar to break hydration.
   }
 }

@@ -11,6 +11,7 @@ const article = container.querySelector('article');
 const errors: string[] = [];
 
 function createView() {
+  if (location.pathname.startsWith('/v2-')) return createElement(LocalReactiveDocument, { ...props, compilerBackend: 'v2' });
   if (!location.pathname.startsWith('/v3-')) return createElement(LocalReactiveDocument, props);
   const session = createCompilerV3Session();
   const result = session.compile(props.source);

@@ -212,6 +212,7 @@ function parseUnsafe(value: unknown): MountPayloadParseResult {
 
   // Build a fresh object: unknown keys and inherited data never reach mount.
   const payload: ShareableMountPayload = {
+    ...(typeof value.precompiled === 'string' ? { precompiled: value.precompiled } : {}),
     version: value.version as 1 | 2,
     ...(sourceSemantics === 'mixed-rmd-v1' ? { sourceSemantics } : {}),
     target: target as string,

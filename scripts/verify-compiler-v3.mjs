@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compileColdV3 } from '../artifacts/compiler-v3/compiler-v3-cold.js';
 import { createLocalCompileSession } from '../artifacts/compiler-v3/compiler-v2.js';
 import { createCompilerV3Session } from '../artifacts/compiler-v3/compiler-v3.js';
@@ -16,6 +16,21 @@ const control = '<number bind="count" label="Count" initial="2">';
 const component = '<panel title="Example">\n\n' + control + '\n\n## Results\nTotal {{ count + 1 }}.\n</panel>  ';
 const fence = '\x60\x60\x60';
 let comparisons = 0;
+
+// The internal cold experiment and the production synchronous SDK have
+// different ownership and loading contracts. Test both, never infer one from
+// the other. A standalone Rust checkout may opt out by omitting both flags.
+async function publicRoot() {
+  const consumer = process.env.RMD_V3_CONSUMER;
+  if (consumer) {
+    const dir = join(consumer, 'node_modules/reactive-md');
+    const target = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).exports['.'];
+    return import(pathToFileURL(join(dir, typeof target === 'string' ? target : target.import)).href);
+  }
+  if (process.env.RMD_VERIFY_DISPATCH === '1') return import('reactive-md');
+}
+const sdk = await publicRoot();
+const routes = { 'rust-blocks': 0, 'rust-index': 0, js: 0 };
 
 // Check the binary protocol before projecting through either compiler. Each
 // edit starts with a real arena and must reproduce every word of a fresh one.
@@ -90,6 +105,16 @@ async function compare(source, route, options, phase) {
   const expected = reference.compileShared(source, options, phase);
   const label = JSON.stringify(source.slice(0, 80));
   assert.deepStrictEqual(actual, expected, label);
+  if (sdk) {
+    const settings = phase === undefined ? options : { ...options, sourcePhase: phase };
+    const reports = [];
+    const current = sdk.compileLocal(source, settings, { onBackend: report => reports.push(report) });
+    const js = sdk.compileLocal(source, settings, { backend: 'v2' });
+    assert.deepStrictEqual(current, js, 'Public dispatch IR or diagnostics: ' + label);
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0].backend, 'v3', 'Unexpected public fallback: ' + label);
+    routes[reports[0].route]++;
+  }
   const cold = await compileColdV3(wasm, source, options, phase);
   assert.deepStrictEqual(cold.result, expected, 'Cold entry: ' + label);
   const after = session.backendStats;
@@ -786,3 +811,7 @@ session.dispose();
 reference.dispose();
 assert.deepStrictEqual(structuredClone(snapshot), saved);
 console.log('V3 differential checks:', comparisons, totals);
+if (sdk) {
+  assert.ok(routes['rust-blocks'] && routes['rust-index']);
+  console.log('Public synchronous one-shot vs explicit JS:', routes);
+}

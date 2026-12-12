@@ -96,11 +96,15 @@ export interface LocalCompilerPlotMath {
 
 /** Optional execution goods for one compile; all fields are independent. */
 export interface LocalCompilerCoreServices {
+  /** Optional per-call lexical index. A missing index uses the JS grammar. */
+  sourceIndex?: (source: string) => SourceContext['lexical'];
   /** Build-time identity of a lazy parser assembly for the macro compatibility key. */
   parserCapabilities?: readonly string[];
   parser?: LocalCompilerParserService;
   /** The checkpoint parser owns a new, uniquely numbered node graph. */
   ownedCheckpointNodes?: boolean;
+  /** The consumer can publish a completed, deeply immutable dependency index as-is. */
+  publishDependencies?: boolean;
   semantic?: LocalCompilerSemanticService;
   graph?: SemanticGraph;
   /**

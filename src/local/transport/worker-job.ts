@@ -34,6 +34,7 @@ export function compilePhaseMetrics(stats: Partial<LocalIncrementalStats>) {
   const { parseMs, semanticMs, reuseMs, rebuildMs } = stats.stages ?? {};
   return {
     ...(stats.backend && { backend: stats.backend }),
+    ...(stats.route && { route: stats.route }),
     ...(stats.fallbackReason && { fallbackReason: stats.fallbackReason }),
     ...(stats.compiledBlocks === undefined ? {} : { compiledBlocks: stats.compiledBlocks }),
     ...(stats.reusedBlocks === undefined ? {} : { reusedBlocks: stats.reusedBlocks }),

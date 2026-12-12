@@ -6,6 +6,8 @@ import type { SemanticTaskStats } from './semantic-graph';
 export interface LocalIncrementalStats {
   /** Selected compiler for workers that support backend selection. */
   backend?: 'v2' | 'v3';
+  /** Per-revision work, distinct from the session's selected backend. */
+  route?: 'rust-blocks' | 'rust-index' | 'shared-edit' | 'presentation' | 'cached' | 'js' | 'precompiled';
   mode: 'full' | 'incremental' | 'cached' | 'streaming';
   totalBlocks: number;
   compiledBlocks: number;

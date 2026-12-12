@@ -18,10 +18,12 @@ import { createLocalObservabilityDiagnostic } from '../observability';
 import { createLocalTraceId, emitLocalDiagnostic, emitLocalTrace, type LocalObserver, type LocalTraceEvent } from '../observability-core';
 import type { AuthorAnalysis } from '../source/authoring';
 import { localCodeUnitPrefix } from '../source/source-context';
-import { createLocalCompileSession, type LocalCompileSession } from '../compiler-v2/compile-session';
+import { createLocalCompileSession, type LocalCompileSession } from '../compilation/dispatch';
+import type { CompilerSelection } from '../compilation/backend';
 import type { LocalIncrementalStats } from '../compilation/session/worker-session';
 import {
   analyzeResult,
+  compilePhaseMetrics,
   LOCAL_COMPILE_DELAY_MS,
   localWorkerOptionsKey,
   messageOf,
@@ -96,6 +98,7 @@ export type LocalCompileWorkerRequest = LocalCompileRequest | LocalCompilePatchR
 
 export interface LocalCompileWorkerMetrics {
   backend?: 'v2' | 'v3';
+  route?: LocalIncrementalStats['route'];
   fallbackReason?: string;
   /** Trusted artifact load and verification, never a compilation sample. */
   precompiledMs?: number;
@@ -136,6 +139,8 @@ export interface LocalCompileMetrics {
   applyMs?: number;
   /** Worker-reported stages; never a DOM input latency measurement. */
   worker?: LocalCompileWorkerMetrics;
+  /** Observed execution for the built-in main-thread fallback. */
+  main?: LocalCompileWorkerMetrics;
 }
 
 export interface LocalCompilePatchResponse {
@@ -235,15 +240,15 @@ export interface LocalCompileOutcome {
   sourcePhase?: LocalSourcePhase;
 }
 
-type LocalFallbackSession = Pick<LocalCompileSession, 'compile' | 'dispose'>;
+type LocalFallbackSession = Pick<LocalCompileSession, 'compile' | 'dispose' | 'stats'>;
 
-export interface LocalCompileSchedulerOptions {
+export interface LocalCompileSchedulerOptions extends CompilerSelection {
   observer?: LocalObserver;
   timeoutMs?: number;
   includeAuthorAnalysis?: boolean;
   createWorker(): LocalCompileWorker;
   /**
-   * Overrides the default V2 compiler on the main thread. One- and two-argument callbacks remain supported;
+   * Overrides the default Wasm-first compiler on the main thread. One- and two-argument callbacks remain supported;
    * an explicit source phase is passed as the third argument.
    */
   fallbackCompile?(source: string, options?: LocalCompileOptions, sourcePhase?: LocalSourcePhase): LocalCompileResult;
@@ -766,7 +771,7 @@ export class LocalCompileScheduler {
           this.fallbackSession = null;
           previous?.session.dispose();
           this.fallbackSession = { documentId: job.documentId, optionsKey: job.optionsKey,
-            session: createLocalCompileSession() };
+            session: createLocalCompileSession(this.options) };
         }
         return this.fallbackSession.session.compile(source, options, sourcePhase);
       });
@@ -822,7 +827,10 @@ export class LocalCompileScheduler {
       ...(job.includeAuthorAnalysis ? { analysis: analyzeResult(job.source, job.options, result) } : {}),
       ...(job.options === undefined ? {} : { options: job.options }),
       ...phaseFields(job),
-      metrics: { queueMs: safeDuration(started - job.scheduledAt) },
+      metrics: { queueMs: safeDuration(started - job.scheduledAt),
+        ...(!this.options.fallbackCompile && this.fallbackSession
+          ? { main: { compileMs: duration, ...compilePhaseMetrics(this.fallbackSession.session.stats) } } : {}),
+      },
     });
     this.finishRun();
   }
@@ -1212,7 +1220,7 @@ export class LocalCompileScheduler {
   }
 }
 
-export { startLocalCompileWorker } from "./worker-handler";
+export { startLocalCompileWorker } from "./worker-default";
 
 export type { LocalCompileWorkerScope, LocalCompileWorkerControlMessage, LocalCompileWorkerControl, LocalCompileWorkerOptions, LocalWorkerCompileSession } from "./worker-handler";
 

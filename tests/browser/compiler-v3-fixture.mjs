@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import {
   applyLocalResultPatch, createLocalRuntime, diffSourceEdit, LOCAL_RESULT_PATCH_PROTOCOL, updateLocalRuntime,
 } from 'reactive-md';
-import { createLocalCompileSession } from 'reactive-md/compiler/session';
+import { createCompilerV2CompileSession } from 'reactive-md/compiler/session';
 import { LocalDocumentView, createReactConfig, defineReactComponent } from 'reactive-md/react';
 import { useComponentState } from 'reactive-md/react/runtime';
 import { createLocalConfig, defineLocalComponent } from 'reactive-md/sdk';
@@ -127,7 +127,7 @@ async function edit(from, to) {
   // matrix compares every revision before the timed pages are opened.
   let expected;
   if (!timing) {
-    const fresh = createLocalCompileSession();
+    const fresh = createCompilerV2CompileSession();
     expected = fresh.compileShared(source, options, 'final');
     fresh.dispose();
   }

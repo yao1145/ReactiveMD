@@ -71,6 +71,7 @@ export interface ReactiveMDHandle {
 export interface StandaloneHostHooks {
   /** Version 1 and 2 payloads created before sourceSemantics was introduced. */
   legacyPayload?: boolean;
+  offlineIr?: string;
   /** Host-only theme override, applied to an immutable document clone. */
   theme?: string;
   onDiagnostics?: (diagnostics: Diagnostic[]) => void;
@@ -223,6 +224,7 @@ export function createStandaloneMountWithView(
     },
     hooks.legacyPayload,
     options.macroState,
+    hooks.offlineIr,
   );
   const compiledRequirements = validateLocalExtensionRequirements(prepared.document.extensions, options.reactConfig?.config);
   if (compiledRequirements.length) throw new ReactiveMDMountError('Installed extension implementations are required.', compiledRequirements);
@@ -348,6 +350,7 @@ export function createStandaloneMountWithView(
 
   mountedElements.add(element);
   element.setAttribute(REACTIVE_MD_MOUNTED_ATTRIBUTE, '');
+  element.setAttribute('data-reactive-md-compile', prepared.precompiled ? 'precompiled' : 'source');
 
   const emitState = (): void => {
     if (disposed) return;
@@ -385,6 +388,7 @@ export function createStandaloneMountWithView(
     mountedElements.delete(element);
     if (element.getAttribute(REACTIVE_MD_MOUNTED_ATTRIBUTE) === '') {
       element.removeAttribute(REACTIVE_MD_MOUNTED_ATTRIBUTE);
+      element.removeAttribute('data-reactive-md-compile');
     }
   };
 
@@ -518,6 +522,7 @@ export function mountAllWithView(
         reactConfig: host.reactConfig,
       }, DocumentView, {
         legacyPayload: payload.sourceSemantics === undefined,
+        offlineIr: payload.precompiled,
         onDiagnostics: (diagnostics) => reportAutoDiagnostics(doc, target, diagnostics),
       }));
     } catch (error) {

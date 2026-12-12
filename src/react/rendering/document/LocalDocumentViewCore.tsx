@@ -177,6 +177,8 @@ export interface LocalDocumentViewProps {
 
 export interface LocalReactiveDocumentProps {
   source: string;
+  /** Wasm-first by default. Choosing v2 pins this source view to JavaScript. */
+  compilerBackend?: import('../../../local/compilation/backend').CompilerBackend;
   /** Preserve React slots at unchanged sibling positions across append-only source updates. */
   stableComponentKeys?: boolean;
   /** Mount visible roots and dependencies first on large interactive client mounts. */
