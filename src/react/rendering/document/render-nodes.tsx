@@ -15,6 +15,7 @@ import {
   type StaticRenderEnv,
 } from './view-render-context';
 import type { LocalDocument, LocalNode, LocalRuntime, LocalSnapshot, LocalValue } from '../../../local/types';
+import { stableNodeKey } from './stable-node-key';
 import { localHtmlAlign, localHtmlLinkRel } from '../../../contracts/html-names';
 import { createElement, Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { tableNumericColumns } from '../table/table-numeric-columns';
@@ -47,7 +48,7 @@ function headingTag(depth: number | undefined): 'h1' | 'h2' | 'h3' | 'h4' | 'h5'
 }
 
 function nodeKey(env: ProjectionEnv, node: LocalNode, index: number): string {
-  if ('runtime' in env && env.stableComponentKeys) return `${node.type}:${node.name ?? ''}:${index}`;
+  if ('runtime' in env && env.stableComponentKeys) return stableNodeKey(env.runtime, node, index);
   return node.id || `${node.type}-${index}`;
 }
 

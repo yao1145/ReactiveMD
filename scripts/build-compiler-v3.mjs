@@ -1,18 +1,26 @@
 import assert from 'node:assert/strict';
-import { copyFile, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
 const root = new URL('../', import.meta.url);
 const out = new URL('artifacts/compiler-v3/', root);
 const binary = 'compiler-v3/target/wasm32-unknown-unknown/release/reactive_md_compiler_v3.wasm';
+// Updating the distributable is explicit. A checkout using only npm never
+// has to download Rust or mutate a tracked binary as part of its build.
+if (process.argv.includes('--update-prebuilt')) {
+  await copyFile(new URL(binary, root), new URL('compiler-v3/prebuilt.wasm', root));
+  await import('./verify-compiler-v3-artifact.mjs');
+}
+// The browser export uses document.createElement, unavailable in workers.
+const resolve = { alias: { 'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')) } };
 
 // Keep the experimental entry independent from the published package builds.
 await build({
   root: fileURLToPath(root),
   configFile: false,
   publicDir: false,
-  resolve: { alias: { 'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')) } },
+  resolve,
   build: {
     outDir: fileURLToPath(out),
     lib: {
@@ -28,6 +36,23 @@ await build({
   },
 });
 await copyFile(new URL(binary, root), new URL('compiler-v3.wasm', out));
+// Keep the browser experiment self-contained. The public compiler and
+// ordinary worker builds do not load the Wasm or its session adapter.
+await build({
+  configFile: false,
+  publicDir: false,
+  resolve,
+  define: { __RMD_V3_WASM__: JSON.stringify(await readFile(new URL(binary, root), 'base64')) },
+  build: {
+    emptyOutDir: false,
+    outDir: fileURLToPath(out),
+    lib: {
+      entry: fileURLToPath(new URL('src/compiler/v3-worker.ts', root)),
+      formats: ['es'],
+      fileName: () => 'compiler-v3-worker.js',
+    },
+  },
+});
 // Resolve and validate the preset once, before the cold compiler is built.
 // Keep registry metadata out of the static Markdown entry. The dynamic
 // semantic chunk restores the same maps without loading the SDK installer.

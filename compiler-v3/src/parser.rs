@@ -687,13 +687,104 @@ fn paired_text(source: &[u16], line: Line, token: usize, records: &mut Vec<Recor
     }
 }
 
-pub fn parse(source: &[u16], records: &mut Vec<Record>) -> Result<()> {
-    let mut offset = 0;
-    if source.first() == Some(&0xfeff) {
+// Only outer records can restart the scanner. Inline records, table cells
+// and list items belong to their owner and are always replaced together.
+#[derive(Default)]
+pub struct Checkpoints {
+    starts: Vec<usize>,
+    pub reused: usize,
+}
+
+impl Checkpoints {
+    pub fn clear(&mut self) {
+        self.starts.clear();
+        self.reused = 0;
+    }
+}
+
+impl Record {
+    fn relocate(&mut self, delta: i32) {
+        self.start = self.start.wrapping_add_signed(delta);
+        self.end = self.end.wrapping_add_signed(delta);
+        self.next = self.next.wrapping_add_signed(delta);
+        self.body_start = self.body_start.wrapping_add_signed(delta);
+        self.body_end = self.body_end.wrapping_add_signed(delta);
+        // Fence info and the low 20 bits of a scanned tag carry offsets.
+        // The source limit keeps the tag flags above those bits intact.
+        if matches!(self.kind, Kind::Code | Kind::Tag) && self.argument != 0 {
+            self.argument = self.argument.wrapping_add_signed(delta);
+        }
+    }
+}
+
+pub fn parse(source: &[u16], records: &mut Vec<Record>, checkpoints: &mut Checkpoints) -> Result<()> {
+    records.clear();
+    checkpoints.clear();
+    scan(source, records, checkpoints, 0, |_| false)
+}
+
+pub fn reparse(
+    source: &[u16], records: &mut Vec<Record>, checkpoints: &mut Checkpoints,
+    from: usize, old_end: usize, new_end: usize,
+) -> Result<()> {
+    if checkpoints.starts.is_empty() || from == 0 || source.first() == Some(&0xfeff) {
+        return parse(source, records, checkpoints);
+    }
+    let starts = &mut checkpoints.starts;
+    // A paragraph can look ahead two lines for a table. Lists and indented
+    // code can inspect the first nonblank line after a whole blank run.
+    let restart = starts.partition_point(|&i| (records[i].start as usize) < from).saturating_sub(3);
+    let offset = records[starts[restart]].start as usize;
+    let tail = starts.partition_point(|&i| (records[i].start as usize) < old_end);
+    let tail_record = starts.get(tail).copied().unwrap_or(records.len());
+    let suffix = records.split_off(tail_record);
+    let positions = starts.split_off(tail);
+    records.truncate(starts.get(restart).copied().unwrap_or(tail_record));
+    starts.truncate(restart);
+    checkpoints.reused = records.len();
+    let delta = new_end as i32 - old_end as i32;
+    let mut cursor = 0;
+    let mut matched = false;
+    scan(source, records, checkpoints, offset, |at| {
+        if at < new_end { return false; }
+        let old_at = at - new_end + old_end;
+        while cursor < positions.len() {
+            let start = suffix[positions[cursor] - tail_record].start as usize;
+            if start >= old_at {
+                matched = start == old_at;
+                return matched;
+            }
+            cursor += 1;
+        }
+        false
+    })?;
+    if matched {
+        let first = positions[cursor];
+        let skipped = first - tail_record;
+        let count = suffix.len() - skipped;
+        if records.len() + count > MAX_RECORDS { return Err(Fallback::Capacity); }
+        let base = records.len();
+        checkpoints.starts.extend(positions[cursor..].iter().map(|&i| base + i - first));
+        checkpoints.reused += count;
+        records.extend(suffix.into_iter().skip(skipped).map(|mut record| {
+            if delta != 0 { record.relocate(delta); }
+            record
+        }));
+    }
+    Ok(())
+}
+
+fn scan(
+    source: &[u16], records: &mut Vec<Record>, checkpoints: &mut Checkpoints,
+    mut offset: usize, mut aligned: impl FnMut(usize) -> bool,
+) -> Result<()> {
+    if offset == 0 && source.first() == Some(&0xfeff) {
         push(records, Line { start: 0, end: 1, next: 1 }.record(Kind::Blank))?;
         offset = 1;
     }
     while offset < source.len() {
+        if aligned(offset) { break; }
+        checkpoints.starts.push(records.len());
         let mut line = Line::read(source, offset);
         let text = &source[offset..line.end];
         if text.iter().copied().all(space) {

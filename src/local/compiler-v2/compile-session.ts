@@ -4,7 +4,7 @@ import type { LocalIncrementalStats, LocalWorkerCompileSession } from '../compil
 import { sourceChange } from '../source/source-change';
 import { plainCompiledData } from '../transport/compiled-data';
 import { countSharedNodes } from '../transport/shared-data';
-import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../types';
+import type { LocalCompileOptions, LocalCompileResult, LocalNode, LocalSourcePhase } from '../types';
 import { createCompilerV2SharedSession, type CompilerV2Result, type CompilerV2Session } from './compiler';
 
 interface Snapshot {
@@ -34,6 +34,10 @@ function stageTiming() {
     stages,
     mark(stage: string): void {
       const now = clock();
+      if (stage === 'publication-start') {
+        previous = now;
+        return;
+      }
       if (stage === 'checkpoint-start') {
         checkpointStart = previous = now;
         return;
@@ -50,7 +54,12 @@ function stageTiming() {
         return;
       }
       if (stage === 'checkpointMs') checkpointStart = undefined;
-      stages[stage] = now - previous;
+      // Publication includes semantic IR finalization and the snapshot
+      // handed to the host. Do not replace the first interval with the second.
+      if (stage === 'publicationMs' && stages.publicationMs !== undefined) {
+        stages.snapshotMs = now - previous;
+        stages.publicationMs += stages.snapshotMs;
+      } else stages[stage] = now - previous;
       if (stage === 'parseMs') {
         stages.parseMs += stages.checkpointMs ?? 0;
         semanticStart = now;
@@ -64,10 +73,14 @@ function stageTiming() {
 
 /** One checkpoint compile session per document, with separate streaming and final revisions. */
 export class LocalCompileSession implements LocalWorkerCompileSession {
+  /** Forward verified UTF-16 deltas even when the presentation path skips parsing. */
+  protected recordEdit?: (before: string, after: string, edit: ReturnType<typeof sourceChange>) => void;
   protected editPresentation?: (
     previous: LocalCompileResult, source: string, edit: ReturnType<typeof sourceChange>, blocks: number, profile: boolean,
-  ) => (CompilerV2Result & { sharedNodes?: number }) | undefined;
+  ) => (CompilerV2Result & { sharedNodes?: number; leaf: LocalNode }) | undefined;
   protected createParser = createCompilerV2SharedSession;
+  /** Only exposed to the active parser, never retained after the revision. */
+  protected parserTimings?: Record<string, number>;
   private final: Snapshot | undefined;
   private streaming: Snapshot | undefined;
   private disposed = false;
@@ -135,6 +148,8 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
 
     const previous = snapshot.result;
     const timing = collectPerformance ? stageTiming() : undefined;
+    if (timing) timing.stages.assemblyMs = clock() - started;
+    this.parserTimings = timing?.stages;
     snapshot.timing.mark = timing?.mark;
     let compiled;
     let sharedNodes: number | undefined;
@@ -142,12 +157,15 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
       if (snapshot.source === source) compiled = snapshot.parser.compile(collectPerformance);
       else {
         const edit = sourceChange(snapshot.source, source);
+        this.recordEdit?.(snapshot.source, source, edit);
         const patch = this.editPresentation && !isStreaming && !observer && previous
           && adjusted?.strict !== false && adjusted?.limits === undefined
           && adjusted?.embedding === undefined && adjusted?.hostComponents === undefined
           ? this.editPresentation(previous, source, edit, snapshot.blocks, collectPerformance) : undefined;
         if (patch) {
-          snapshot.parserSource ??= snapshot.source;
+          if (snapshot.parserSource === undefined && !snapshot.parser.advancePresentation?.(source, patch.leaf)) {
+            snapshot.parserSource = snapshot.source;
+          }
           compiled = patch;
           sharedNodes = patch.sharedNodes;
         } else {
@@ -164,6 +182,7 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
       throw error;
     } finally {
       snapshot.timing.mark = undefined;
+      this.parserTimings = undefined;
     }
     if (cacheable) {
       if (isStreaming) this.streaming = snapshot;

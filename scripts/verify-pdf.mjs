@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileLocal, createLocalRuntime, createLocalStateFile, createShareableHtml } from 'reactive-md';
+import { createCompilerV3Session } from 'reactive-md/compiler/v3';
 import { renderLocalPdf } from 'reactive-md/pdf';
 import { renderLocalStaticDocument } from 'reactive-md/react/server';
 
@@ -83,7 +84,11 @@ try {
     '', '<javascript>await rmd.set("people", 10)</javascript>', '', '### HiddenByAuthorCss', '', paragraphs,
   ].join('\n');
   const compileOptions = { enableCss: true, enableJavaScript: true, enableExtendedHtml: true };
-  const compiled = compileLocal(source, compileOptions);
+  const v3 = createCompilerV3Session();
+  const compiled = v3.compile(source, compileOptions);
+  assert.equal(v3.stats.backend, 'v3');
+  assert.deepStrictEqual(compiled, compileLocal(source, compileOptions));
+  v3.dispose();
   assert.ok(compiled.ok, JSON.stringify(compiled.diagnostics));
   const runtime = createLocalRuntime(compiled.document);
   try {

@@ -33,6 +33,8 @@ export function safeDuration(value: number): number {
 export function compilePhaseMetrics(stats: Partial<LocalIncrementalStats>) {
   const { parseMs, semanticMs, reuseMs, rebuildMs } = stats.stages ?? {};
   return {
+    ...(stats.backend && { backend: stats.backend }),
+    ...(stats.fallbackReason && { fallbackReason: stats.fallbackReason }),
     ...(stats.compiledBlocks === undefined ? {} : { compiledBlocks: stats.compiledBlocks }),
     ...(stats.reusedBlocks === undefined ? {} : { reusedBlocks: stats.reusedBlocks }),
     ...(parseMs === undefined ? {} : { parseMs: safeDuration(parseMs) }),

@@ -1,16 +1,18 @@
 //! Session-local UTF-16 input and a fixed-width syntax arena for the Wasm host.
 mod parser;
 
-use parser::{parse, Record};
+use parser::{parse, reparse, Checkpoints, Record};
 use std::cell::RefCell;
 
 const MAX_SOURCE: usize = 1_000_000;
-const ABI_VERSION: u32 = 6;
+const ABI_VERSION: u32 = 7;
 
 #[derive(Default)]
 struct Workspace {
     source: Vec<u16>,
     records: Vec<Record>,
+    checkpoints: Checkpoints,
+    insertion: Vec<u16>,
     lexical: Vec<u32>,
     forms: Vec<u8>,
     ops: Vec<parser::plan::Op>,
@@ -35,6 +37,7 @@ pub extern "C" fn record_size() -> usize {
 pub extern "C" fn prepare_source(length: usize) -> *mut u16 {
     WORKSPACE.with_borrow_mut(|work| {
         work.records.clear();
+        work.checkpoints.clear();
         work.lexical.clear();
         work.source.clear();
         if length > MAX_SOURCE {
@@ -49,18 +52,55 @@ pub extern "C" fn prepare_source(length: usize) -> *mut u16 {
 #[no_mangle]
 pub extern "C" fn parse_document() -> i32 {
     WORKSPACE.with_borrow_mut(|work| {
-        work.records.clear();
-        match parse(&work.source, &mut work.records) {
-            Ok(()) => work.records.len() as i32,
-            Err(reason) => {
-                work.records.clear();
-                -(reason as i32)
-            }
-        }
+        let result = parse(&work.source, &mut work.records, &mut work.checkpoints);
+        work.finish(result)
     })
 }
 
-/// Borrowed until the next prepare_source or parse_document call.
+impl Workspace {
+    fn finish(&mut self, result: Result<(), parser::Fallback>) -> i32 {
+        match result {
+            Ok(()) => self.records.len() as i32,
+            Err(reason) => {
+                self.records.clear();
+                self.checkpoints.clear();
+                -(reason as i32)
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn prepare_edit(length: usize) -> *mut u16 {
+    WORKSPACE.with_borrow_mut(|work| {
+        if length > MAX_SOURCE { return std::ptr::null_mut(); }
+        work.insertion.resize(length, 0);
+        work.insertion.as_mut_ptr()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn parse_edit(from: usize, to: usize) -> i32 {
+    WORKSPACE.with_borrow_mut(|work| {
+        if from > to || to > work.source.len()
+            || work.source.len() - (to - from) + work.insertion.len() > MAX_SOURCE
+        {
+            return work.finish(Err(parser::Fallback::Capacity));
+        }
+        let new_end = from + work.insertion.len();
+        work.source.splice(from..to, work.insertion.drain(..));
+        work.lexical.clear();
+        let result = reparse(&work.source, &mut work.records, &mut work.checkpoints, from, to, new_end);
+        work.finish(result)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn reused_records() -> usize {
+    WORKSPACE.with_borrow(|work| work.checkpoints.reused)
+}
+
+/// Borrowed until the next arena mutation.
 #[no_mangle]
 pub extern "C" fn records() -> *const Record {
     WORKSPACE.with_borrow(|work| work.records.as_ptr())

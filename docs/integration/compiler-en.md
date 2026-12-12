@@ -59,6 +59,40 @@ session.dispose();
 
 The session loads the parser and standard compile assembly. Its graph excludes React, CSS, DOM globals, Worker scheduling and authoring services. Preset metadata can include localized titles, keywords and insertion text.
 
+### `reactive-md/compiler/v3` (experimental)
+
+The npm entry embeds the Rust compiler's Wasm binary. The first session compiles the module synchronously and each document gets an independent instance. Editors can initialize it inside a module Worker and use the existing scheduler, precompiled loader and patch protocol.
+
+```ts
+// compile-worker.ts
+import { startCompilerV3Worker } from 'reactive-md/compiler/v3';
+startCompilerV3Worker();
+```
+
+Create the Worker with `new Worker(new URL('./compile-worker.ts', import.meta.url), { type: 'module' })`. Pass the usual SDK configuration and keep React implementations on the main thread. For synchronous use, create a session directly.
+
+```ts
+import { createCompilerV3Session } from 'reactive-md/compiler/v3';
+const session = createCompilerV3Session();
+const result = session.compile('# Title', { strict: true }, 'final');
+console.log(result.ok, session.stats.backend, session.stats.fallbackReason);
+session.dispose();
+```
+
+`compile` returns an independent snapshot. Treat `compileShared` results as read-only. If CSP blocks Wasm, initialization fails or the instance traps, the session recompiles the current source with V2. Check `stats.backend` or the scheduler outcome's `metrics.worker.backend` for the selected backend. V3 can still use shared grammar paths. The default session and `startLocalCompileWorker` use V2.
+
+### `reactive-md/compiler/v3-external` (experimental)
+
+To cache Wasm independently, use this Vite Worker instead of the embedded entry. Vite resolves the asset under the configured `base`; the host can also supply a trusted CDN URL. The Worker accepts messages immediately and shares one download and module compilation across documents.
+
+```ts
+import { startExternalCompilerV3Worker } from 'reactive-md/compiler/v3-external';
+import wasmUrl from 'reactive-md/compiler/v3.wasm?url';
+startExternalCompilerV3Worker(wasmUrl);
+```
+
+Keep the generated filename and serve `application/wasm` for streaming compilation. Other MIME types use the byte buffer. Cross-origin hosts must allow CORS. The loader verifies the package's SHA-256 integrity value. A timeout (3 s), bad digest or CSP blocking Wasm selects V2. Use only host-selected URLs. Cache the Worker and Wasm before going offline, or use the embedded entry. To prewarm a synchronous session, pass the result of `await loadCompilerV3Module(url, signal)` to `createCompilerV3SessionWithModule(module)`; a null module selects V2.
+
 ### `reactive-md/scan`
 
 Exports `analyzeLocalSource` with the read-only `AuthorToken`, `AuthorBinding` and `AuthorAnalysis` types. Ranges are UTF-16 offsets into the submitted source, so a host can place markers beside the same text the compiler reads.

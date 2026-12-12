@@ -167,11 +167,12 @@ export function startLocalCompileWorker(
   return startLocalCompileWorkerWithSession(scope, options, createLocalCompileSession);
 }
 
-/** Internal test seam. The public worker always instantiates the V2 session. */
+/** Shared worker transport for the default and opt-in compiler entries. */
 export function startLocalCompileWorkerWithSession(
   scope: LocalCompileWorkerScope | undefined,
   options: LocalCompileWorkerOptions,
   createSession: () => LocalWorkerCompileSession,
+  releaseBackend?: () => void,
 ): LocalCompileWorkerControl {
   const target = scope === undefined ? (globalThis as unknown as LocalCompileWorkerScope) : scope;
   if (!target || typeof target.postMessage !== 'function') {
@@ -182,7 +183,7 @@ export function startLocalCompileWorkerWithSession(
   const limit = options.maxDocuments ?? DEFAULT_LOCAL_WORKER_DOCUMENTS;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid worker document limit');
   let disposed = false;
-  const legacy = context();
+  let legacy: Context | undefined;
 
   function context(): Context {
     const inner: LocalCompileWorkerScope = { onmessage: null, postMessage: message => target.postMessage(message) };
@@ -190,7 +191,7 @@ export function startLocalCompileWorkerWithSession(
   }
 
   function cancelPreparation(): void {
-    legacy.control.cancelPreparation();
+    legacy?.control.cancelPreparation();
     for (const document of documents.values()) document.control.cancelPreparation();
   }
 
@@ -198,9 +199,10 @@ export function startLocalCompileWorkerWithSession(
     if (disposed) return;
     disposed = true;
     target.onmessage = null;
-    legacy.control.dispose();
+    legacy?.control.dispose();
     for (const document of documents.values()) document.control.dispose();
     documents.clear();
+    releaseBackend?.();
   }
 
   target.onmessage = event => {
@@ -211,7 +213,7 @@ export function startLocalCompileWorkerWithSession(
       else cancelPreparation();
       return;
     }
-    if (typeof request?.documentId !== 'string') { legacy.scope.onmessage?.(event); return; }
+    if (typeof request?.documentId !== 'string') { (legacy ??= context()).scope.onmessage?.(event); return; }
     const { documentId, revision } = request;
     // A document-scoped full request may omit `revision`; only a present,
     // malformed value is a protocol error.
@@ -425,7 +427,7 @@ function startCompileContext(
       const optionsKey = localWorkerOptionsKey(snapshot);
       const negotiated = full.protocol === LOCAL_RESULT_PATCH_PROTOCOL;
       const revision = full.documentId === undefined ? resolveRevision(full.revision) : full.revision!;
-      const complete = (restored?: LocalCompileResult, loadStart = 0): void => {
+      const complete = (restored?: LocalCompileResult, precompiledMs = 0): void => {
         const started = now();
         try {
           if (current !== null && (current.optionsKey !== optionsKey || current.documentId !== full.documentId)) {
@@ -452,7 +454,7 @@ function startCompileContext(
             ...(sourcePhase === undefined ? {} : { sourcePhase }),
           };
           if (respondFull(full, revision, compileMs, negotiated, full.includeAuthorAnalysis === true,
-            restored ? { precompiledMs: safeDuration(now() - loadStart) } : undefined) && !restored) {
+            restored ? { precompiledMs } : undefined) && !restored) {
             schedulePreparation();
           }
         } catch (error) {
@@ -461,8 +463,9 @@ function startCompileContext(
       };
       // A precompiled baseline is just a full response for the patch protocol.
       // The first edit warms the regular session; no private checkpoints persist.
-      const load = options.loadPrecompiled;
-      if (!load || current || sourcePhase !== undefined) {
+      const load = !current && sourcePhase === undefined ? options.loadPrecompiled : undefined;
+      const ready = session.ready;
+      if (!load && !ready) {
         complete();
       } else {
         const controller = new AbortController();
@@ -471,7 +474,7 @@ function startCompileContext(
         void (async () => {
           let restored: LocalCompileResult | undefined;
           try {
-            const file = await load(full.documentId, full.source, controller.signal);
+            const file = await load?.(full.documentId, full.source, controller.signal);
             if (file && !controller.signal.aborted) {
               const read = await readLocalPrecompiled(file, full.source, snapshot);
               if (read.ok) restored = read.result;
@@ -479,9 +482,22 @@ function startCompileContext(
           } catch {
             // The original source remains authoritative when an asset is unavailable.
           }
+          const precompiledMs = safeDuration(now() - started);
+          // A newer full request, document eviction or disposal aborts this
+          // publication, even if the shared module finishes loading later.
+          if (ready) {
+            try { await ready; }
+            catch (error) {
+              if (!disposed && !controller.signal.aborted) {
+                pendingLoad = undefined;
+                postFailure(target, full.id, messageOf(error), full);
+              }
+              return;
+            }
+          }
           if (disposed || controller.signal.aborted) return;
           pendingLoad = undefined;
-          complete(restored, started);
+          complete(restored, precompiledMs);
         })();
       }
       return;

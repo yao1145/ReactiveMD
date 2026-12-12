@@ -25,6 +25,7 @@ import { parseDocumentSyntax, type ParsedLocal } from './document-parser';
 import { DocumentNodePublisher, editDocumentSyntax, editDocumentBlock, preserveDocumentPublication, retainPresentationEdit } from './document-edit';
 import { editNestedControlLabel, nestedNumericControls } from './nested-control-label';
 import { SourceText } from './source-text';
+import { editTableRow } from './table-edit';
 import { lowerSyntax } from './syntax';
 import { StaticMarkdownPublisher } from './static-markdown';
 import { proseSnapshot, publishReusedProse, reuseAfterProseEdit, type ProseSnapshot } from './semantic-reuse';
@@ -41,6 +42,7 @@ export interface CompilerV2Result {
 }
 
 export interface CompilerV2Session {
+  advancePresentation?(text: string, leaf: LocalNode): boolean;
   compile(collectPerformance?: boolean): CompilerV2Result;
   edit(from: number, to: number, insert: string, collectPerformance?: boolean): CompilerV2Result;
 }
@@ -74,6 +76,22 @@ function retainSyntax(syntax: DocumentSyntax, text: string, edit: SourceEdit, re
   return parsed && { source: text, parsed };
 }
 
+// Top-level declarations disappear during semantic publication. In the common
+// case the remaining nodes are the exact objects lowered for this revision:
+// no rewritten children, synthetic output or retained parser objects.
+function onlyStrippedDeclarations(input: LocalNode[], output: LocalNode[]): boolean {
+  let at = 0;
+  for (const node of input) {
+    if (node === output[at]) {
+      at++;
+    } else if (node.type !== 'component' || (node.name !== 'const' && node.name !== 'computed'
+      && node.name !== 'external' && node.name !== 'dataset')) {
+      return false;
+    }
+  }
+  return at === output.length;
+}
+
 let defaultOptions: ReturnType<typeof readLocalCompileOptions> | undefined;
 
 /** Compile a document through the V2 grammar. */
@@ -91,6 +109,7 @@ export type InitialParser = (source: string, options: BlockOptions) => SyntaxRev
 
 interface ParserBackend {
   initial: InitialParser;
+  advance(revision: SyntaxRevision, leaf: LocalNode, delta: number): SyntaxRevision | undefined;
   document(): LocalParseSession;
 }
 
@@ -152,9 +171,10 @@ function createSession(
   const canProjectDocument = retain && checked.ok && fragmentOptions.ok
     && options?.observer === undefined && options?.embedding === undefined
     && options?.hostComponents === undefined && options?.limits === undefined;
-  // The initial parser sees the validated registry. Document splices have
-  // narrower assumptions about the structure of component subtrees.
-  const canEditDocument = canProjectDocument && options?.config === undefined;
+  // V3 can also retain authored syntax for validated plugin registries.
+  // Reparse fragments with the same registry and run shared semantics.
+  const canEditDocument = canProjectDocument && (options?.config === undefined
+    || !!backend && !!blockOptions && checked.strict);
 
   function publishControls(result: NonNullable<typeof retainedControls>, work: SyntaxWork & { semanticTasks?: SemanticTaskStats }, semantics: 'evaluated' | 'reused'): CompilerV2Result {
     retainedControls = result;
@@ -235,9 +255,11 @@ function createSession(
     });
     if (recovered) parsed = recovered.parsed;
     const semanticTasks = 'semanticTasks' in compiled ? compiled.semanticTasks : undefined;
+    if (profile) mark?.('publication-start');
     const published = shared && canEditDocument && !recovered
       ? (documentPublisher ??= new DocumentNodePublisher()).publish(compiled.result)
       : plainCompiledData(compiled.result);
+    if (profile) mark?.('publicationMs');
     const outcome: CompilerV2Result = {
       supported: true, result: published,
       work: { scope: 'document', semantics: 'evaluated', reparsedFrom: 0, reparsedTo: source.length,
@@ -288,7 +310,9 @@ function createSession(
     }
     // A definition edit can change a paragraph anywhere in the document.
     // Only a self-contained window may bypass re-indexing definitions.
-    if (previous?.hasDocumentReferences) {
+    const referenceRow = backend && previous?.hasDocumentReferences && edit
+      ? editTableRow(source, blockOptions, previous, edit) : undefined;
+    if (previous?.hasDocumentReferences && !referenceRow) {
       const patch = bridgeCheckpoint(previous, original, edit, profile);
       if (patch) return patch;
       previous = undefined;
@@ -296,7 +320,10 @@ function createSession(
     }
     let work: SyntaxWork;
     try {
-      if (revision) work = unchangedWork(revision);
+      if (referenceRow) {
+        revision = referenceRow;
+        work = referenceRow.work;
+      } else if (revision) work = unchangedWork(revision);
       else {
         mark?.('checkpoint-start');
         // A failed document patch or a changed reference registry requires
@@ -377,7 +404,9 @@ function createSession(
     // second time. Generic parsing/rewrites and mutable retained sessions keep
     // the defensive copy. Other metadata still needs it (e.g. cached rules).
     const ownsNodes = shared && !hasAuthorOrDeclarations && checked.embedding === readEmbedding(undefined) && options?.embedding === undefined;
-    const attrs = ownsNodes ? [] as Record<string, string>[] : undefined;
+    const canStrip = backend && shared && hasAuthorOrDeclarations
+      && checked.embedding === readEmbedding(undefined) && options?.embedding === undefined;
+    const attrs = ownsNodes || canStrip ? [] as Record<string, string>[] : undefined;
     const checkpointFacts = { hasElse: false, hasLegacyFence: false, hasDisplayMath: false };
     let lowered: LocalNode[] | undefined;
     const parse = () => ({
@@ -387,7 +416,10 @@ function createSession(
     const { result: compiled, semanticTasks } = runSemantics(text, () => compileLocalWithParser(text, options, checked, parse,
       { ...semanticServices(), ownedCheckpointNodes: ownsNodes }, undefined, mark));
     let owned: Set<object> | undefined;
-    if (attrs && compiled.ok && compiled.diagnostics.length === 0 && compiled.document.nodes === lowered) {
+    if (attrs && compiled.ok && compiled.diagnostics.length === 0 && lowered
+      && (ownsNodes ? compiled.document.nodes === lowered
+        : !compiled.document.capabilities && !compiled.document.extensions && !compiled.document.macroConfigKey
+          && !compiled.document.html && onlyStrippedDeclarations(lowered, compiled.document.nodes))) {
       // Normalize these fresh dictionaries only after semantics, keeping
       // inherited properties out of every validation/diagnostic lookup.
       for (const attributeMap of attrs) Object.setPrototypeOf(attributeMap, Object.prototype);
@@ -395,7 +427,9 @@ function createSession(
       const dependencies = compiled.document.dependencies;
       if (dependencies && Object.getPrototypeOf(dependencies) === Object.prototype) owned.add(dependencies);
     }
+    if (profile) mark?.('publication-start');
     const published = plainCompiledData(compiled, true, owned);
+    if (profile) mark?.('publicationMs');
     if (canReuseControls && isFlatControlSnapshot(published)) {
       if (shared) markControlRevision(published.document);
       return publishControls(published, semanticTasks ? { ...work, semanticTasks } : work, 'evaluated');
@@ -441,6 +475,7 @@ function createSession(
     documentSyntax = patch.parsed.diagnostics.length ? undefined : { source: text, parsed: patch.parsed };
     const { result, semanticTasks } = runSemantics(text, () => compileLocalWithParser(text, options, checked,
       () => patch.parsed, semanticServices(), undefined, mark));
+    if (profile) mark?.('publication-start');
     const published = shared
       ? (documentPublisher ??= new DocumentNodePublisher()).publish(result)
       : plainCompiledData(result);
@@ -448,11 +483,23 @@ function createSession(
       preserveDocumentPublication(previousDocument?.ok ? previousDocument.document : undefined,
         published.document, edit, edit.inserted - (edit.to - edit.from));
     }
+    if (profile) mark?.('publicationMs');
     return publishDocumentEdit(published, patch.start, patch.end, patch.parsed.nodes.length, 'evaluated', semanticTasks, patch.spans);
   }
 
   return {
     compile: profile => run(undefined, undefined, undefined, undefined, undefined, profile),
+    advancePresentation: backend && ((text, leaf) => {
+      if (!revision || documentResult) return false;
+      const updated = backend.advance(revision, leaf, text.length - source.length);
+      if (!updated) return false;
+      revision = updated;
+      source = SourceText.from(text);
+      retainedControls = undefined;
+      retainedNested = undefined;
+      retainedProse = undefined;
+      return true;
+    }),
     edit(from, to, insert, profile) {
       if (invalidSource) throw new TypeError('Document source must be a string.');
       const updated = source.replace(from, to, insert);
@@ -474,9 +521,9 @@ function createSession(
         lastGood = { syntax: documentSyntax, result: documentResult, work: documentEditWork };
       } else if (revision || documentResult?.result.ok) {
         lastGood = undefined;
-      } else if (lastGood) {
-        // After an error the next keystroke is relative to the invalid text.
-        // Rebase it on the last successful tree, including an intervening undo.
+      } else if (lastGood && !(backend && documentSyntax?.source === original.toString() && documentEditWork !== undefined)) {
+        // A V3 semantic error can leave complete authored syntax for the
+        // current source. Rebase on the last good tree only if it was lost.
         const rebased = sourceChange(lastGood.syntax.source, updated.toString());
         edit = { from: rebased.from, to: rebased.oldTo, inserted: rebased.newTo - rebased.from };
         documentSyntax = lastGood.syntax;

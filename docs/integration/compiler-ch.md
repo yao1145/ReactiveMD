@@ -72,6 +72,40 @@ session.dispose();
 
 会话加载解析器与标准编译装配，依赖图排除 React、CSS、DOM 全局、Worker 调度和作者服务。预设元数据可包含本地化标题、关键词和插入文本。
 
+### `reactive-md/compiler/v3`（实验）
+
+该入口内嵌 Rust 编译的 Wasm。浏览器和 Node 消费者安装 npm 包即可。每个执行环境首次创建会话时同步编译模块，每份文档使用独立实例。编辑器可在模块 Worker 内初始化，沿用现有调度器、预编译读取和补丁协议。
+
+```ts
+// compile-worker.ts
+import { startCompilerV3Worker } from 'reactive-md/compiler/v3';
+startCompilerV3Worker();
+```
+
+宿主通过 `new Worker(new URL('./compile-worker.ts', import.meta.url), { type: 'module' })` 创建 Worker。插件沿用 SDK 配置，React 实现留在主线程。同步调用可直接创建会话。
+
+```ts
+import { createCompilerV3Session } from 'reactive-md/compiler/v3';
+const session = createCompilerV3Session();
+const result = session.compile('# 标题', { strict: true }, 'final');
+console.log(result.ok, session.stats.backend, session.stats.fallbackReason);
+session.dispose();
+```
+
+`compile` 返回独立快照，`compileShared` 的结果按只读数据使用。Wasm 被 CSP 禁用、初始化失败或执行异常时，会话自动用 V2 编译当前完整源码。通过 `stats.backend` 或调度结果的 `metrics.worker.backend` 查看所选后端。V3 内部仍可按语法特性调用共享解析器。默认会话和 `startLocalCompileWorker` 使用 V2。
+
+### `reactive-md/compiler/v3-external`（实验）
+
+需要按内容摘要缓存独立二进制时，用下面的 Vite Worker 入口替代内嵌版。Vite 会按站点的 `base` 生成资源 URL，宿主也可提供受信任的 CDN 地址。Worker 立即接收请求，多份文档共享一次下载和模块编译。
+
+```ts
+import { startExternalCompilerV3Worker } from 'reactive-md/compiler/v3-external';
+import wasmUrl from 'reactive-md/compiler/v3.wasm?url';
+startExternalCompilerV3Worker(wasmUrl);
+```
+
+部署时保留 Vite 生成的文件名，用 `application/wasm` 响应；其他 MIME 类型改为读取字节后编译。跨域资源需要 CORS。加载器用包内 SHA-256 校验下载内容，超时（3 秒）、校验失败或 CSP 禁止 Wasm 时沿用 V2。只从宿主配置中取 URL。离线使用需提前缓存 Worker 和二进制，也可改用内嵌版。若要自行预热，先 `await loadCompilerV3Module(url, signal)`，再把结果传给同步的 `createCompilerV3SessionWithModule(module)`；空值选择 V2。
+
 ### `reactive-md/scan`
 
 导出 `analyzeLocalSource` 与只读类型 `AuthorToken`、`AuthorBinding`、`AuthorAnalysis`。范围是提交源码中的 UTF-16 偏移，宿主可直接在编译器读取的同一份文本旁放置标记。

@@ -68,6 +68,8 @@ async function inspectRuntimeGraph(entry, label) {
     seen.add(file);
     files.push(file);
     const source = await readFile(file, 'utf8');
+    assert.ok(!source.includes('AGFzbQEAAA') && !source.includes('// src/local/compiler-v3/'),
+      `Opt-in V3 compiler leaked into ${label} via ${relative(file)}`);
     // Rolldown keeps one `// src/...` provenance comment per bundled module.
     // The entry-reachable set of these comments is the true module graph.
     for (const match of source.matchAll(/^\/\/ (src\/\S+)\s*$/gm)) modules.add(match[1]);

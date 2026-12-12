@@ -113,6 +113,7 @@ if (process.argv[2] === '--child') {
       }
     }
     console.log(path || 'Generated prose', count, 'processes per version');
+    if (process.env.RMD_V3_RAW) console.log(JSON.stringify({ path, runs }));
     const rows = versions.flatMap(version => summarize(version, runs[version]));
     console.log('IR + diagnostics:', expected);
     if (process.env.RMD_V3_JSON) console.log(JSON.stringify(rows));

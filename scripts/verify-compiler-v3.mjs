@@ -9,12 +9,78 @@ import { readLocalCompileOptions } from '../artifacts/compiler-v3/assembly.js';
 
 const binary = readFileSync(new URL('../artifacts/compiler-v3/compiler-v3.wasm', import.meta.url));
 const wasm = new WebAssembly.Module(binary);
+const packaged = new WebAssembly.Module(readFileSync(new URL('../compiler-v3/prebuilt.wasm', import.meta.url)));
 const session = createCompilerV3Session(wasm);
 const reference = createLocalCompileSession();
 const control = '<number bind="count" label="Count" initial="2">';
 const component = '<panel title="Example">\n\n' + control + '\n\n## Results\nTotal {{ count + 1 }}.\n</panel>  ';
 const fence = '\x60\x60\x60';
 let comparisons = 0;
+
+// Check the binary protocol before projecting through either compiler. Each
+// edit starts with a real arena and must reproduce every word of a fresh one.
+function checkArenaEdits() {
+  const create = () => new WebAssembly.Instance(wasm).exports;
+  // Compare a locally rebuilt editable arena against the shipped parser,
+  // including CI hosts whose Rust compiler emits different binary bytes.
+  const editor = create(), fresh = new WebAssembly.Instance(packaged).exports;
+  function write(api, address, text) {
+    Buffer.from(api.memory.buffer, address, text.length * 2).write(text, 'utf16le');
+  }
+  function parse(api, source) {
+    write(api, api.prepare_source(source.length), source);
+    return api.parse_document();
+  }
+  function records(api, count) {
+    return new Uint32Array(api.memory.buffer, api.records(), count * 7);
+  }
+  let edits = 0, reused = 0;
+  const blocks = ['# Title', 'Text {{ value }}', '<panel title="Test">', control, '</panel>',
+    '- a\n- b', '> quote', '| a | b |\n|---|---|\n| 1 | 2 |', '    code', 'Next',
+    fence + 'js\nx\n' + fence, '[ref]: /link', '## Last', 'End'];
+  for (const newline of ['\n', '\r\n']) {
+    const source = blocks.join('\n\n').replaceAll('\n', newline);
+    for (let from = 0; from <= source.length; from++) {
+      for (const insert of ['', '标🎮', newline, '    ', '- ', fence + newline]) {
+        const to = Math.min(source.length, from + (insert ? 0 : 3));
+        assert.ok(parse(editor, source) > 0);
+        write(editor, editor.prepare_edit(insert.length), insert);
+        const count = editor.parse_edit(from, to);
+        const expected = parse(fresh, source.slice(0, from) + insert + source.slice(to));
+        const detail = JSON.stringify({ from, to, insert, newline });
+        assert.equal(count, expected, detail);
+        if (count >= 0) {
+          assert.deepStrictEqual(records(editor, count), records(fresh, expected), detail);
+          reused += editor.reused_records();
+        }
+        edits++;
+      }
+    }
+  }
+  assert.ok(reused > 0);
+  // Exercise one long-lived instance across repeated growth, shrinkage and
+  // reference edits. The allocator should settle after warming both sizes.
+  const before = blocks.join('\n\n').repeat(16);
+  const at = before.lastIndexOf('/link');
+  assert.ok(parse(editor, before) > 0);
+  const sizes = [];
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 1000; i++) {
+      const insert = i % 2 ? '' : '文档😀';
+      write(editor, editor.prepare_edit(insert.length), insert);
+      const count = editor.parse_edit(at, at + (i % 2 ? 4 : 0));
+      assert.ok(editor.reused_records() > 0);
+      const expected = parse(fresh, before.slice(0, at) + insert + before.slice(at));
+      assert.deepStrictEqual(records(editor, count), records(fresh, expected));
+      edits++;
+    }
+    sizes.push(editor.memory.buffer.byteLength);
+  }
+  assert.equal(sizes[2], sizes[1]);
+  console.log('Wasm bytes after each 1000 edits:', sizes);
+  console.log('Wasm record checks:', edits, 'reused:', reused);
+}
+checkArenaEdits();
 
 async function compare(source, route, options, phase) {
   session.clear();
@@ -497,6 +563,29 @@ function checkEdits(changes, options, phase = 'final') {
   const demo = { ...options, enableCss: true, enableJavaScript: false, enableExtendedHtml: false };
   const sample = readFileSync(join(root, 'examples/component-package/sample/document.reactive.md'), 'utf8');
   assert.ok(reference.compile(sample, demo, 'final').ok, 'component package fixture');
+  // A semantic edit must revalidate the affected binding, including
+  // invalid revisions, while retaining unrelated authored blocks.
+  for (const original of [sample, '<theme name="paper">\n\nIntro\n\n' + nested + '\n\nTail']) {
+    const editor = createCompilerV3Session(wasm);
+    const saved = editor.compileShared(original, demo, 'final');
+    const copy = structuredClone(saved);
+    const limit = original.replace('max="5"', 'max="7"');
+    const initial = limit.replace('initial="3"', 'initial="6"');
+    const broken = initial.replace('bind="score"', 'bind="stars"');
+    const repaired = broken.replace('{{ score }}', '{{ stars * 2 }}');
+    for (const source of [limit, initial, broken, repaired]) {
+      reference.clear();
+      const expected = reference.compileShared(source, demo, 'final');
+      assert.equal(expected.ok, source !== broken);
+      assert.deepStrictEqual(editor.compileShared(source, demo, 'final', true), expected);
+      assert.equal(editor.stats.compiledBlocks, 1, 'reparse only the enclosing container');
+      assert.ok(editor.stats.reusedBlocks > 0 && editor.stats.compiledCharacters < source.length);
+      assert.equal(editor.backendStats.presentationEdits, 0);
+      comparisons++;
+    }
+    assert.deepStrictEqual(saved, copy);
+    editor.dispose();
+  }
   for (const newline of ['\n', '\r\n']) {
     const start = sample.replace(/\r?\n/g, newline);
     const trace = [start];
@@ -600,6 +689,41 @@ checkEdits([nav, nav.replace('Other', 'Longer'), nav.replace('Other', 'End'),
   nav, nav.replace('Intro', 'Gone'), nav, nav.replace('Other', 'Intro'), nav.replace('Other', 'Intro Again')]);
 const reactiveTable = '<slider bind="n" label="Value" initial="2">\n\n<table label="Totals">\n'
   + '| Key | Total |\n| --- | --- |\n| First | {{ n }} |\n| Second | {{ n * 2 }} |\n</table>';
+for (const newline of ['\n', '\r\n']) {
+  const original = ('[Read][ref]\n\n' + reactiveTable + '\n\n[ref]: /page').replaceAll('\n', newline);
+  await compare(original, 'accepted');
+  for (const expr of ['n + 2', 'missing', 'n * 4']) {
+    const source = original.replace('n * 2', expr);
+    reference.clear();
+    assert.deepStrictEqual(session.compileShared(source), reference.compileShared(source));
+    assert.equal(session.stats.compiledCharacters, `| Second | {{ ${expr} }} |`.length);
+    assert.equal(session.stats.compiledBlocks, 1);
+    comparisons++;
+  }
+  const next = original.replace('n * 2', 'n * 4');
+  const heading = '# Report' + newline.repeat(2) + original;
+  const editedTitle = heading.replace('Report', 'Report📊');
+  const editedLabel = editedTitle.replace('label="Value"', 'label="Count"');
+  const formula = editedLabel.replace('n * 2', 'n + 100');
+  session.clear();
+  for (const source of [heading, editedTitle, editedLabel, formula]) {
+    reference.clear();
+    assert.deepStrictEqual(session.compileShared(source), reference.compileShared(source));
+    comparisons++;
+  }
+  assert.equal(session.stats.compiledCharacters, '| Second | {{ n + 100 }} |'.length);
+  assert.equal(session.stats.compiledBlocks, 1);
+  const previousRecords = session.backendStats.reusedRecords;
+  const previousTransfer = session.backendStats.transferredCodeUnits;
+  const newLink = formula.replace('/page', '/new-page');
+  reference.clear();
+  assert.deepStrictEqual(session.compileShared(newLink), reference.compileShared(newLink));
+  assert.ok(session.backendStats.reusedRecords > previousRecords);
+  assert.ok(session.backendStats.transferredCodeUnits - previousTransfer <= 20, 'replay only the sparse edits');
+  comparisons++;
+  checkEdits([original, next, next.replace('/page', '/next'), next.replace('Second', '[Read][ref]'),
+    next.replace('[ref]:', '[other]:'), next.replace('Second', 'Extra | Second'), original]);
+}
 checkEdits([reactiveTable, reactiveTable.replace('First', '第一行'), reactiveTable.replace('First', '中'),
   reactiveTable.replace('First', '重新输入'), reactiveTable.replace('Key', 'Total'), reactiveTable,
   reactiveTable.replace('First', '[link](/x)'), reactiveTable.replace('Second', 'Second Longer'),
@@ -626,6 +750,24 @@ for (const change of ['MidXdle.', 'Mid\n\ndle.', 'Middle.', 'Middle {{ 1 + }}', 
   assert.equal(session.backendStats.accepted, first.accepted);
   comparisons++;
 }
+// Whole-document coordinates and declaration metadata must not be shared
+// with mutable publications when the checkpoint path skips the node copy.
+const declarations = [
+  '<computed name="twice" value="{{ count * 2 }}">', '', control, '', 'Total {{ twice }}',
+].join('\n');
+checkEdits([declarations, declarations.replace('* 2', '* 3'), declarations.replace('count * 2', 'oops'),
+  declarations.replace('twice', 'newTotal').replace('twice', 'newTotal'), declarations]);
+const isolated = createCompilerV3Session(wasm);
+const checkpoint = isolated.compileShared(declarations, undefined, 'final', true);
+assert.ok(checkpoint.ok && checkpoint.document.nodes.length);
+assert.ok(checkpoint.document.nodes.every(node => !node.attrs || Object.getPrototypeOf(node.attrs) === Object.prototype));
+for (const metric of ['assemblyMs', 'transferMs', 'scanMs', 'projectionMs', 'publicationMs']) {
+  assert.ok(isolated.stats.stages[metric] >= 0, metric);
+}
+const independent = isolated.compile(declarations);
+independent.document.nodes[0].attrs.label = 'modified';
+assert.equal(checkpoint.document.nodes[0].attrs.label, 'Count');
+isolated.dispose();
 const copy = session.compile(source);
 copy.document.nodes.length = 0;
 assert.ok(session.compileShared(source).document.nodes.length > 0);
@@ -639,8 +781,8 @@ for (const path of process.argv.slice(2)) {
   const text = readFileSync(path, 'utf8');
   console.log(path, text.length, await compare(text));
 }
-session.clear();
+const totals = session.backendStats;
 session.dispose();
 reference.dispose();
 assert.deepStrictEqual(structuredClone(snapshot), saved);
-console.log('V3 differential checks:', comparisons, session.backendStats);
+console.log('V3 differential checks:', comparisons, totals);

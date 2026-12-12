@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { bundleAuthorWorker } from './scripts/bundle-author-worker';
 import { packVisualStyles } from './scripts/pack-visual-styles';
 import { packComponentEntries, packedComponentInputs } from './scripts/pack-component-entries';
@@ -14,10 +15,17 @@ const reactPackEntries = Object.fromEntries(['controls', 'layout', 'data', 'visu
   `reactive-md-react-pack-${name}`, fileURLToPath(new URL(`./src/components/packs/${name}.ts`, import.meta.url)),
 ]));
 
+const compilerWasm = readFileSync(new URL('./compiler-v3/prebuilt.wasm', import.meta.url));
+
 export default defineConfig({
+  define: {
+    __RMD_V3_WASM__: JSON.stringify(compilerWasm.toString('base64')),
+    __RMD_V3_INTEGRITY__: JSON.stringify('sha256-' + createHash('sha256').update(compilerWasm).digest('base64')),
+  },
   plugins: [bundleAuthorWorker(), packVisualStyles(), packComponentEntries(), {
     name: 'optional-print-css',
     generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'reactive-md-compiler-v3.wasm', source: compilerWasm });
       this.emitFile({ type: 'asset', fileName: 'reactive-md-print.css', source: readFileSync(new URL('./src/print.css', import.meta.url), 'utf8') });
     },
   }],
@@ -59,6 +67,8 @@ export default defineConfig({
         'reactive-md-compiler': fileURLToPath(new URL('./src/compiler/index.ts', import.meta.url)),
         'reactive-md-compiler-standard': fileURLToPath(new URL('./src/compiler/standard.ts', import.meta.url)),
         'reactive-md-compiler-session': fileURLToPath(new URL('./src/compiler/session.ts', import.meta.url)),
+        'reactive-md-compiler-v3': fileURLToPath(new URL('./src/compiler/v3.ts', import.meta.url)),
+        'reactive-md-compiler-v3-external': fileURLToPath(new URL('./src/compiler/v3-external.ts', import.meta.url)),
         'reactive-md-scan': fileURLToPath(new URL('./src/scan/index.ts', import.meta.url)),
       },
       formats: ['es'], fileName: (_format, name) => `${name}.js`, cssFileName: 'reactive-md',

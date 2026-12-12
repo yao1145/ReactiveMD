@@ -1,4 +1,5 @@
 import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
+import { sourceChange } from '../source/source-change';
 
 export const RECORD_WORDS = 7;
 const MAX_RECORDS = 20_001;
@@ -22,6 +23,9 @@ interface ParserExports extends WebAssembly.Exports {
   abi_version(): number;
   record_size(): number;
   prepare_source(length: number): number;
+  prepare_edit(length: number): number;
+  parse_edit(from: number, to: number): number;
+  reused_records(): number;
   parse_document(): number;
   records(): number;
   index_source(): number;
@@ -34,12 +38,20 @@ export type Fallback = 'context' | 'fence' | 'capacity' | 'projection';
 export class WasmParser {
   private readonly api: ParserExports;
   private loaded?: string;
+  private parsed = false;
+  // Presentation and table checkpoints can advance without consulting Wasm.
+  // Retain one latest string and a bounded list of consecutive UTF-16 deltas.
+  private pending?: { text: string; changes: { from: number; to: number; insert: string }[] };
+  reusedRecords = 0;
+  transferredCodeUnits = 0;
 
   constructor(module: WebAssembly.Module) {
     const api = new WebAssembly.Instance(module).exports as ParserExports;
-    if (!(api.memory instanceof WebAssembly.Memory) || api.abi_version?.() !== 6
+    if (!(api.memory instanceof WebAssembly.Memory) || api.abi_version?.() !== 7
       || api.record_size?.() !== RECORD_WORDS * Uint32Array.BYTES_PER_ELEMENT
       || typeof api.prepare_source !== 'function' || typeof api.parse_document !== 'function'
+      || typeof api.prepare_edit !== 'function' || typeof api.parse_edit !== 'function'
+      || typeof api.reused_records !== 'function'
       || typeof api.records !== 'function' || typeof api.index_source !== 'function'
       || typeof api.prepare_forms !== 'function' || typeof api.plan_components !== 'function'
       || typeof api.component_ops !== 'function' || typeof api.lexical_index !== 'function') {
@@ -48,11 +60,44 @@ export class WasmParser {
     this.api = api;
   }
 
-  private load(source: string): void {
+  recordEdit(before: string, after: string, { from, oldTo, newTo }: ReturnType<typeof sourceChange>): void {
+    if (!this.parsed || before !== (this.pending?.text ?? this.loaded)
+      || after.length > MAX_LOCAL_DOCUMENT_LENGTH || newTo - from > 512) {
+      this.pending = undefined;
+      return;
+    }
+    const changes = this.pending?.changes ?? [];
+    const last = changes.at(-1);
+    if (last && from >= last.from && oldTo <= last.from + last.insert.length) {
+      // Coalesce typing and corrections within the current insertion.
+      last.insert = after.slice(last.from, last.from + last.insert.length + newTo - oldTo);
+      if (last.insert.length > 512) {
+        this.pending = undefined;
+        return;
+      }
+    } else {
+      if (changes.length >= 16) {
+        this.pending = undefined;
+        return;
+      }
+      changes.push({ from, to: oldTo, insert: after.slice(from, newTo) });
+    }
+    this.pending = { text: after, changes };
+  }
+
+  private load(source: string, timings?: Record<string, number>): void {
+    this.pending = undefined;
     if (this.loaded === source) return;
+    this.write(source, this.api.prepare_source(source.length), timings);
+    this.loaded = source;
+    this.parsed = false;
+  }
+
+  private write(source: string, address: number, timings?: Record<string, number>): void {
+    const start = timings ? performance.now() : 0;
     const api = this.api;
-    const address = api.prepare_source(source.length);
     if (!address) throw new Error('V3 input allocation failed');
+    this.transferredCodeUnits += source.length;
     if (nativeBuffer && source.length >= 1024) {
       const bytes = source.length * 2;
       const view = nativeBuffer.from(api.memory.buffer, address, bytes);
@@ -61,13 +106,15 @@ export class WasmParser {
       const input = new Uint16Array(api.memory.buffer, address, source.length);
       for (let i = 0; i < source.length; i++) input[i] = source.charCodeAt(i);
     }
-    this.loaded = source;
+    if (timings) timings.transferMs = (timings.transferMs ?? 0) + (performance.now() - start);
   }
 
-  index(source: string) {
-    this.load(source);
+  index(source: string, timings?: Record<string, number>) {
+    this.load(source, timings);
+    const started = timings ? performance.now() : 0;
     const count = this.api.index_source();
     if (count < 0 || count > source.length) throw new Error('Invalid V3 lexical index');
+    if (timings) timings.indexMs = performance.now() - started;
     const start = this.api.lexical_index();
     const words = new Uint32Array(this.api.memory.buffer, start, count);
     const lineStarts = [0];
@@ -97,18 +144,52 @@ export class WasmParser {
 
   clear(): void {
     this.loaded = undefined;
+    this.parsed = false;
+    this.pending = undefined;
   }
 
   /** Borrowed until the next parse. Materialize the tree before returning to the caller. */
-  parse(source: string): Uint32Array | Fallback {
+  parse(source: string, timings?: Record<string, number>): Uint32Array | Fallback {
     if (source.length > MAX_LOCAL_DOCUMENT_LENGTH) return 'capacity';
-    this.load(source);
     const api = this.api;
-    const count = api.parse_document();
+    let count: number;
+    if (this.parsed && this.loaded !== undefined && this.loaded !== source) {
+      const pending = this.pending;
+      this.pending = undefined;
+      if (pending?.text === source) {
+        // Replay sparse changes in their original coordinate spaces. A single
+        // enclosing diff would discard every checkpoint between distant edits.
+        count = -1;
+        for (const { from, to, insert } of pending.changes) {
+          this.write(insert, api.prepare_edit(insert.length), timings);
+          count = api.parse_edit(from, to);
+          if (count < 0) break;
+        }
+        if (count < 0) {
+          // The final source can be valid even if an intermediate edit was
+          // not. Rebuild from the authoritative text, never a partial arena.
+          this.loaded = undefined;
+          this.load(source, timings);
+          count = api.parse_document();
+        }
+      } else {
+        const { from, oldTo, newTo } = sourceChange(this.loaded, source);
+        this.write(source.slice(from, newTo), api.prepare_edit(newTo - from), timings);
+        count = api.parse_edit(from, oldTo);
+      }
+      this.loaded = source;
+    } else {
+      this.load(source, timings);
+      count = api.parse_document();
+    }
+    this.parsed = count >= 0;
     if (count === -1) return 'context';
     if (count === -2) return 'fence';
     if (count === -3) return 'capacity';
     if (count < 0 || count > MAX_RECORDS) throw new Error('Invalid V3 record count');
+    const reused = api.reused_records();
+    if (reused < 0 || reused > count) throw new Error('Invalid V3 checkpoint count');
+    this.reusedRecords += reused;
     // Growing the output arena can detach the input buffer.
     const start = api.records();
     return new Uint32Array(api.memory.buffer, start, count * RECORD_WORDS);

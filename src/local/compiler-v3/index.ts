@@ -3,7 +3,7 @@ import { LocalParseSession } from '../parsing/parse-session';
 import { SourceContext, type LexicalIndex } from '../source/source-context';
 import { LocalCompileSession } from '../compiler-v2/compile-session';
 import { createCompilerV2SharedSession, type InitialParser } from '../compiler-v2/compiler';
-import { editPresentation } from './live-edit';
+import { advancePresentation, editPresentation } from './live-edit';
 import { projectRevision } from './project';
 import { WasmParser, type Fallback } from './wasm';
 
@@ -35,6 +35,9 @@ export class CompilerV3Session extends LocalCompileSession {
     return patch;
   };
 
+  protected override recordEdit: WasmParser['recordEdit'] =
+    (before, after, edit) => this.parser?.recordEdit(before, after, edit);
+
   private parser?: WasmParser;
   private accepted = 0;
   private indexed = 0;
@@ -47,16 +50,25 @@ export class CompilerV3Session extends LocalCompileSession {
 
   /** Counts accepted block revisions, shared grammar indexes and rejected candidates independently. */
   get backendStats() {
-    return { accepted: this.accepted, indexed: this.indexed, presentationEdits: this.presentationEdits, fallbacks: { ...this.fallbacks } };
+    return {
+      accepted: this.accepted, indexed: this.indexed, presentationEdits: this.presentationEdits,
+      reusedRecords: this.parser?.reusedRecords ?? 0, transferredCodeUnits: this.parser?.transferredCodeUnits ?? 0,
+      fallbacks: { ...this.fallbacks },
+    };
   }
 
   private readonly initial: InitialParser = (source, options) => {
-    const records = this.parser!.parse(source);
+    const stages = this.parserTimings;
+    const start = stages ? performance.now() : 0;
+    const records = this.parser!.parse(source, stages);
+    const scanned = stages ? performance.now() : 0;
+    if (stages) stages.scanMs = scanned - start - (stages.transferMs ?? 0);
     if (typeof records === 'string') {
       this.fallbacks[records]++;
       return;
     }
     const revision = projectRevision(source, options, records);
+    if (stages) stages.projectionMs = performance.now() - scanned;
     if (!revision) {
       this.fallbacks.projection++;
       return;
@@ -73,9 +85,10 @@ export class CompilerV3Session extends LocalCompileSession {
   protected override createParser: typeof createCompilerV2SharedSession = (source, options, preview, mark) =>
     createCompilerV2SharedSession(source, options, preview, mark, {
       initial: this.initial,
+      advance: advancePresentation,
       document: () => new IndexedDocumentSession(text => {
         this.indexed++;
-        return this.parser!.index(text);
+        return this.parser!.index(text, this.parserTimings);
       }),
     });
 

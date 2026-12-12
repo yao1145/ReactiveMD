@@ -53,8 +53,10 @@
     "dev:lib": "vite build --config vite.lib.config.ts --watch",
     "build": "npm run typecheck && npm run build:lib",
     "build:compiler-v3": "cargo build --locked --release --target wasm32-unknown-unknown --manifest-path compiler-v3/Cargo.toml && node scripts/build-compiler-v3.mjs",
+    "update:compiler-v3": "npm run build:compiler-v3 -- --update-prebuilt",
     "test:compiler-v3": "npm run build:compiler-v3 && node scripts/verify-compiler-v3.mjs",
-    "build:lib": "vite build --config vite.lib.config.ts && vite build --config vite.minimal.config.ts && vite build --config vite.build.config.ts && npm run build:standalone && tsc -p tsconfig.lib.json && node scripts/finalize-declarations.mjs",
+    "test:compiler-v3:browser": "node scripts/verify-compiler-v3-browser.mjs",
+    "build:lib": "node scripts/verify-compiler-v3-artifact.mjs && vite build --config vite.lib.config.ts && vite build --config vite.minimal.config.ts && vite build --config vite.build.config.ts && npm run build:standalone && tsc -p tsconfig.lib.json && node scripts/finalize-declarations.mjs",
     "build:standalone": "vite build --config vite.standalone.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts --maxWorkers=4",
@@ -111,6 +113,15 @@
       "types": "./dist-library/types/compiler/session.d.ts",
       "import": "./dist-library/reactive-md-compiler-session.js"
     },
+    "./compiler/v3": {
+      "types": "./dist-library/types/compiler/v3.d.ts",
+      "import": "./dist-library/reactive-md-compiler-v3.js"
+    },
+    "./compiler/v3-external": {
+      "types": "./dist-library/types/compiler/v3-external.d.ts",
+      "import": "./dist-library/reactive-md-compiler-v3-external.js"
+    },
+    "./compiler/v3.wasm": "./dist-library/reactive-md-compiler-v3.wasm",
     "./scan": {
       "types": "./dist-library/types/scan/index.d.ts",
       "import": "./dist-library/reactive-md-scan.js"

@@ -5,6 +5,10 @@ import { countRootNodes, shiftNodes } from '../compilation/session/prose-edit';
 import { inheritStaticBlock, markStaticBlock } from '../compilation/static-block-identity';
 import { relocate, relocateDocument } from '../compiler-v2/document-edit';
 import type { CompilerV2Result } from '../compiler-v2/compiler';
+import type { SyntaxRevision } from '../compiler-v2/revision';
+import { locateSequence } from '../compiler-v2/sequence';
+import { shiftNodes as shiftSyntax, type GreenNode } from '../compiler-v2/syntax';
+import { replaceSpan } from '../compiler-v2/table-edit';
 import { createHeadingAnchors } from '../parsing/heading-anchors';
 import type { sourceChange } from '../source/source-change';
 import { walkLocalNodes } from '../source/source-context';
@@ -176,12 +180,40 @@ function hasPresentationLabel(doc: LocalDocument, node: LocalNode): boolean {
   });
 }
 
-/** Publish a path copy only for value-only changes in the final
- * grammar. The parser stays at its last real revision until the next
- * structural/semantic edit, which is rebased on that source. */
+/** Mirror a validated literal or label in the authored tree. Never copy
+ * runtime defaults, normalized attributes or binding IDs into syntax. */
+export function advancePresentation(revision: SyntaxRevision, leaf: LocalNode, delta: number): SyntaxRevision | undefined {
+  const span = locateSequence(revision.tree, leaf.range.start);
+  if (!span?.item.node) return;
+  const start = leaf.range.start - span.start;
+  const end = leaf.range.end - span.start - delta;
+  function update(node: GreenNode): GreenNode | undefined {
+    if (node.tableBody || node.from > start || node.to < end) return;
+    const to = node.to + delta;
+    if (node.from === start && node.to === end && node.type === leaf.type) {
+      if (node.type === 'text') return { ...node, to, value: leaf.value };
+      if (node.componentLeaf && node.name === leaf.name && node.attrs?.label && leaf.attrs?.label) {
+        return { ...node, to, attrs: { ...node.attrs, label: leaf.attrs.label } };
+      }
+    }
+    if (!node.children) return;
+    const index = node.children.findIndex(child => child.from <= start && child.to >= end);
+    if (index < 0) return;
+    const updated = update(node.children[index]);
+    if (!updated) return;
+    const children = [...node.children.slice(0, index), updated, ...shiftSyntax(node.children.slice(index + 1), delta)];
+    return { ...node, to, children };
+  }
+  const node = update(span.item.node);
+  if (!node) return;
+  const replacement = { ...span.item, node, width: span.item.width + delta };
+  return { ...revision, tree: replaceSpan(revision.tree, span.index, replacement) };
+}
+
+/** Publish a path copy only for value-only changes in the final grammar. */
 export function editPresentation(
   previous: LocalCompileResult, source: string, change: Change, blocks: number, profile: boolean,
-): (CompilerV2Result & { sharedNodes?: number }) | undefined {
+): (CompilerV2Result & { sharedNodes?: number; leaf: LocalNode }) | undefined {
   // Stay within the conservative work envelope of a projected default
   // document. Custom budgets and recovery modes use the ordinary parser.
   if (!previous.ok || previous.diagnostics.length || previous.recoveries?.length || previous.transientDiagnostics?.length
@@ -222,6 +254,7 @@ export function editPresentation(
     next = styledWord(depth ? path.slice(depth) : path, source, before, change);
   }
   if (!next) return;
+  const changedLeaf = next;
   const previousLayout = layouts.get(doc.nodes);
   const layout = previousLayout?.leaf === leaf.id ? previousLayout : undefined;
   const restore = delta && layout?.width === next.range.end - next.range.start ? layout : undefined;
@@ -281,7 +314,7 @@ export function editPresentation(
     sharedNodes = shared;
   }
   return {
-    supported: true, result: { ...previous, document }, sharedNodes,
+    supported: true, result: { ...previous, document }, sharedNodes, leaf: changedLeaf,
     work: { semantics: 'reused', reparsedFrom: leaf.range.start, reparsedTo: leaf.range.end + delta,
       scannedCodeUnits: leaf.range.end + delta - leaf.range.start, parsedSpans: 1, reusedSpans: Math.max(0, blocks - 1) },
   };

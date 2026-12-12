@@ -4,6 +4,8 @@ import type { SemanticCacheStats } from '../compiler-services';
 import type { SemanticTaskStats } from './semantic-graph';
 
 export interface LocalIncrementalStats {
+  /** Selected compiler for workers that support backend selection. */
+  backend?: 'v2' | 'v3';
   mode: 'full' | 'incremental' | 'cached' | 'streaming';
   totalBlocks: number;
   compiledBlocks: number;
@@ -28,6 +30,8 @@ export interface LocalWorkerCompileSession {
   compile(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult;
   /** Compiler-owned persistent result; internal callers treat it as read-only. */
   compileShared?(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase, collectPerformance?: boolean): LocalCompileResult;
+  /** Resolves before the first full request can use an asynchronous backend. */
+  readonly ready?: Promise<void>;
   /** False for sessions that do not need any background index preparation. */
   readonly hasPendingPreparation?: boolean;
   prepareAsync?(

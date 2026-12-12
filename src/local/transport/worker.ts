@@ -95,6 +95,8 @@ export interface LocalCompilePatchRequest {
 export type LocalCompileWorkerRequest = LocalCompileRequest | LocalCompilePatchRequest;
 
 export interface LocalCompileWorkerMetrics {
+  backend?: 'v2' | 'v3';
+  fallbackReason?: string;
   /** Trusted artifact load and verification, never a compilation sample. */
   precompiledMs?: number;
   parseMs?: number;

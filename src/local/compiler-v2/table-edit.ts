@@ -4,7 +4,7 @@ import { concatSequence, locateSequence, sequenceOf, sizeOfSequence, splitSequen
 import type { SourceText } from './source-text';
 import { syntaxFacts, type GreenBlock, type GreenNode } from './syntax';
 
-function replaceSpan(tree: Sequence<GreenBlock>, index: number, replacement: GreenBlock): Sequence<GreenBlock> {
+export function replaceSpan(tree: Sequence<GreenBlock>, index: number, replacement: GreenBlock): Sequence<GreenBlock> {
   const [before, rest] = splitSequence(tree, index);
   const [, after] = splitSequence(rest, 1);
   return concatSequence(concatSequence(before, sequenceOf([replacement], span => span.width)), after);
@@ -38,6 +38,9 @@ export function editTableRow(
   if (width <= 0 || end <= rowStart) return;
   const text = source.slice(rowStart, end);
   if (/[\r\n]/.test(text)) return;
+  // A row is parsed without the surrounding definition index. Resolve
+  // possible reference links through the normal document path instead.
+  if (previous.hasDocumentReferences && text.includes('[')) return;
   let next: GreenBlock | undefined;
   try {
     next = parseTableDataRow({ from: rowStart, end, next: rowStart + width, text }, body.columns, options);
@@ -62,6 +65,7 @@ export function editTableRow(
     node, width: outer.item.width + delta, ...syntaxFacts(node),
   };
   return {
+    ...(previous.hasDocumentReferences && { hasDocumentReferences: true as const }),
     tree: replaceSpan(previous.tree, outer.index, replacement),
     syntaxNodes: previous.syntaxNodes - outer.item.syntaxNodes + replacement.syntaxNodes,
     lexicalSpans: previous.lexicalSpans - Number(outer.item.hasLexical) + Number(replacement.hasLexical),

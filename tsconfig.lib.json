@@ -41,6 +41,8 @@
     "src/compiler/index.ts",
     "src/compiler/standard.ts",
     "src/compiler/session.ts",
+    "src/compiler/v3.ts",
+    "src/compiler/v3-external.ts",
     "src/scan/index.ts"
   ]
 }

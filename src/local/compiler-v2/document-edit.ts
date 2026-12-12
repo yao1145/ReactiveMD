@@ -174,7 +174,7 @@ function reconcile(
   const { id: _newId, range: newRange, children: newChildren, ...newFields } = after;
   const valueCanChange = previous && (before.type === 'text' || before.type === 'code' || before.type === 'inlineCode'
     || semantic && (before.type === 'interpolation' || before.type === 'rawBody'));
-  const attrsCanChange = previous && semantic && before.type === 'component'
+  const attrsCanChange = previous && semantic && (before.type === 'component' || before.type === 'hostComponent')
     && sameField(Object.keys(before.attrs ?? {}).sort(), Object.keys(after.attrs ?? {}).sort());
   const keys = Object.keys(oldFields) as Array<keyof typeof oldFields>;
   if (keys.length !== Object.keys(newFields).length
@@ -300,7 +300,8 @@ function editBlock(
   nodes: LocalNode[], before: string, source: string, edit: SourceEdit, parse: (source: string) => ParsedLocal,
   semantic: boolean,
 ): PatchedBlock | undefined {
-  const index = nodes.findIndex(node => (editableRoots.has(node.type) || semantic && node.type === 'component')
+  const index = nodes.findIndex(node => (editableRoots.has(node.type)
+    || semantic && (node.type === 'component' || node.type === 'hostComponent'))
     && node.id.startsWith('local-')
     && node.range.start <= edit.from && node.range.end >= edit.to);
   if (index === -1) return;
@@ -341,7 +342,7 @@ function editBlock(
       || edit.to - start > Math.max(oldText.lastIndexOf('\n'), oldText.lastIndexOf('\r'))) return;
   } else {
     const explicitQuote = root.type === 'blockquote' && oldText.split(/\r\n?|\n/).every(line => /^ {0,3}>/.test(line));
-    const boundary = root.type === 'component' || explicitQuote ? wholeLine : isolated;
+    const boundary = root.type === 'component' || root.type === 'hostComponent' || explicitQuote ? wholeLine : isolated;
     if (containsContextualSyntax(oldText, root, semantic)
       || !boundary(before, start, end) || !boundary(source, start, nextEnd)) return;
   }
