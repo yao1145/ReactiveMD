@@ -176,7 +176,7 @@ describe('flat full frames', () => {
 /* ------------------------------------------------------------------ */
 
 describe('loose sessions', () => {
-  it('uses the complete reference compile when a loose revision changes paragraph structure', () => {
+  it('reuses an unaffected paragraph in a clean loose revision', () => {
     const session = createLocalCompileSession();
     const options: LocalCompileOptions = { strict: false };
     let source = 'first\n\nsecond **bold**';
@@ -185,7 +185,8 @@ describe('loose sessions', () => {
 
     source = 'first\n\nsecond **bold** edited';
     expect(session.compile(source, options)).toEqual(compileLocal(source, options));
-    expect(session.stats.mode).toBe('full');
+    expect(session.stats).toMatchObject({ mode: 'incremental', reusedBlocks: 1 });
+    expect(session.stats.compiledCharacters).toBeLessThan(source.length);
     session.dispose();
   });
 

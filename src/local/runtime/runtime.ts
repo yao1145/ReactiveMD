@@ -47,6 +47,7 @@ import { evaluateComputations } from '../evaluation/computations';
 import { diagnosticEnglish, localDiagnosticDetails } from '../configuration/diagnostics';
 import {
   boundLocalDiagnosticMessage,
+  localLineStarts,
   LOCAL_VALIDATION_EXPRESSION_CODE,
   LOCAL_VALIDATION_FAILED_CODE,
   LOCAL_VALIDATION_FALLBACK_MESSAGE,
@@ -656,6 +657,15 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       return adoptPresentation(next, notify);
     }
     if (samePresentationRevision(core.document, next)) {
+      // Only coordinates can change in the retained metadata. Keep compiled
+      // expressions and refresh the source locations used by diagnostics.
+      if (next.computations) core.computationMetadata = next.computations;
+      if (core.validationRules.length && next.validations) {
+        core.validationLineStarts = localLineStarts(next.source);
+        core.validationRules = core.validationRules.map((item, index) => ({
+          ...item, rule: next.validations![index],
+        }));
+      }
       // Shared snapshots keep identity for untouched roots. Their entries
       // (including descendants) are already current in the runtime index.
       const previous = core.document.nodes;
@@ -663,7 +673,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
         const root = next.nodes[i];
         if (root === previous[i]) continue;
         core.nodeIndex.set(root.id, root);
-        if (root.children) for (const child of walkLocalNodes(root.children)) core.nodeIndex.set(child.id, child);
+        if (root.children?.length) for (const child of walkLocalNodes(root.children)) core.nodeIndex.set(child.id, child);
       }
       for (const nodes of core.controls.values()) {
         for (let index = 0; index < nodes.length; index++) {
