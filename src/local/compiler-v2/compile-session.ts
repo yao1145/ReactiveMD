@@ -19,8 +19,6 @@ interface Snapshot {
   blocks: number;
 }
 
-let defaultKey: string | undefined;
-
 const emptyStats: LocalIncrementalStats = {
   mode: 'full', totalBlocks: 0, compiledBlocks: 0, reusedBlocks: 0, compiledCharacters: 0,
 };
@@ -145,7 +143,8 @@ export class LocalCompileSession implements LocalWorkerCompileSession {
       else {
         const edit = sourceChange(snapshot.source, source);
         const patch = this.editPresentation && !isStreaming && !observer && previous
-          && (adjusted === undefined || key === (defaultKey ??= localCompileOptionsKey()))
+          && adjusted?.strict !== false && adjusted?.limits === undefined
+          && adjusted?.embedding === undefined && adjusted?.hostComponents === undefined
           ? this.editPresentation(previous, source, edit, snapshot.blocks, collectPerformance) : undefined;
         if (patch) {
           snapshot.parserSource ??= snapshot.source;

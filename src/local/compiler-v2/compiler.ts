@@ -149,9 +149,12 @@ function createSession(
     && checked.componentByName.get('number') === getLocalComponentDefinition('number');
   const recovering = preview === 'streaming' || !!preview && checked.ok && !checked.strict;
   const fragmentOptions = preview === 'streaming' ? readLocalCompileOptions({ ...options, sourcePhase: 'streaming' }) : checked;
-  const canEditDocument = retain && checked.ok && fragmentOptions.ok
-    && options?.observer === undefined && options?.embedding === undefined && options?.config === undefined
+  const canProjectDocument = retain && checked.ok && fragmentOptions.ok
+    && options?.observer === undefined && options?.embedding === undefined
     && options?.hostComponents === undefined && options?.limits === undefined;
+  // The initial parser sees the validated registry. Document splices have
+  // narrower assumptions about the structure of component subtrees.
+  const canEditDocument = canProjectDocument && options?.config === undefined;
 
   function publishControls(result: NonNullable<typeof retainedControls>, work: SyntaxWork & { semanticTasks?: SemanticTaskStats }, semantics: 'evaluated' | 'reused'): CompilerV2Result {
     retainedControls = result;
@@ -299,7 +302,7 @@ function createSession(
         // A failed document patch or a changed reference registry requires
         // a full parse. Re-enter the V3 backend when there are no reusable
         // checkpoints instead of rebuilding the entire Markdown tree in JS.
-        const candidate = backend && canEditDocument && checked.strict && !previous
+        const candidate = backend && canProjectDocument && checked.strict && !previous
           ? backend.initial(source.toString(), blockOptions) : undefined;
         if (candidate && 'nodes' in candidate) {
           mark?.('checkpointMs');

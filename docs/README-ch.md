@@ -71,6 +71,7 @@
 | 组件插件开发契约 | [中文](development/component-development-reference-ch.md) |
 | 组件协议 | [中文](development/component-protocol-ch.md) |
 | 性能 | [优化历史与当前复测总览](development/performance-overview-ch.md) |
+| V3 编译器 | [Rust/Wasm 设计与实验](development/rust-compiler-v3-ch.md) · [下一阶段规划](development/compiler-v3-next-ch.md) |
 | 发布流程 | [中文](../CONTRIBUTING-ch.md#发布流程) |
 | local 模块目录与归属 | [中文](development/local-module-layout-ch.md) |
 

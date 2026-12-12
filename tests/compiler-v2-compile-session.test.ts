@@ -41,6 +41,16 @@ const source = [
 const edited = source.replace('Current headcount: {{ people }}.', 'The current headcount is {{ people }}.');
 
 describe('compiler V2 worker session', () => {
+  it.each(['\n', '\r\n'])('keeps indented code context when editing across a blank line (%j)', newline => {
+    const session = createCompilerV2CompileSession();
+    const prefix = '    code' + newline.repeat(2);
+    for (const tail of ['', '2', '2.', '2. ', '2. x', '1. x', '2) x', '    next', '2) x', 'Text']) {
+      const text = prefix + tail;
+      expect(session.compileShared(text), JSON.stringify(text)).toStrictEqual(freshResult(text));
+    }
+    session.dispose();
+  });
+
   it('retains reference IDs outside a structural edit and rechecks a changed definition', () => {
     const session = createCompilerV2CompileSession();
     const initial = '[Link][docs]\n\nFirst paragraph\n\n[docs]: https://example.org/docs';

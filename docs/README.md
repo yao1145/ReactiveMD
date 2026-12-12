@@ -72,6 +72,7 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 | Component protocol | [English](development/component-protocol-en.md) |
 | Local module layout | [English](development/local-module-layout-en.md) |
 | Performance | [English](development/performance-overview-en.md) |
+| V3 compiler (Chinese) | [Rust/Wasm design and benchmarks](development/rust-compiler-v3-ch.md) · [Next steps](development/compiler-v3-next-ch.md) |
 | Publishing | [English](../CONTRIBUTING.md#releasing) |
 
 ## Releases

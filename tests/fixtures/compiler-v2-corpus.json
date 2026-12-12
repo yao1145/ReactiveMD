@@ -20,6 +20,21 @@
       "required": true
     },
     {
+      "name": "ordered marker after indented code",
+      "source": "    x\n2) x",
+      "ok": true
+    },
+    {
+      "name": "ordered marker after a blank following indented code",
+      "source": "    code\n\n2. x",
+      "ok": true
+    },
+    {
+      "name": "ordered marker after a literal bullet in indented code",
+      "source": "    - x\n2) x",
+      "ok": true
+    },
+    {
       "name": "thematic rule",
       "source": "Before.\n\n---\n\nAfter.",
       "ok": true,

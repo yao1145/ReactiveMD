@@ -436,6 +436,10 @@ export function editDocumentSyntax(
     start: patch.start, end: patch.end, spans: 1 };
 }
 
+function isIndentedCode(node: LocalNode | undefined, source: string): boolean {
+  return node?.type === 'code' && !/^ {0,3}[\x60~]/.test(source.slice(node.range.start, node.range.start + 4));
+}
+
 // Restart at an unchanged blank line, outside every top-level container.
 // Include both neighbours when an edit consumes the separator between them.
 function editWindow(
@@ -478,6 +482,9 @@ function editWindow(
   let last = first;
   while (last < nodes.length && nodes[last].range.start < end) last++;
   if (nodes[first]?.range.start < start || nodes[last - 1]?.range.end > end) return;
+  // A blank line does not isolate an indented code continuation or a
+  // following list marker. Keep both sides in the document grammar.
+  if (isIndentedCode(nodes[first - 1], before) || isIndentedCode(nodes[last], before)) return;
   const oldText = before.slice(start, end);
   const newText = source.slice(start, end + delta);
   // References, unclosed fences and raw blocks can affect distant Markdown.
@@ -495,6 +502,7 @@ function editWindow(
   if (old.diagnostics.length || old.recoveries?.length || old.nodes.length !== last - first
     || old.nodes.some((node, index) => !reconcile(nodes[first + index], node, start, undefined, true))) return;
   const next = parse(newText);
+  if (last < nodes.length && (isIndentedCode(nodes[last - 1], before) || isIndentedCode(next.nodes.at(-1), newText))) return;
   if (next.diagnostics.some(item => item.code !== 'local.attribute' || item.range.end >= newText.length)
     || next.recoveries?.length || next.versionDeclaration || next.themeRange
     || old.regionNodes === undefined || next.regionNodes === undefined

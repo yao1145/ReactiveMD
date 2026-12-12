@@ -23,6 +23,13 @@ const inlineHtml = new Map([
   ['sub', 'sub'], ['sup', 'sup'], ['mark', 'mark'], ['span', 'span'], ['u', 'underline'],
 ]);
 
+/** Preserve external component identity through the shared IR lowering. */
+export function componentKind(options: BlockOptions, name: string, form: 'leaf' | 'container' | 'inline') {
+  return options.externalNames.has(name)
+    ? { type: 'hostComponent' as const, hostForm: form }
+    : { type: 'component' as const };
+}
+
 function nativeInline(text: string, at: number, tag: ComponentTag, options: InlineOptions): GreenNode | undefined {
   if (options.components.has(tag.name) || options.externalNames.has(tag.name) || Object.keys(tag.attrs).length) return;
   if (tag.name === 'br') return { type: 'break', from: at, to: at + tag.end, lexical: true, attrs: tag.attrs };
@@ -81,7 +88,8 @@ function paired(text: string, at: number, tag: ComponentTag, options: InlineOpti
   const children = inline || !body.length ? body : [
     { type: 'paragraph' as const, from: start, to: closeAt, children: body },
   ];
-  const node: GreenNode = { type: 'component', name: tag.name, attrs: tag.attrs, lexical: true,
+  const node: GreenNode = { ...componentKind(options, tag.name, inline ? 'inline' : 'container'),
+    name: tag.name, attrs: tag.attrs, lexical: true,
     from: at, to: closeAt + closeLength, children, discardedParagraph: inline && children.length > 0 };
   return node;
 }

@@ -7,7 +7,7 @@ import { coldLowering, type ColdSyntaxFacts } from './lower';
 import { lowerSyntax, syntaxFacts, type GreenBlock, type GreenNode } from '../compiler-v2/syntax';
 import type { LocalNode } from '../types';
 import type { ParsedLocal } from '../compiler-v2/document-parser';
-import { inlineComponents, readHeader, shiftFresh, singleLineComponent, type Prologue } from './tags';
+import { componentKind, inlineComponents, readHeader, shiftFresh, singleLineComponent, type Prologue } from './tags';
 import { plannedNodes } from './planned';
 import { RECORD_WORDS } from './wasm';
 
@@ -257,7 +257,7 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
                   && source.startsWith('</' + stack.at(-1)!.name + '>', next))))) return;
               const children = inline ? content : [{ type: 'paragraph' as const, from: tagEnd - base,
                 to: closeAt - base, children: content }];
-              const pair: GreenNode = { type: 'component', name, attrs, from, to, lexical: true,
+              const pair: GreenNode = { ...componentKind(options, name, schema.form), name, attrs, from, to, lexical: true,
                 discardedParagraph: inline, children };
               node = inline ? { type: 'paragraph', from, to, children: [pair] } : pair;
               break;
@@ -269,6 +269,10 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
           ? opening : undefined;
         if (!tag || (tag.name === 'br' && !tag.closing && !options.components.has(tag.name))) {
           if (hasDocumentReferences && line.includes('[')) return;
+          // A line-leading host tag can end a block before the rest of the
+          // line, even for an inline manifest. Only project an exact pair.
+          if (opening && options.externalNames.has(opening.name)
+            && options.components.get(opening.name)?.form === 'inline') return;
           let paired = singleLineComponent(line, inline, opening);
           if (!paired) {
             const children = inlineComponents(line.replace(/[ \t]+$/, ''), inline);
@@ -283,18 +287,17 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
           node = from ? shiftFresh([paired], from)[0] : paired;
           break;
         }
-        if (options.externalNames.has(tag.name)) return;
         const schema = options.components.get(tag.name);
         const macros = header.versionDeclaration?.features?.includes('macros');
         if (tag.closing) {
           const frame = stack.pop();
           if (!frame || frame.name !== tag.name) return;
-          node = { type: 'component', name: frame.name, attrs: frame.attrs, lexical: true,
+          node = { ...componentKind(options, frame.name, 'container'), name: frame.name, attrs: frame.attrs, lexical: true,
             from: frame.from, to: from + tag.end, children: frame.children };
         } else if (tag.name === 'hr' && !schema && !Object.keys(tag.attrs).length) {
           node = { type: 'thematicBreak', from, to: from + tag.end, attrs: tag.attrs, lexical: true };
         } else if (schema?.form === 'leaf' || macros && tag.name === 'use') {
-          node = { type: 'component', name: tag.name, attrs: tag.attrs, lexical: true, componentLeaf: true,
+          node = { ...componentKind(options, tag.name, 'leaf'), name: tag.name, attrs: tag.attrs, lexical: true, componentLeaf: true,
             from, to: from + tag.end, children: [] };
         } else if (!tag.selfClosing && (schema?.form === 'container' && schema.structure.rule !== 'raw-body'
           || macros && tag.name === 'macro')) {

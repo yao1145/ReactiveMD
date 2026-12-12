@@ -543,7 +543,9 @@ fn indented_code(source: &[u16], first: Line) -> Result<Record> {
                 return Err(Fallback::Context);
             }
             if !text.starts_with(&[32; 4]) {
-                if space(text[0]) {
+                // Even across blank lines, an item marker after indented code
+                // can be paragraph text. Let the document grammar decide.
+                if space(text[0]) || item_marker(text).is_some() {
                     return Err(Fallback::Context);
                 }
                 break;

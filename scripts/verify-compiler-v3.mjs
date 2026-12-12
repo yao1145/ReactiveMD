@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { compileColdV3 } from '../artifacts/compiler-v3/compiler-v3-cold.js';
 import { createLocalCompileSession } from '../artifacts/compiler-v3/compiler-v2.js';
 import { createCompilerV3Session } from '../artifacts/compiler-v3/compiler-v3.js';
+import { readLocalCompileOptions } from '../artifacts/compiler-v3/assembly.js';
 
 const binary = readFileSync(new URL('../artifacts/compiler-v3/compiler-v3.wasm', import.meta.url));
 const wasm = new WebAssembly.Module(binary);
@@ -310,6 +311,19 @@ for (const file of [...documents(join(root, 'examples')), join(root, 'tests/brow
 console.log('Example documents:', examples);
 console.log('Examples using the shared grammar:', sharedExamples);
 
+// Exercise every ordered pair: the left line can change the meaning of
+// a marker, even when the right line parses independently at the root.
+const adjacentLines = [
+  'a', 'x\u0000b', '\ufeff# T', '## t\t###', '##### ###', '## a   ###  ', 'a\t', 'b  ', '|  |', '==',
+  '-', '+  ', '~', '1.', '2) x', '<br>', '<!-- x -->', '<panel>', '</panel>', '  # h',
+  '    x', '[x]: /u', '[x]', '> x', '>> x', 'a ***b***', '---', '===', '{{1}}', 'a\u00a0',
+  'a\v', '1. item', '- [x] foo', '<div>', '</div>', '>', 'a [b](url)', '- x', '    - x', '~~x~~',
+  '\t# title', '\t', '***', ' a ', '\\', '____', '\u3000中文', '~~~', 'a | b', '--- | ---',
+];
+for (const left of adjacentLines) {
+  for (const right of adjacentLines) await compare(left + '\n' + right);
+}
+
 // Combine adjacent blocks, including contexts where a new line can change
 // the shape of the preceding paragraph.
 let seed = 52103;
@@ -412,7 +426,143 @@ function checkEdits(changes, options, phase = 'final') {
   }
 }
 
+// Rehydrate a serialized registry through the ordinary config reader.
+// This also exercises migration from v1 without requiring a published SDK.
+{
+  const rating = {
+    id: 'example/rating', name: 'rating', version: '1.0.0', protocol: 'reactive-md-component/v1',
+    form: 'leaf', props: { label: { kind: 'string', required: true }, max: { kind: 'number', min: 1, max: 10 },
+      locked: { kind: 'boolean', dynamic: true, default: false } },
+    bindings: { value: { kind: 'number', family: 'number', bind: 'bind', initial: 'initial',
+      initialRule: 'nearest-zero', constraints: { max: { prop: 'max' } } } },
+    structure: { rule: 'none' }, capabilities: { interactive: true, static: true, ssr: true, offline: true },
+  };
+  const note = {
+    id: 'example/note', name: 'note', version: '1.0.0', protocol: rating.protocol, form: 'container',
+    props: { title: { kind: 'string' }, tone: { kind: 'enum', enum: ['info', 'warn'] },
+      disabled: { kind: 'boolean', dynamic: true } },
+    structure: { rule: 'any' }, capabilities: rating.capabilities,
+  };
+  function pluginOptions(...components) {
+    const snapshot = readLocalCompileOptions({ config: { protocol: 'reactive-md-config/v1', components } });
+    assert.ok(snapshot.ok, snapshot.message);
+    const checked = readLocalCompileOptions({ config: structuredClone(snapshot.config) });
+    assert.ok(checked.ok, checked.message);
+    return { config: checked.config, strict: true, markdownBreaks: true };
+  }
+  const options = pluginOptions(rating, note);
+  const input = '<rating bind="score" label="Score" max="5" initial="3">';
+  const first = '# Rating\n\nIntroduction\n\n' + input + '\n\nResult {{ score }}';
+  const label = first.replace('Score', 'Stars');
+  const invalid = label.replace('bind="score"', 'bind="stars"');
+  const nested = '<note title="Info">\n' + first + '\n</note>';
+  await compare(first, 'accepted', options);
+  await compare(nested, 'accepted', options);
+  await compare('<note title="Info">Hello</note>', 'accepted', options);
+  await compare(nested.replace('</note>', ''), 'projection', options);
+  const chip = { ...note, name: 'chip', id: 'example/chip', form: 'inline' };
+  const inline = pluginOptions(chip);
+  await compare('<chip>word</chip>', 'accepted', inline);
+  for (const tail of [' z', '  ', '<chip>again</chip>']) {
+    await compare('<chip>word</chip>' + tail, 'projection', inline);
+  }
+  const raw = pluginOptions({ ...note, structure: { rule: 'raw-body' } });
+  await compare('<note>\n{{ missing }}\n</note>', 'projection', raw);
+  const registry = pluginOptions(rating, note, chip, {
+    ...note, name: 'verbatim', id: 'example/verbatim', structure: { rule: 'raw-body' },
+  });
+  const bodies = [
+    '<chip>word</chip>', 'x <chip>word</chip> z', '<chip>word</chip> z', '<chip>**word**</chip>',
+    '<chip></chip>', '<chip>\nword\n</chip>', '<note title="Title">abc</note>', '<note title="Title">a  </note>',
+    '<note title="Title"></note>', '<note title="Title">**word**</note>', '<note title="Title">\nvalue\n</note>',
+    '<note title="Title">\n<chip>word</chip>\n</note>', '<rating bind="z" label="Value">',
+    '<rating bind="z" label="Value"/>', '<rating>', '<rating></rating>',
+    '<verbatim>\n{{ nope }}\n</verbatim>', '<verbatim>Body</verbatim>',
+  ];
+  for (const markdownBreaks of [true, false]) {
+    const settings = { ...registry, markdownBreaks };
+    for (const prefix of ['', 'a\n', 'a\n\n', '<!-- comment -->\n\n', '> ', '- ', '<note title="A">\n']) {
+      for (const suffix of ['', '\nnext', '\n\nMore', '\n</note>']) {
+        for (const body of bodies) await compare(prefix + body + suffix, undefined, settings, 'final');
+      }
+    }
+  }
+  await compare(first, 'bypass', { ...options, limits: { maxSyntaxNodes: 3 } });
+  await compare(first, 'bypass', { ...options, strict: false }, 'final');
+  assert.equal(checkEdits([first, label, invalid, label, first.replace('max="5"', 'max="7"')], options), 1);
+  assert.equal(checkEdits([first, first.replace('Introduction', 'New text')], options), 1);
+  assert.equal(checkEdits([first, label], { ...options, strict: false }), 0);
+  assert.equal(checkEdits([first, label], { ...options, limits: { maxSyntaxNodes: 100 } }), 0);
+  assert.equal(checkEdits([first, label], options, 'streaming'), 0);
+  const demo = { ...options, enableCss: true, enableJavaScript: false, enableExtendedHtml: false };
+  const sample = readFileSync(join(root, 'examples/component-package/sample/document.reactive.md'), 'utf8');
+  assert.ok(reference.compile(sample, demo, 'final').ok, 'component package fixture');
+  for (const newline of ['\n', '\r\n']) {
+    const start = sample.replace(/\r?\n/g, newline);
+    const trace = [start];
+    function edit(from, to) {
+      const next = trace.at(-1).replace(from, to);
+      assert.notEqual(next, trace.at(-1), from);
+      trace.push(next);
+    }
+    let title = 'Component package sample';
+    for (const char of '你好连续编辑🎯') {
+      edit(title, title + char);
+      title += char;
+    }
+    edit('🎯', '焦点');
+    edit('Current score', '当前评分');
+    edit('当前评分', '当前得分');
+    edit('label="Score"', 'label="满意度"');
+    edit('max="5"', 'max="7"');
+    edit('{{ score }}', '{{ missing }}');
+    edit('{{ missing }}', '{{ score * 2 }}');
+    edit('</note>', '');
+    trace.push(trace.at(-2), start);
+    assert.equal(checkEdits(trace, demo), 11, 'nested plugin presentation edits');
+  }
+  const prose = nested.replace('Introduction', '笔记正文');
+  assert.equal(checkEdits([nested, prose, prose.replace('笔记正文', '**加粗**')], demo), 1);
+  const styled = nested.replace('Introduction', 'Before **word** after');
+  assert.equal(checkEdits([styled, styled.replace('word', '加粗')], demo), 1);
+  assert.equal(checkEdits([sample, sample.replace('Current score: ', 'Current score:')], demo), 0);
+  assert.equal(checkEdits([sample, sample.replace('Current score: ', '2. ')], demo), 0);
+  assert.equal(checkEdits([nested, nested.replace('Introduction', '# Heading')], demo), 0);
+  assert.equal(checkEdits([nested, nested.replace('Rating', 'Heading')], demo), 0);
+  assert.equal(checkEdits([nested, nested.replace('Introduction', '2. item')], demo), 0);
+  const constrained = pluginOptions({ ...rating, props: { ...rating.props,
+    label: { kind: 'string', pattern: '^Score$' } } });
+  assert.equal(checkEdits([first, label, first], constrained), 0);
+  const navigation = pluginOptions({
+    ...note, name: 'nav-link', id: 'example/nav-link', form: 'leaf', structure: { rule: 'none' },
+    props: { dest: { kind: 'string', required: true, static: true } },
+    rules: [{ kind: 'navigation', target: 'dest' }],
+  }, {
+    ...note, name: 'bookmark', id: 'example/bookmark', form: 'leaf', structure: { rule: 'none' },
+    props: { slug: { kind: 'string', required: true, static: true } },
+    rules: [{ kind: 'anchor', id: 'slug' }],
+  });
+  const link = '# Intro\n\n<nav-link dest="intro">';
+  checkEdits([link, link.replace('Intro', 'Other'), link], navigation);
+  const bookmark = '# Intro\n\n<bookmark slug="other">';
+  checkEdits([bookmark, bookmark.replace('Intro', 'Other'), bookmark], navigation);
+  session.clear();
+  for (const config of [options, constrained, pluginOptions(note), options]) {
+    reference.clear();
+    const expected = reference.compileShared(label, config);
+    assert.deepStrictEqual(session.compileShared(label, config), expected);
+    assert.equal(expected.diagnostics.length === 0, config === options);
+    comparisons++;
+  }
+}
+
 for (const newline of ['\n', '\r\n']) {
+  const prefix = '    code' + newline.repeat(2);
+  await compare(prefix + '2. x', 'context');
+  await compare('    x' + newline + '2) x', 'context');
+  await compare(prefix + 'Plain text', 'accepted');
+  checkEdits(['', '2', '2.', '2. ', '2. x', '1. x', '2) x', '    next', '2) x', 'Text']
+    .map(tail => prefix + tail));
   const source = [
     '# Budget {{ n }}', '', '<panel title="Head">', '', '<slider bind="n" label="Gain" initial="3" min="0" max="10">',
     '', '</panel>', '', 'One', '', 'Two', '', '[go][link]', '', '[link]: /a',

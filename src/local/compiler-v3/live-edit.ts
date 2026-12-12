@@ -39,12 +39,14 @@ const layouts = new WeakMap<LocalNode[], Layout>();
 
 /** Only accept unescaped, single-line literal text. Keep delimiters,
  * whitespace boundaries and all expression/markup tokens outside the edit. */
-function replaceText(node: LocalNode, before: string, source: string, change: Change): LocalNode | undefined {
+function replaceText(
+  node: LocalNode, before: string, source: string, change: Change, accepts = literal,
+): LocalNode | undefined {
   const { start, end } = node.range;
   if (node.type !== 'text' || !node.value || node.value.length > 4096 || node.value !== before.slice(start, end)
-    || !literal(node.value)) return;
+    || !accepts(node.value)) return;
   const value = source.slice(start, end + change.delta);
-  if (!literal(value) || value.startsWith(' ') !== node.value.startsWith(' ')
+  if (!accepts(value) || value.startsWith(' ') !== node.value.startsWith(' ')
     || value.endsWith(' ') !== node.value.endsWith(' ') || !value.trim()) return;
   return { ...node, value, range: { start, end: end + change.delta } };
 }
@@ -59,19 +61,31 @@ const indexes = new WeakMap<LocalNode[], Navigation>();
 /** Preserve canonical ordering and suffix allocation for duplicate slugs.
  * Only heading leaves can affect navigation on this presentation path. */
 function validNavigation(before: LocalDocument, after: LocalDocument, root: LocalNode, replacement: LocalNode): boolean {
-  if (!before.componentDefinitions?.some(d => d.rules?.some(r => r.kind === 'anchor' || r.kind === 'navigation'))) return true;
   let index = indexes.get(before.nodes);
   if (!index) {
+    const navigation = new Map<string, { anchor?: string; target?: string }>();
+    for (const definition of before.componentDefinitions ?? []) {
+      const anchor = definition.rules?.find(rule => rule.kind === 'anchor')?.id;
+      const target = definition.rules?.find(rule => rule.kind === 'navigation')?.target;
+      if (anchor || target) navigation.set(definition.name, { anchor, target });
+    }
+    if (!navigation.size) return true;
     index = { explicit: new Set(), targets: [], candidates: [] };
     for (const node of walkLocalNodes(before.nodes)) {
-      if (node.type !== 'component') {
+      if (node.type !== 'component' && node.type !== 'hostComponent') {
         if (node.type === 'heading' || node.attrs?.id) index.candidates.push(node);
-      } else if (node.name === 'anchor') {
-        if (!node.attrs?.id) return false;
-        index.explicit.add(node.attrs.id);
-      } else if (node.name === 'jump') {
-        if (!node.attrs?.to) return false;
-        index.targets.push(node.attrs.to);
+        continue;
+      }
+      const rule = navigation.get(node.name!);
+      if (rule?.anchor) {
+        const id = node.attrs?.[rule.anchor];
+        if (!id) return false;
+        index.explicit.add(id);
+      }
+      if (rule?.target) {
+        const target = node.attrs?.[rule.target];
+        if (!target) return false;
+        index.targets.push(target);
       }
     }
   }
@@ -126,7 +140,43 @@ function isTableBody(path: LocalNode[]): boolean {
     && cell.type === 'tableCell' && cell.children?.length === 1;
 }
 
-/** Publish a path copy only for value-only changes in the stock final
+/** Descend through Markdown bodies whose rules only inspect attributes.
+ * Keep specialized child grammars and binding owners on the parser path. */
+function isMarkdownContainer(doc: LocalDocument, node: LocalNode): boolean {
+  if (node.type !== 'component' && node.type !== 'hostComponent') return false;
+  const definition = doc.componentDefinitions?.find(item => item.name === node.name);
+  return definition?.form === 'container' && definition.structure?.rule === 'any'
+    && !definition.legacyHost && !definition.bindings
+    && (definition.rules ?? []).every(rule =>
+      rule.kind === 'require-full-interpolation' || rule.kind === 'self-binding-read');
+}
+
+// A space keeps the following emphasis delimiter left-flanking, e.g.
+// “Current score: **{{ score }}**”. No Markdown markers in the prefix.
+function prosePrefix(value: string): boolean {
+  return /^\p{L}[\p{L}\p{M}\p{N} ]*[:：]? $/u.test(value);
+}
+
+/** Only literal labels independent of binding and validation rules can
+ * change without running component semantics again. */
+function hasPresentationLabel(doc: LocalDocument, node: LocalNode): boolean {
+  if (node.type !== 'component' && node.type !== 'hostComponent') return false;
+  const definition = doc.componentDefinitions?.find(item => item.name === node.name);
+  if (definition?.form !== 'leaf' || definition.structure?.rule !== 'none' || definition.legacyHost) return false;
+  const label = definition.props.label;
+  if (label?.kind !== 'string' || label.pattern !== undefined || label.color || label.enum) return false;
+  if (!definition.bindings || Object.keys(definition.bindings).length !== 1) return false;
+  const binding = definition.bindings.value;
+  if (binding?.family !== 'number' || binding.bind !== 'bind' || binding.initial !== 'initial'
+    || binding.compare?.includes('label')) return false;
+  if (Object.values(binding.constraints ?? {}).some(value => 'prop' in value && value.prop === 'label')) return false;
+  return (definition.rules ?? []).every(rule => {
+    if (rule.kind === 'dynamic-constraints') return !rule.attributes.includes('label');
+    return rule.kind === 'numeric-range' && !Object.values(rule).includes('label');
+  });
+}
+
+/** Publish a path copy only for value-only changes in the final
  * grammar. The parser stays at its last real revision until the next
  * structural/semantic edit, which is rebased on that source. */
 export function editPresentation(
@@ -138,7 +188,7 @@ export function editPresentation(
     || change.oldTo - change.from + change.newTo - change.from > 512 || source.length > MAX_LOCAL_DOCUMENT_LENGTH
     || source.length * 80 > DEFAULT_MAX_LOCAL_PARSE_WORK) return;
   const doc = previous.document;
-  if (doc.capabilities || doc.extensions || doc.html) return;
+  if (doc.capabilities || doc.html) return;
   const before = doc.source;
   const edit = { from: change.from, to: change.oldTo, inserted: change.newTo - change.from };
   const { delta } = change;
@@ -156,15 +206,20 @@ export function editPresentation(
   const root = path[0];
   const leaf = path.at(-1);
   if (!leaf) return;
+  let depth = 0;
+  while (depth < path.length - 1 && isMarkdownContainer(doc, path[depth])) depth++;
+  const block = path[depth];
   let next: LocalNode | undefined;
-  if (leaf.type === 'component' && (leaf.name === 'number' || leaf.name === 'slider')
-    && path.slice(0, -1).every(n => n.type === 'component' && n.name === 'panel')
-    && leaf.attrs?.bind && !leaf.attrs.bind.startsWith('@')) {
+  if (block === leaf && leaf.attrs?.bind && !leaf.attrs.bind.startsWith('@') && hasPresentationLabel(doc, leaf)) {
     next = replaceControlLabel(leaf, before, source, change);
-  } else if ((path.length === 2 && literalProse(root, before)) || isTableBody(path)) {
+  } else if ((path.length === depth + 2 && (depth === 0 || block.type === 'paragraph')
+    && literalProse(block, before)) || isTableBody(path)) {
     next = replaceText(leaf, before, source, change);
+  } else if (block.type === 'paragraph' && block.children?.[0] === leaf
+    && block.range.start === leaf.range.start && block.children[1]?.type === 'strong') {
+    next = replaceText(leaf, before, source, change, prosePrefix);
   } else if (leaf.type === 'text') {
-    next = styledWord(path, source, before, change);
+    next = styledWord(depth ? path.slice(depth) : path, source, before, change);
   }
   if (!next) return;
   const previousLayout = layouts.get(doc.nodes);
