@@ -118,6 +118,7 @@ function assertCompilerRuntimeBoundaries(name, graph) {
  */
 const narrowRuntimeForbiddenModules = {
   session: [
+    [/^src\/compiler\/frontends\/wasm\/(?:sdk-one-shot|one-shot|one-shot-semantics|direct|profile)\.ts$/, 'single-pass projection'],
     [/^src\/react\//, 'React layer'],
     [/^src\/authoring\//, 'authoring catalog and commands'],
     [/^src\/components\//, 'built-in React components'],

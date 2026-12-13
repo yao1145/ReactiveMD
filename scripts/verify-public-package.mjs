@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -177,6 +178,16 @@ try {
     typescript: pkg.devDependencies.typescript,
   }}));
   run(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--legacy-peer-deps'], consumer);
+  // The compact nested ESM scope must not shadow public subpaths, change
+  // CSS side effects or add CommonJS fallbacks to the import-only entries.
+  const inner = JSON.parse(readFileSync(join(consumer, 'node_modules/reactive-md/dist-library/package.json'), 'utf8'));
+  assert.deepEqual(inner, { type: pkg.type, sideEffects: pkg.sideEffects });
+  const requireFromConsumer = createRequire(join(consumer, 'probe.cjs'));
+  for (const [path, target] of Object.entries(pkg.exports)) {
+    if (typeof target !== 'object' || !target?.import || target.require || target.default || path.includes('*')) continue;
+    const id = path === '.' ? 'reactive-md' : 'reactive-md' + path.slice(1);
+    assert.throws(() => requireFromConsumer.resolve(id), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, id);
+  }
   await verifySelectedComponents();
   writeFileSync(join(consumer, 'pack-styles.mjs'), `
 import assert from 'node:assert/strict';

@@ -29,7 +29,9 @@ export function compilerModule(selection?: CompilerSelection): WebAssembly.Modul
   if (selection?.backend === 'v2') return null;
   if (compiled !== undefined) return compiled;
   try {
-    const bytes = Uint8Array.from(atob(__RMD_V3_WASM__), char => char.charCodeAt(0));
+    const binary = atob(__RMD_V3_WASM__);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     compiled = new WebAssembly.Module(bytes);
   } catch {
     // WebAssembly, atob or dynamic code generation may be unavailable.

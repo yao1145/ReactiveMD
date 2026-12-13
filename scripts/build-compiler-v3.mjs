@@ -87,18 +87,7 @@ assert.deepStrictEqual(roundTrip, data);
 const expanded = tools.expandSchemas(schemas, new Map(roundTrip.registry.map(item => [item.name, item])));
 assert.deepStrictEqual(expanded, schemaByName);
 assert.equal(JSON.stringify([...expanded]), JSON.stringify([...schemaByName]), 'Schema key order changed');
-const profile = { reserved: [...new Set([...tools.RESERVED_NAMES, ...tools.EXTRA_RESERVED])],
-  valueRules: {}, dependencyRules: {} };
-for (const [name, schema] of schemaByName) {
-  const values = tools.kernelValueRules(schema);
-  if (values.length) profile.valueRules[name] = values;
-  const self = schema.rules.find(rule => rule.kind === 'self-binding-read');
-  const inline = schema.rules.some(rule => rule.kind === 'inline-math-reads');
-  if (self || inline) profile.dependencyRules[name] = {
-    ...(self && { selfBinding: { mode: self.mode, ...(self.attribute && { attribute: self.attribute }) } }),
-    ...(inline && { inlineMathReads: true }),
-  };
-}
+const profile = tools.directProfile(schemaByName);
 const entry = new URL('cold-entry.js', out);
 await writeFile(entry, [
   "import { coldCompiler } from '../../src/compiler/frontends/wasm/cold.ts';",

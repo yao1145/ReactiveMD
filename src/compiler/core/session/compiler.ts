@@ -105,7 +105,18 @@ export function createRevisionSession(frontend: CompilerFrontend, source: string
   return createSession(frontend, source, options, true);
 }
 
-export type InitialParser = (source: string, options: BlockOptions) => SyntaxRevision | ParsedLocal | undefined;
+/** Only the unconfigured one-shot API can accept a proven final product.
+ * Custom options and edit sessions must take the normal semantic path. */
+export type SinglePassDefaults = Extract<ReturnType<typeof readLocalCompileOptions>, { ok: true }>;
+export interface SinglePassPublication {
+  readonly publication: LocalCompileResult;
+  readonly syntaxNodes: number;
+  readonly semantics: 'static' | 'evaluated';
+}
+
+export type InitialParser = (
+  source: string, options: BlockOptions, singlePass?: SinglePassDefaults,
+) => SyntaxRevision | ParsedLocal | SinglePassPublication | undefined;
 
 /** Frontends own parser construction. Both use the same edit and publication pipeline. */
 export interface CompilerFrontend {
@@ -341,8 +352,18 @@ function createSession(
         // A failed document patch or a changed reference registry requires
         // a full parse. Re-enter the projection strategy when there are no reusable
         // checkpoints instead of rebuilding the entire Markdown tree in JS.
+        const singlePass = !retain && input === undefined && !mark ? checked : undefined;
         const candidate = projection && canProjectDocument && checked.strict && !previous
-          ? projection.initial(source.toString(), blockOptions) : undefined;
+          ? projection.initial(source.toString(), blockOptions, singlePass) : undefined;
+        if (candidate && 'publication' in candidate) {
+          if (!singlePass || candidate.syntaxNodes > checked.maxSyntaxNodes) return compileDocument(profile);
+          const text = source.toString();
+          return { supported: true, result: candidate.publication, work: {
+            reparsedFrom: 0, reparsedTo: text.length, scannedCodeUnits: text.length,
+            parsedSpans: candidate.publication.ok ? candidate.publication.document.nodes.length : 0,
+            reusedSpans: 0, semantics: candidate.semantics,
+          } };
+        }
         if (candidate && 'nodes' in candidate) {
           mark?.('checkpointMs');
           return compileDocument(profile, undefined, candidate);

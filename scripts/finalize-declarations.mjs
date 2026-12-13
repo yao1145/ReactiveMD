@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url';
 // TypeScript's Bundler resolution keeps extensionless source imports in .d.ts.
 // Published ESM declarations also need to resolve for NodeNext consumers.
 const root = fileURLToPath(new URL('../dist-library/types/', import.meta.url));
+// Node resolves many relative ESM imports during a cold SDK/SSR start.
+// Keep that inner scope small without changing public exports or CSS effects.
+const { type, sideEffects } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+await writeFile(join(root, '../package.json'), JSON.stringify({ type, sideEffects }) + '\n');
 await copyFile(new URL('../src/vite/client.d.ts', import.meta.url), join(root, 'vite/client.d.ts'));
 async function declarations(directory) {
   const files = [];

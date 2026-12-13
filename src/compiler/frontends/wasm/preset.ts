@@ -1,11 +1,10 @@
 import type { LocalComponentDefinition } from '../../../sdk/types';
 import type { NormalizedComponent } from '../../../contracts/component-kernel';
 import { readEmbedding } from '../../../local/configuration/embedding';
-import type { LocalOptionCheck } from '../../../local/configuration/options-core';
+import type { SinglePassDefaults as Checked } from '../../core/session/compiler';
 import { NO_PARSER_CAPABILITIES } from '../../../local/parsing/parser-capabilities';
 
 declare const __RMD_V3_DEFAULTS__: string;
-type Checked = Extract<LocalOptionCheck, { ok: true }>;
 
 // Keep unreferenced definitions private. Direct products expose only a
 // subset of the registry; the general assembly receives the whole snapshot.

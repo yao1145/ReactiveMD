@@ -1,18 +1,18 @@
 import { MAX_LOCAL_DATA_DOCUMENT_CELLS, MAX_LOCAL_DATA_DOCUMENT_ROWS, MAX_LOCAL_PLOT_POINTS,
   MAX_LOCAL_VALIDATIONS } from '../../../contracts/limits';
-import type { LocalBinding, LocalCompileResult, LocalDocument, LocalDocumentKernel, LocalNode } from '../../../local/types';
+import { LOCAL_SYNTAX_VERSION, type LocalBinding, type LocalCompileResult, type LocalDocument, type LocalDocumentKernel, type LocalNode } from '../../../local/types';
 import type { ParsedLocal } from '../../core/syntax/document-parser';
 import type { ColdSyntaxFacts } from './lower';
 import { RECORD_WORDS } from './wasm';
 import { Kind } from './structured';
-import { coldDefaults, freezeManifest } from './preset';
+import type { SinglePassDefaults } from '../../core/session/compiler';
+import { freezeManifest } from './preset';
 
-type Metadata = {
+export type DirectProfile = {
   reserved: string[];
   valueRules: LocalDocumentKernel['valueRules'];
   dependencyRules: NonNullable<LocalDocumentKernel['dependencyRules']>;
 };
-declare const __RMD_V3_PROFILE__: string;
 const empty: readonly string[] = Object.freeze([]);
 const integer = /^(?:0|[1-9]\d{0,5})$/;
 const identifier = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
@@ -72,9 +72,14 @@ function tableShape(nodes: LocalNode[], chart: boolean) {
   return Object.freeze({ header: Object.freeze(header), rowIds: Object.freeze(rowIds) });
 }
 
-export function directCompiler(key: string) {
-  const options = coldDefaults(key);
-  const profile: Metadata = JSON.parse(__RMD_V3_PROFILE__);
+export interface DirectCompiler {
+  readonly options: SinglePassDefaults;
+  compile(source: string, parsed: ParsedLocal, cold: ColdSyntaxFacts): LocalCompileResult | undefined;
+  forms(source: string, dest: Uint8Array, records: Uint32Array): boolean;
+}
+
+export function directCompiler(options: SinglePassDefaults, profile: DirectProfile): DirectCompiler {
+  const key = options.componentConfigKey;
   const reserved = new Set(profile.reserved);
   function compile(source: string, parsed: ParsedLocal, cold: ColdSyntaxFacts): LocalCompileResult | undefined {
     // Verify against the same default registry revision as the differential
@@ -90,7 +95,7 @@ export function directCompiler(key: string) {
     const shapes: Record<string, NonNullable<LocalDocument['tableShapes']>[string]> = {};
     const valueRules: Record<string, LocalDocumentKernel['valueRules'][string]> = {};
     const bindingAttributes: Record<string, { bind: string; initial: string }> = {};
-    const dependencyRules: Record<string, Metadata['dependencyRules'][string]> = {};
+    const dependencyRules: Record<string, DirectProfile['dependencyRules'][string]> = {};
     let rows = 0, cells = 0, points = 0;
 
     function bind(node: LocalNode, family: LocalBinding['family'], initial: string | number | boolean,
@@ -257,7 +262,7 @@ export function directCompiler(key: string) {
     freezeManifest(definitions);
     for (const map of cold.ownedAttrs) Object.setPrototypeOf(map, Object.prototype);
     return { ok: true, diagnostics: [], document: {
-      syntax: 'local', source, componentConfigKey: key, syntaxVersion: 'local-draft-4', nodes: parsed.nodes,
+      syntax: 'local', source, componentConfigKey: key, syntaxVersion: LOCAL_SYNTAX_VERSION, nodes: parsed.nodes,
       usedComponents: names, initialState, bindings, theme: 'default',
       ...(validations.length && { validations }),
       kernel: { valueRules: Object.freeze(valueRules), slotRelations: Object.freeze([]), retentionExclusions: empty,

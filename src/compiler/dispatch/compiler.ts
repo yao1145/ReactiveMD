@@ -2,6 +2,7 @@ import type { LocalCompileOptions } from '../../local/types';
 import { compilerModule, reportBackend, type CompilerInvocation, type CompilerReport } from '../../local/compilation/backend';
 import { compileV2 } from '../frontends/javascript/compiler';
 import { CompilerV3Session } from '../frontends/wasm';
+import { compileSdkOneShot } from '../frontends/wasm/sdk-one-shot';
 
 /** Keep one-shot status, recovery and observer semantics independent of sessions. */
 export function compileOnce(source: string, options?: LocalCompileOptions, selection?: CompilerInvocation, mark?: (stage: string) => void) {
@@ -10,7 +11,7 @@ export function compileOnce(source: string, options?: LocalCompileOptions, selec
   if (module) {
     let compiler: CompilerV3Session | undefined;
     try {
-      compiler = new CompilerV3Session(module);
+      compiler = new CompilerV3Session(module, compileSdkOneShot);
       const { result, route } = compiler.compileSingle(source, options, mark);
       reportBackend(selection, { backend: 'v3', route });
       return result;

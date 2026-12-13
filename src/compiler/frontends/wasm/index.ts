@@ -6,6 +6,7 @@ import { SharedCompileSession } from '../../core/session/compile-session';
 import { compileRevision, type CompilerFrontend, type InitialParser } from '../../core/session/compiler';
 import { advancePresentation, editPresentation } from './live-edit';
 import { projectRevision } from './project';
+import type { compileSdkOneShot } from './sdk-one-shot';
 import { WasmParser, type Fallback } from './wasm';
 
 /** The full grammar consumes the same UTF-16 buffer for HTML, author
@@ -57,7 +58,7 @@ export class CompilerV3Session extends SharedCompileSession {
   private indexed = 0;
   private readonly fallbacks: Record<Fallback, number> = { context: 0, fence: 0, capacity: 0, projection: 0 };
 
-  constructor(module: WebAssembly.Module) {
+  constructor(module: WebAssembly.Module, private readonly single?: typeof compileSdkOneShot) {
     super();
     this.parser = new WasmParser(module);
   }
@@ -71,15 +72,28 @@ export class CompilerV3Session extends SharedCompileSession {
     };
   }
 
-  private readonly initial: InitialParser = (source, options) => {
+  private readonly initial: InitialParser = (source, options, singlePass) => {
     const stages = this.parserTimings;
     const start = stages ? performance.now() : 0;
-    const records = this.parser!.parse(source, stages);
+    let records = this.parser!.parse(source, stages);
     const scanned = stages ? performance.now() : 0;
     if (stages) stages.scanMs = scanned - start - (stages.transferMs ?? 0);
     if (typeof records === 'string') {
       this.fallbacks[records]++;
       return;
+    }
+    if (singlePass && this.single) {
+      const product = this.single(this.parser!, source, records, singlePass);
+      if (product) {
+        this.accepted++;
+        this.route = 'rust-blocks';
+        return product;
+      }
+      // Planning may grow Wasm memory, invalidating its borrowed record view.
+      if (source.length && !records.byteLength) {
+        records = this.parser!.parse(source);
+        if (typeof records === 'string') return;
+      }
     }
     const revision = projectRevision(source, options, records);
     if (stages) stages.projectionMs = performance.now() - scanned;
