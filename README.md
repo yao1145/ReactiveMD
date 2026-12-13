@@ -2,8 +2,6 @@
 
 **English** · [中文](README-ch.md)
 
-**ReactiveMD: Resonance**
-
 https://github.com/user-attachments/assets/4c66e777-670a-467e-9e00-bf6b8dd79209
 
 [Download the original (1080p, 60 fps)](https://github.com/yao1145/ReactiveMD/raw/refs/heads/main/demonstration/ReactiveMD-Resonance.mp4)

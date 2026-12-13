@@ -2,9 +2,9 @@
 
 **中文** · [English](README.md)
 
-[![观看 Reactive MD 演示](https://github.com/yao1145/ReactiveMD/raw/main/demonstration/assets/lesson-frame.png)](https://github.com/yao1145/ReactiveMD/blob/main/demonstration/ReactiveMD.mp4)
+https://github.com/user-attachments/assets/4c66e777-670a-467e-9e00-bf6b8dd79209
 
-**[▶ 观看演示视频](https://github.com/yao1145/ReactiveMD/blob/main/demonstration/ReactiveMD.mp4)**
+[下载原版（1080p，60 fps）](https://github.com/yao1145/ReactiveMD/raw/refs/heads/main/demonstration/ReactiveMD-Resonance.mp4)
 
 > 仓库已拆分：本仓库维护语言引擎；[编辑器](https://github.com/yao1145/ReactiveMD-Editor)与 [Demo](https://github.com/yao1145/ReactiveMD-Demo) 独立构建。引擎 0.8 使用独立 reactive-md-editor 包，见[迁移说明](docs/releases/release-0.8.0-ch.md#仓库拆分与导入迁移)。
 
