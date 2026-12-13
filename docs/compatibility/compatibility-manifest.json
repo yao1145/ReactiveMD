@@ -3,18 +3,17 @@
   "schema": "reactive-md-compatibility/v1",
   "engine": {
     "name": "reactive-md",
-    "version": "0.10.1",
-    "checkoutVersion": "0.10.2"
+    "version": "0.10.2"
   },
   "editor": {
     "name": "reactive-md-editor",
-    "version": "0.3.1",
-    "enginePeer": "^0.10.0",
+    "version": "0.3.2",
+    "enginePeer": "^0.10.2",
     "repository": "ReactiveMD-Editor"
   },
   "previous": {
-    "engine": "0.10.0",
-    "editor": "0.3.0",
+    "engine": "0.10.1",
+    "editor": "0.3.1",
     "enginePeer": "^0.10.0"
   },
   "demo": {
@@ -22,15 +21,15 @@
     "candidates": {
       "engine": {
         "package": "reactive-md",
-        "version": "0.10.1",
-        "tarball": "vendor/reactive-md-0.10.1-991fa0f07588.tgz",
-        "sha256": "991fa0f07588c814752d27eda4447411c1a578f6201220a2e71be59c90ee28a5"
+        "version": "0.10.2",
+        "tarball": "vendor/reactive-md-0.10.2-b0753ec09329.tgz",
+        "sha256": "b0753ec09329b35fa0bce0dc2e71a0e19c4803f8d68b59dde746411958793b3b"
       },
       "editor": {
         "package": "reactive-md-editor",
-        "version": "0.3.1",
-        "tarball": "vendor/reactive-md-editor-0.3.1-3d9aec0e3247.tgz",
-        "sha256": "3d9aec0e324790fd908512f6239e25e26cdd0a67ccfba9fe517c1ee253fc3175"
+        "version": "0.3.2",
+        "tarball": "vendor/reactive-md-editor-0.3.2-3849093a94b8.tgz",
+        "sha256": "3849093a94b8f398771f8f82db9f9b4f3fb0bf888bd2503c146d91d39c0a03cd"
       }
     }
   },
@@ -41,10 +40,12 @@
     "theme": "reactive-md-theme-1"
   },
   "verified": {
-    "date": "2026-12-07",
+    "date": "2026-12-13",
     "node": "22.19.0",
     "browsers": [
-      "Playwright Chromium"
+      "Playwright Chromium",
+      "Playwright Firefox",
+      "Playwright WebKit"
     ]
   },
   "runtimes": {
@@ -63,10 +64,10 @@
     }
   },
   "install": {
-    "command": "npm install reactive-md@0.10.1 reactive-md-editor@0.3.1 react@^19.0.0 react-dom@^19.0.0",
+    "command": "npm install reactive-md@0.10.2 reactive-md-editor@0.3.2 react@^19.0.0 react-dom@^19.0.0",
     "packages": {
-      "reactive-md": "0.10.1",
-      "reactive-md-editor": "0.3.1",
+      "reactive-md": "0.10.2",
+      "reactive-md-editor": "0.3.2",
       "react": "^19.0.0",
       "react-dom": "^19.0.0"
     },
