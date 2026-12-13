@@ -2,9 +2,9 @@
 
 **English** · [中文](README-ch.md)
 
-https://github.com/user-attachments/assets/4c66e777-670a-467e-9e00-bf6b8dd79209
+https://github.com/user-attachments/assets/5624cdd9-ddaf-4c3b-a132-f22d32fdfb2a
 
-[Download the original (1080p, 60 fps)](https://github.com/yao1145/ReactiveMD/raw/refs/heads/main/demonstration/ReactiveMD-Resonance.mp4)
+[Download the original (1080p, 60 fps)](https://github.com/yao1145/ReactiveMD/raw/refs/heads/main/demonstration/ReactiveMD-Resonance-EN.mp4)
 
 > Repository split: this checkout is the language engine. The [editor](https://github.com/yao1145/ReactiveMD-Editor) and [Demo](https://github.com/yao1145/ReactiveMD-Demo) build independently. Engine 0.8 uses the separate reactive-md-editor package. See the [migration guide](docs/releases/release-0.8.0-en.md#repository-split-and-import-migration).
 
