@@ -44,7 +44,7 @@ export interface RevisionResult {
 export interface RevisionSession {
   advancePresentation?(text: string, leaf: LocalNode): boolean;
   compile(collectPerformance?: boolean): RevisionResult;
-  edit(from: number, to: number, insert: string, collectPerformance?: boolean): RevisionResult;
+  edit(from: number, to: number, insert: string, collectPerformance?: boolean, publication?: LocalCompileResult): RevisionResult;
 }
 
 interface DocumentSyntax {
@@ -315,7 +315,7 @@ function createSession(
 
   function run(
     previous?: SyntaxRevision, edit?: SourceEdit, before?: ProseSnapshot, controls?: typeof retainedControls,
-    nested?: typeof retainedNested, profile = false, original?: SourceText,
+    nested?: typeof retainedNested, profile = false, original?: SourceText, publication?: LocalCompileResult,
   ): RevisionResult {
     if (invalidSource || !checked.ok || !blockOptions || source.length > MAX_LOCAL_DOCUMENT_LENGTH || documentResult) {
       return compileDocument(profile);
@@ -325,7 +325,7 @@ function createSession(
     const referenceRow = projection && previous?.hasDocumentReferences && edit
       ? editTableRow(source, blockOptions, previous, edit) : undefined;
     if (previous?.hasDocumentReferences && !referenceRow) {
-      const patch = bridgeCheckpoint(previous, original, edit, profile);
+      const patch = bridgeCheckpoint(previous, original, edit, profile, publication);
       if (patch) return patch;
       previous = undefined;
       edit = undefined;
@@ -353,7 +353,7 @@ function createSession(
       }
     } catch (error) {
       if (error instanceof DocumentContextRequired) {
-        const patch = previous && bridgeCheckpoint(previous, original, edit, profile);
+        const patch = previous && bridgeCheckpoint(previous, original, edit, profile, publication);
         if (patch) return patch;
         return compileDocument(profile);
       }
@@ -472,19 +472,27 @@ function createSession(
   }
 
   function bridgeCheckpoint(previous: SyntaxRevision, original: SourceText | undefined,
-    edit: SourceEdit | undefined, profile: boolean): RevisionResult | undefined {
+    edit: SourceEdit | undefined, profile: boolean, publication?: LocalCompileResult): RevisionResult | undefined {
     if (!original || !edit || !checked.ok || !canEditDocument || original.length * 32 >= checked.maxParseWork / 2
       || edit.to - edit.from + edit.inserted > 512) return;
     if (profile) mark?.('checkpoint-start');
     const output = { facts: { hasElse: false, hasLegacyFence: false, hasDisplayMath: false }, regionNodes: 0 };
     const nodes = lowerSyntax(previous.tree, previous.lexicalSpans > 0, undefined, false, output);
-    const parsed = { nodes, diagnostics: [], syntaxNodes: previous.syntaxNodes, regionNodes: output.regionNodes };
+    // Preserve certified facts across a value-only or reference edit. An
+    // arbitrary structural window explicitly clears them in editWindow.
+    const parsed = { nodes, diagnostics: [], syntaxNodes: previous.syntaxNodes, regionNodes: output.regionNodes,
+      ...(projection && { hasAuthorOrDeclarations: previous.authorSpans > 0, checkpointFacts: output.facts }) };
     const text = source.toString();
     const patch = editDocumentSyntax(parsed, original.toString(), text, edit,
       part => parseDocumentSyntax(part, checked), checked.maxSyntaxNodes, editFeatures);
     if (!patch) return;
     documentEditWork = text.length * 32;
-    return compilePatch(text, patch, edit, profile);
+    // The first document patch follows a checkpoint publication, not a
+    // documentResult. Reconcile only an exact source revision; presentation
+    // edits can otherwise leave the parser behind the visible document.
+    const prior = shared && projection && publication?.ok && publication.document.source === original.toString()
+      ? publication : undefined;
+    return compilePatch(text, patch, edit, profile, prior);
   }
 
   function compilePatch(text: string, patch: NonNullable<ReturnType<typeof editDocumentSyntax>>,
@@ -492,7 +500,8 @@ function createSession(
     if (!checked.ok || recovering) return compileDocument(profile, patch);
     documentSyntax = patch.parsed.diagnostics.length ? undefined : { source: text, parsed: patch.parsed };
     const { result, semanticTasks } = runSemantics(text, () => compileLocalWithParser(text, options, checked,
-      () => patch.parsed, semanticServices(), undefined, mark));
+      () => patch.parsed, { ...semanticServices(), ownedCheckpointNodes: !!projection
+        && patch.parsed.hasAuthorOrDeclarations === false && !!patch.parsed.checkpointFacts }, undefined, mark));
     if (profile) mark?.('publication-start');
     const published = shared
       ? (documentPublisher ??= new DocumentNodePublisher()).publish(result)
@@ -518,7 +527,7 @@ function createSession(
       retainedProse = undefined;
       return true;
     }),
-    edit(from, to, insert, profile) {
+    edit(from, to, insert, profile, publication) {
       if (invalidSource) throw new TypeError('Document source must be a string.');
       const updated = source.replace(from, to, insert);
       if (updated === source) return run(undefined, undefined, undefined, undefined, undefined, profile);
@@ -591,7 +600,7 @@ function createSession(
         }
       }
       documentSyntax = undefined;
-      return run(previous, edit, before, controls, nested, profile, original);
+      return run(previous, edit, before, controls, nested, profile, original, publication);
     },
   };
 }

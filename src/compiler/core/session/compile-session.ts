@@ -173,7 +173,7 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
         } else {
           // Presentation-only updates can leave the parser several edits behind.
           const replay = snapshot.parserSource === undefined ? edit : sourceChange(snapshot.parserSource, source);
-          compiled = snapshot.parser.edit(replay.from, replay.oldTo, source.slice(replay.from, replay.newTo), collectPerformance);
+          compiled = snapshot.parser.edit(replay.from, replay.oldTo, source.slice(replay.from, replay.newTo), collectPerformance, previous);
           snapshot.parserSource = undefined;
         }
         snapshot.source = source;

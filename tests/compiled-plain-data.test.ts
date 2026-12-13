@@ -30,6 +30,26 @@ const source = `<slider bind="n" label="Number" initial="2" min="0" max="10">
 </table>`;
 
 describe('public compiled data for React Server Components', () => {
+  it('reuses only certified frozen dependency indexes and isolates mutable transport copies', () => {
+    const result = compileLocal(source);
+    if (!result.ok) throw Error('expected successful compilation');
+    const dependencies = result.document.dependencies!;
+    expect(Object.isFrozen(dependencies)).toBe(true);
+    expect(Object.getPrototypeOf(dependencies)).toBe(Object.prototype);
+    expect(plainCompiledData(result).document.dependencies).toBe(dependencies);
+    const mutable = plainCompiledData(result, false).document.dependencies!;
+    expect(mutable).toStrictEqual(dependencies);
+    expect(mutable).not.toBe(dependencies);
+    for (const [key, array] of Object.entries(dependencies)) {
+      if (!array) continue;
+      expect(Object.isFrozen(array)).toBe(true);
+      expect(mutable[key]).not.toBe(array);
+      expect(Object.isFrozen(mutable[key])).toBe(false);
+    }
+    const untrusted = Object.freeze({ dependencies: ['a'] });
+    expect(plainCompiledData(untrusted).dependencies).not.toBe(untrusted.dependencies);
+  });
+
   it('reuses immutable component manifests and copies them for mutable transport snapshots', () => {
     const definition = getLocalComponentDefinition('chart')!;
     const output = plainCompiledData({ definition });

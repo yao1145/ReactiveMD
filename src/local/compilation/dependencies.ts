@@ -1,3 +1,4 @@
+import { publishDependencyIndex } from '../../compiler/core/publication/compiled-data';
 import type { LocalDocument, LocalNode, LocalRuntime } from '../types';
 import { MAX_LOCAL_STRING_LENGTH } from '../../contracts/limits';
 import { localKey } from '../types';
@@ -306,6 +307,5 @@ export function attachNodeDependencies(
   // Keep inherited keys out of the writer. Every value is now null or a
   // frozen string array, so publication needs neither a deep copy nor a
   // second pass to change thousands of dictionary entries.
-  if (syntaxPostorder || publishPlain) Object.setPrototypeOf(record, Object.prototype);
-  document.dependencies = Object.freeze(record);
+  document.dependencies = syntaxPostorder || publishPlain ? publishDependencyIndex(record) : Object.freeze(record);
 }

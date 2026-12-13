@@ -54,6 +54,25 @@ describe('incremental document references', () => {
     }
   });
 
+  it('retains only unchanged published subtrees across a checkpoint and reference recovery', () => {
+    const session = createLocalCompileSession();
+    const text = (line: string) => ['## First', use, control, 'Result {{ n + 1 }}', use, line].join('\n\n');
+    try {
+      const initial = session.compileShared!(text(definition), options, 'final');
+      if (!initial.ok) throw Error('expected successful compilation');
+      for (const line of [changed, changed + '-bad', changed]) {
+        const current = session.compileShared!(text(line), options, 'final');
+        expect(current).toStrictEqual(reference(text(line)));
+        if (!current.ok) throw Error('expected successful compilation');
+        expect(current.document.nodes[0]).toBe(initial.document.nodes[0]);
+        expect(current.document.nodes[2]).toBe(initial.document.nodes[2]);
+      }
+      expect(initial).toStrictEqual(reference(text(definition)));
+    } finally {
+      session.dispose();
+    }
+  });
+
   it('keeps duplicate order and ID shifts across the edited definition', () => {
     const session = createLocalCompileSession();
     try {

@@ -1,6 +1,6 @@
 import type { Diagnostic, LocalCompileResult, LocalDocument, LocalNode, LocalRecovery, SourceRange } from '../../local/types';
 import { sourceChange } from '../../local/source/source-change';
-import { plainCompiledData } from '../core/publication/compiled-data';
+import { plainCompiledData, setPlainDataProperty } from '../core/publication/compiled-data';
 import { editControlLabel, flatNumericControls } from '../core/incremental/control-label-edit';
 import { inheritControlRevision, isControlRevision, markControlRevision } from '../../local/compilation/control-revision';
 
@@ -337,8 +337,9 @@ function diffRecord(base: unknown, next: Record<string, unknown>): LocalRecordPa
   if (!isRecord(base)) return { set: next };
   const set: Record<string, unknown> = {};
   const remove: string[] = [];
-  for (const [key, value] of Object.entries(next)) {
-    if (!Object.hasOwn(base, key) || !localDataEqual(base[key], value)) set[key] = value;
+  for (const key of Object.keys(next)) {
+    const value = next[key];
+    if (!Object.hasOwn(base, key) || !localDataEqual(base[key], value)) setPlainDataProperty(set, key, value);
   }
   for (const key of Object.keys(base)) {
     if (!Object.hasOwn(next, key)) remove.push(key);
@@ -430,6 +431,37 @@ function estimateSerialized(value: unknown, active: Set<object>): LocalSerialize
   return estimate;
 }
 
+// Count just enough real nodes to prove both transport predicates. Even
+// escaped text uses at least one UTF-8 byte per UTF-16 code unit. The only
+// bytes counted per node are {"id":"","type":""} and its two strings.
+// A bounded walk that cannot prove a strict win falls back to the full cost.
+function smallerThanDocument(next: LocalCompileResult, bytes: number, payloadNodes: number): boolean {
+  const budget = 4096;
+  const enumerable = Object.prototype.propertyIsEnumerable;
+  if (!next.ok || payloadNodes >= budget || !enumerable.call(next, 'document')
+    || typeof next.document.source !== 'string' || !enumerable.call(next.document, 'source')
+    || !Array.isArray(next.document.nodes) || !enumerable.call(next.document, 'nodes')) return false;
+  let lowerBound = next.document.source.length;
+  const pending: LocalNode[] = [];
+  const seen = new Set<LocalNode>();
+  for (let i = 0; i < next.document.nodes.length; i++) {
+    pending.push(next.document.nodes[i]);
+    while (pending.length) {
+      const node = pending.pop()!;
+      if (seen.size >= budget || seen.has(node) || !isNodeLike(node)
+        || !enumerable.call(node, 'id') || !enumerable.call(node, 'type')) return false;
+      seen.add(node);
+      lowerBound += 19 + node.id.length + node.type.length;
+      if (seen.size > payloadNodes && lowerBound > bytes) return true;
+      if (node.children && enumerable.call(node, 'children')) {
+        if (!Array.isArray(node.children) || pending.length + node.children.length > budget) return false;
+        for (let j = 0; j < node.children.length; j++) pending.push(node.children[j]);
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Decide whether `patch` is worth sending. The complete result always carries
  * the source string, so a patch no larger than it is provably cheaper; tiny
@@ -448,12 +480,16 @@ function measureResultPatchCost(patch: LocalResultPatch, next: LocalCompileResul
     if (patchEstimate.bytes <= Math.max(sourceLength, LOCAL_RESULT_PATCH_COST_MIN_BYTES)) {
       return { patchBytes: patchEstimate.bytes, patchNodes: records.length, preferFull: false };
     }
-    const fullEstimate = estimateSerialized(next, new Set<object>());
     let payloadNodes = 0;
     for (const record of records) {
       if (record.node !== undefined) payloadNodes += estimateSerialized(record.node, new Set<object>()).nodes;
       else if (record.data !== undefined) payloadNodes += 1;
     }
+    if (smallerThanDocument(next, patchEstimate.bytes * LOCAL_RESULT_PATCH_COST_RATIO,
+      payloadNodes * LOCAL_RESULT_PATCH_COST_RATIO)) {
+      return { patchBytes: patchEstimate.bytes, patchNodes: records.length, preferFull: false };
+    }
+    const fullEstimate = estimateSerialized(next, new Set<object>());
     const bytesUnfavorable = patchEstimate.bytes * LOCAL_RESULT_PATCH_COST_RATIO >= fullEstimate.bytes;
     const nodesUnfavorable = fullEstimate.nodes > 0
       && payloadNodes * LOCAL_RESULT_PATCH_COST_RATIO >= fullEstimate.nodes;
@@ -676,9 +712,7 @@ function applyRecordPatch(base: unknown, patch: unknown): Record<string, unknown
   if (patch.remove !== undefined && !Array.isArray(patch.remove)) invalidPatch();
   const output: Record<string, unknown> = {};
   if (isRecord(base)) {
-    for (const [key, value] of Object.entries(base)) {
-      Object.defineProperty(output, key, { value, enumerable: true, configurable: true, writable: true });
-    }
+    for (const key of Object.keys(base)) setPlainDataProperty(output, key, base[key]);
   } else if (base !== undefined) {
     invalidPatch();
   }

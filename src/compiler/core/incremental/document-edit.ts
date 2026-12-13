@@ -110,15 +110,22 @@ export class DocumentNodePublisher {
     if (attrs && Object.getPrototypeOf(attrs) !== Object.prototype) {
       let ordinary = this.attributes.get(attrs);
       if (!ordinary) {
-        ordinary = plainCompiledData(attrs);
+        // Authored attribute values are strings. A spread defines data
+        // properties (including "__proto__") without invoking setters.
+        ordinary = { ...attrs };
+        if (Object.isFrozen(attrs)) Object.freeze(ordinary);
         this.attributes.set(attrs, ordinary);
       }
       attrs = ordinary;
     }
     let children = input.children;
     if (children?.length) {
-      const projected = children.map(child => this.node(child));
-      if (projected.some((child, index) => child !== children![index])) children = projected;
+      for (let i = 0; i < children.length; i++) {
+        const child = this.node(children[i]);
+        if (child === children[i]) continue;
+        if (children === input.children) children = children.slice();
+        children[i] = child;
+      }
     }
     const result = attrs !== input.attrs || children !== input.children
       ? { ...input, ...(attrs && { attrs }), ...(children && { children }) } : input;
@@ -134,6 +141,7 @@ export function preserveDocumentPublication(
 ): void {
   after.nodes = after.nodes.map((node, index) => {
     const old = before?.nodes[index];
+    if (old === node) return node;
     if (old?.id === node.id) {
       const identity = staticBlockIdentity(old);
       if (identity && identity === staticBlockIdentity(node)) {
@@ -569,8 +577,16 @@ function shiftMarkdown(
   const id = Number(node.id.slice(6));
   const shift = id < regionNodes ? (suffix ? regionDelta : 0) : regionDelta + markdownDelta;
   const range = suffix ? move(node.range, edit.from, edit.to, delta) : node.range;
-  const children = node.children?.map(child => shiftMarkdown(child, regionNodes, regionDelta, markdownDelta, edit, delta, suffix));
-  if (!shift && range === node.range && children?.every((child, i) => child === node.children![i]) !== false) return node;
+  // A region subtree is fully allocated before root Markdown. Renumbering
+  // only later Markdown IDs cannot affect this subtree or its children.
+  if (id < regionNodes && !shift && range === node.range) return node;
+  let children: LocalNode[] | undefined;
+  if (node.children) for (let i = 0; i < node.children.length; i++) {
+    const child = node.children[i];
+    const shifted = shiftMarkdown(child, regionNodes, regionDelta, markdownDelta, edit, delta, suffix);
+    if (child !== shifted) (children ??= node.children.slice())[i] = shifted;
+  }
+  if (!shift && range === node.range && !children) return node;
   return { ...node, id: 'local-' + (id + shift), range, ...(children && { children }) };
 }
 

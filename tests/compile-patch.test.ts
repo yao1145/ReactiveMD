@@ -328,6 +328,65 @@ describe('result patches', () => {
 });
 
 describe('result patch cost', () => {
+  it('proves large Unicode range patches cheaper and replays the unchanged wire format', () => {
+    const text = '汉🙂\\"\n\t\u0000\ud800';
+    const source = text.repeat(180);
+    const nodes = Array.from({length: 180}, (_, i) => makeNode('段🙂"' + i, i * text.length, text));
+    const base = makeResult(source, nodes);
+    const next = makeResult('x' + source, nodes.map(node => shiftNode(node, 1)));
+    const { patch, cost } = encodeLocalResultPatchWithCost(base, next)!;
+    expect(cost.patchBytes).toBe(new TextEncoder().encode(JSON.stringify(patch)).length);
+    expect(cost.patchBytes).toBeGreaterThan(Math.max(4096, next.document.source.length));
+    expect(cost.fullBytes).toBeUndefined();
+    expect(cost.preferFull).toBe(false);
+    expect(applySharedLocalResultPatch(base, structuredClone(patch))).toStrictEqual(next);
+    expect(applyOrThrow(base, structuredClone(patch))).toStrictEqual(next);
+  });
+
+  it('retains the exact byte tie-break and the independent node threshold', () => {
+    const stable = makeNode('stable', 0, 'first');
+    const added = Array.from({ length: 90 }, (_, i) => makeNode('new-' + i, i + 5, 'n'));
+    const measure = (padding: number) => {
+      const initialState = { pad: 'a'.repeat(padding) };
+      const base = makeResult('first', [stable], { initialState });
+      const next = makeResult('first' + 'n'.repeat(added.length), [stable, ...added], { initialState });
+      return encodeLocalResultPatchWithCost(base, next)!.cost;
+    };
+    const sample = measure(0);
+    const tie = sample.patchBytes - sample.fullBytes!;
+    expect(tie).toBeGreaterThan(0);
+    for (const offset of [-1, 0, 1]) {
+      const cost = measure(tie + offset);
+      expect(cost.fullBytes).toBe(cost.patchBytes + offset);
+      expect(cost.preferFull).toBe(offset <= 0);
+    }
+  });
+
+  it('falls back to a full measurement for sparse, uncountable and oversized subtrees', () => {
+    const invalid = { ...makeNode('bad', 0, 'x'), range: { start: NaN, end: Infinity } };
+    const sparse = new Array<LocalNode>(8192);
+    sparse[1] = invalid;
+    for (const children of [[invalid], sparse]) {
+      const root = { ...makeNode('root', 0, 'x'), children };
+      const base = makeResult('x', [root]);
+      const next = makeResult('x', [root], { initialState: { note: 'x'.repeat(5000) } });
+      const { cost } = encodeLocalResultPatchWithCost(base, next)!;
+      expect(cost.fullBytes).toBe(byteLength(next));
+      expect(cost.preferFull).toBe(cost.patchBytes >= cost.fullBytes!);
+    }
+  });
+
+  it('keeps own record keys without accidentally invoking an inherited setter', () => {
+    const base = makeResult('x', [makeNode('n', 0, 'x')], { initialState: { constructor: 'a' } });
+    const initialState = { ['__proto__']: 'b', constructor: 'changed' };
+    const next = makeResult('x', base.document.nodes, { initialState });
+    const patch = encodeLocalResultPatch(base, next)!;
+    const applied = applyOrThrow(base, structuredClone(patch));
+    expect(applied).toStrictEqual(next);
+    expect(Object.getPrototypeOf(applied.document.initialState)).toBe(Object.prototype);
+    expect(Object.hasOwn(applied.document.initialState, '__proto__')).toBe(true);
+  });
+
   it('keeps a small patch and skips measuring the complete result', () => {
     const texts = Array.from({ length: 120 }, (_, index) => `paragraph ${index}`);
     const source = texts.join('\n\n');
