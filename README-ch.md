@@ -105,7 +105,7 @@ Reactive MD 面向长文档和连续编辑。当前测量日期为 2026-12-06，
 在 `ReactiveMD-Demo` 仓库根目录运行：
 
 ```sh
-npm ci --legacy-peer-deps
+npm ci --strict-peer-deps
 npm run dev
 ```
 

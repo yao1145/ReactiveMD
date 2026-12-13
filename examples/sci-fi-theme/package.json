@@ -1,6 +1,6 @@
 {
   "name": "reactive-md-sci-fi-theme",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "SCI-FI / SF-01 — a hard-sci-fi design system theme for Reactive MD.",
@@ -23,6 +23,6 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "reactive-md": "^0.8.0"
+    "reactive-md": "0.10.2"
   }
 }

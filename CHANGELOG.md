@@ -2,6 +2,10 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.10.2 (unreleased)
+
+The SDK and Workers prefer the Rust/Wasm front end and keep the JavaScript fallback. Both paths use the same semantic core. The strict build uses the React 19 version of the resize hook for plots and coordinates.
+
 ## 0.10.1 (2026-12-07, latest channel)
 
 Ordered dataset row and column queries, interpolation-aware attribute values, source fallbacks for tolerant preview errors, and faster compilation and editing.

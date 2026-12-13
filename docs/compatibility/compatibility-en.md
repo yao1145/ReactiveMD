@@ -2,13 +2,15 @@
 
 **English** · [中文](compatibility-ch.md)
 
-Reactive MD is currently a 0.x preview. This page covers package versions, syntax versions, what can be persisted, the diagnostics contract and the current platform scope. See [Source revisions and migration](source-versioning-en.md) for explicit revision declarations, the migration API and `reactive-md migrate`, [Local mode integration](../integration/local-integration-en.md) for the public API and style integration, the [0.10.1 release notes](../releases/release-0.10.1-en.md) for this release, the [0.10.0 release notes](../releases/release-0.10.0-en.md) for the previous release, the [0.9.3 release notes](../releases/release-0.9.3-en.md), the [0.9.2 release notes](../releases/release-0.9.2-en.md), the [0.9.1 release notes](../releases/release-0.9.1-en.md), the [0.9.0 release notes](../releases/release-0.9.0-en.md), and [0.4.0 release and migration](../releases/release-0.4.0-en.md) for that minor series.
+Reactive MD is currently a 0.x preview. This page covers package versions, syntax versions, what can be persisted, the diagnostics contract and the current platform scope. See [Source revisions and migration](source-versioning-en.md) for explicit revision declarations, the migration API and `reactive-md migrate`, [Local mode integration](../integration/local-integration-en.md) for the public API and style integration, the [0.10.1 release notes](../releases/release-0.10.1-en.md) for the latest published release, the [0.10.0 release notes](../releases/release-0.10.0-en.md) for the previous release, the [0.9.3 release notes](../releases/release-0.9.3-en.md), the [0.9.2 release notes](../releases/release-0.9.2-en.md), the [0.9.1 release notes](../releases/release-0.9.1-en.md), the [0.9.0 release notes](../releases/release-0.9.0-en.md), and [0.4.0 release and migration](../releases/release-0.4.0-en.md) for that minor series.
 
 ## Version mapping
 
+The manifest install command applies after publication. For local checks, use the [candidate archives](../development/release-matrix-en.md).
+
 | Item | Current value | Notes |
 | --- | --- | --- |
-| Package version | `0.10.1` | Patch release, 2026-12-07 |
+| Package version | `0.10.2` | Local candidate, unreleased |
 | Distribution tags | `latest`: `0.10.1` | `next` is maintained independently; query npm when selecting that channel |
 | SDK contract | `0.7.0` | `LOCAL_SDK_VERSION`; independent of the package version and unchanged by `0.10.1` |
 | Syntax version | `local-draft-4` | `LOCAL_SYNTAX_VERSION`; this revision is the only one accepted. `0.10.0` introduced it and `0.10.1` keeps it; `0.9.3` remains `local-draft-3` |
@@ -19,7 +21,7 @@ Reactive MD is currently a 0.x preview. This page covers package versions, synta
 | Unstyled React entry | `reactive-md/react/unstyled` | React renderer without a stylesheet dependency |
 | Core entry | `reactive-md` | Compilation, expressions and runtime, without loading React |
 | React entry | `reactive-md/react` | `LocalReactiveDocument`, `LocalDocumentView` |
-| Editor entry | `reactive-md-editor` | `ReactiveMarkdownEditor` and its types in the separate `0.3.1` package for the `^0.10.0` engine series; requires React 19. Engine 0.8 and later no longer export `reactive-md/editor` |
+| Editor entry | `reactive-md-editor` | `ReactiveMarkdownEditor` and its types in the separate `0.3.2` package for the `^0.10.2` engine series; requires React 19. Engine 0.8 and later no longer export `reactive-md/editor` |
 | Renderer style entry | `reactive-md/styles.css` | Document and component styles, explicitly imported by the host |
 | Screen style entry | `reactive-md/screen.css` | Alias of `reactive-md/styles.css` |
 | Print style entry | `reactive-md/print.css` | Optional document print layout and page margins |
@@ -30,8 +32,9 @@ The manifest records the engine source version in `engine.checkoutVersion` when 
 
 | Editor | Engine peer | Paired engine |
 | --- | --- | --- |
+| `0.3.2` | `^0.10.2` | `0.10.2` (local candidate) |
 | `0.3.1` | `^0.10.0` | `0.10.1` |
-| `0.3.0` | `^0.10.0` | `0.10.0` (previous verified pair) |
+| `0.3.0` | `^0.10.0` | `0.10.0` |
 | `0.2.1` | `^0.9.2` | `0.9.3` |
 
 Run `npm run compatibility:verify` from the engine repository before a paired release. Publish the engine artifact listed in the manifest first. Compare its npm integrity value with the candidate pinned by the editor, then publish the editor.

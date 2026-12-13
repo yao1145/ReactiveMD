@@ -1,6 +1,6 @@
 {
   "name": "reactive-md",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Author interactive local documents in Markdown, with expression-bound inputs, charts and diagrams.",
   "keywords": [
     "markdown",
@@ -356,6 +356,7 @@
     "remark-parse": "11.0.0",
     "typescript": "7.0.2",
     "unified": "11.0.5",
+    "use-resize-observer": "file:scripts/mafs-resize",
     "vite": "8.3.5",
     "vitest": "5.0.5"
   }

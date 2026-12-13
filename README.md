@@ -105,7 +105,7 @@ Live demo: [yaozi.raricy.com](https://yaozi.raricy.com/)
 From the ReactiveMD-Demo repository root:
 
 ```sh
-npm ci --legacy-peer-deps
+npm ci --strict-peer-deps
 npm run dev
 ```
 

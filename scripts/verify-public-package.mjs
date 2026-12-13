@@ -177,7 +177,7 @@ try {
     '@types/react': pkg.devDependencies['@types/react'], '@types/react-dom': pkg.devDependencies['@types/react-dom'],
     typescript: pkg.devDependencies.typescript,
   }}));
-  run(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--legacy-peer-deps'], consumer);
+  run(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--strict-peer-deps'], consumer);
   // The compact nested ESM scope must not shadow public subpaths, change
   // CSS side effects or add CommonJS fallbacks to the import-only entries.
   const inner = JSON.parse(readFileSync(join(consumer, 'node_modules/reactive-md/dist-library/package.json'), 'utf8'));

@@ -25,7 +25,7 @@ const tarball = path.join(consumer, packed.filename);
 await writeFile(path.join(consumer, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
 // Install the SDK artifact itself; the fixture shares existing React/Vite/test
 // tooling from its parent, without installing a second SDK or using TS aliases.
-run([npmCli, 'install', '--prefix', consumer, '--ignore-scripts', '--omit=dev', '--legacy-peer-deps', '--no-audit', '--no-fund', '--offline', tarball]);
+run([npmCli, 'install', '--prefix', consumer, '--ignore-scripts', '--omit=dev', '--strict-peer-deps', '--no-audit', '--no-fund', '--offline', tarball]);
 const installed = path.join(consumer, 'node_modules/reactive-md');
 const project = path.join(consumer, 'my-note');
 run([path.join(installed, 'bin/reactive-md.mjs'), 'init', 'component', project, '--name', 'my-note', '--id', 'acme/my-note',
