@@ -2,9 +2,30 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
-## 0.10.2 (unreleased)
+## 0.11.0 (2026-12-13, latest channel)
 
-The SDK and Workers prefer the Rust/Wasm front end and keep the JavaScript fallback. Both paths use the same semantic core. The strict build uses the React 19 version of the resize hook for plots and coordinates.
+The Rust/Wasm compiler V3 becomes the default front end for the SDK, compile sessions and Workers. The synchronous JavaScript front end stays available, and both paths return the same public document and diagnostics from one revision, semantics and publication core. This release also ships sealed offline IR restore, progressive first-screen rendering, expression extensions, and runtime and state fixes.
+
+### Added
+
+- Prefer compiler V3 by default. `compileLocal`, `createLocalCompileSession`, `startLocalCompileWorker`, the thread pool and `LocalReactiveDocument` select the Rust/Wasm front end where it is available and keep the synchronous JavaScript path otherwise; both return the same `LocalCompileResult` with matching nodes, ranges, diagnostics and recovery records. The JavaScript path stays explicit through `backend: 'v2'`, `compilerBackend="v2"`, `reactive-md/compiler/v2` (`createCompilerV2CompileSession`, `startCompilerV2Worker`) and the Demo's `?compiler=v2`. V3 live edits re-enter Rust on full reparses, rebase presentation-only edits without repeating document semantics, keep plugin-aware editing and Markdown list context, and isolate terminal Markdown appends.
+- Restore sealed offline IR. `serializeLocalPrecompiled` writes a `reactive-md-ir/v1` file whose header pins the engine and syntax versions and whose source, options, registry and body carry SHA-256 digests; `readLocalPrecompiled` verifies the file before restoring it, and `startLocalCompileWorker(undefined, { loadPrecompiled })` restores a trusted file on the first full request while a miss compiles the source. A verified hit reports `metrics.precompiledMs` with `compileMs` at 0. The interactive HTML export keeps the compiled result and its digest sealed in the trusted script, and a failed check recompiles the source.
+- Render the first screen progressively. The opt-in `progressive` root of `LocalDocumentView` and `LocalReactiveDocument` prepares the visible blocks and their dependency closure first and mounts the remainder in an interruptible background update; anchors, Tab, printing and source edits expand the full document first.
+- Add expression extensions. `negotiateLocalExpressionExtensions` and `createLocalExpressionHost` run a checked numeric signature with declared dependencies in the host; `negotiateLocalDocumentExpressions` registers numeric functions such as `{{ subtotal(price + 1) }}` in the shared V2/V3 compiler, which lowers each call on a copy of the syntax tree and publishes the protocol and contract key instead of handlers. Bodies and arguments stay inside numeric expressions with fixed budgets, and `reactive-md lint --document-expressions` checks a contract before use.
+
+### Changed
+
+- Replace the JavaScript compiler with the checkpoint compiler. The session, Worker, static and SSR paths share the checkpoint parser, semantics indexes, static syntax projections and immutable component contracts, and default component views load on demand.
+- Support strict React 19 installs. Plots and coordinates resolve the resize hook through the React 19 build, the packed consumer installs with `--strict-peer-deps`, and the compatibility override stays inside the package build.
+- Rework incremental and retention behavior. Compilations reuse publication snapshots; reference edits keep verified edit checkpoints, theme prologues and heading lookup; translated Worker subtrees and the compiled session survive edits they do not invalidate, including recoverable errors. Unchanged built-in roots and native table rows keep their identity, Worker patches stay bounded, and consolidated ESM chunks bootstrap the default preset once.
+
+### Fixed
+
+- Bound retained component-state diagnostics without truncating restore results. The aggregate sidecar limit applies across repeated restores, so a long session cannot retain more state than one restore allows.
+- Retire stale state writers and release Worker baselines at disposal. Component-state writes rejected after disposal no longer update the view, and disposing a session, runtime or Worker releases its retained baseline.
+- Preserve keyed component state across revisions. A live edit keeps the state of components whose key is unchanged instead of remounting them.
+
+Documented candidate measurements: the first compile of 5,000 independent controls fell from 1,069.0 to 449.4 ms (2.38×); a write on 1,000 controls from 0.0328 to 0.0027 ms (12.3×); a write on 5,000 controls from 9.5108 to 0.0033 ms, and the same write with a snapshot read from 17.3104 to 2.3304 ms; browser compile through first layout of a 100-section article from 347.7 to 290.1 ms (1.20×). On the Demo sci-fi sample, source-draft compile P50 fell from 56.0 to 22.0 ms, sustained input to the next frame measured 18.6/25.6 ms median/P95 on the JavaScript path and 18.2/21.1 ms on the default path, and precompiled restore read 5.0 ms (JavaScript) and 6.0 ms (default) at the median. The figures come from `docs/development/performance-overview-en.md` and the compiler dispatch record `docs/development/compiler-v3-architecture-ch.md` on pre-release candidates; they describe the named fixtures and are not a guaranteed ratio.
 
 ## 0.10.1 (2026-12-07, latest channel)
 

@@ -6,7 +6,7 @@ Re-tested 2026-12-06 on ReactiveMD 0.10.0. [Continuous control-label edits](#con
 
 ## 1. Direction and outcome of each optimization round
 
-The records below are as of each optimization. Cold compilation, steady-state editing and input-to-frame opportunity use different bases, so these numbers cannot be chained into a single speedup ratio. The current full matrix and the targeted re-measurements are in part two.
+The records below are as of each optimization. Cold compilation, steady-state editing and input-to-frame opportunity use different bases, so these numbers cannot be chained into a single speedup ratio. The current full matrix and the targeted re-measurements are in parts two and three.
 
 
 | Commit | Direction | Optimization outcome at the time and basis |
@@ -26,7 +26,23 @@ The 2026-10-29 round also confirmed a cache retention problem: short row strings
 
 The historical implementation basis includes Lezer's incremental fragments, GFM container rules and CM6 viewport management; these approaches fall back conservatively according to current semantics. Reference definitions, footnotes, HTML, BOM, declaration or container context changes and code delimiter changes can still trigger a full compilation. The 2026-10-29 round brought simple dynamic interpolation rows into the fast path; links, escapes, nesting and complex inline formatting continue to fall back per block.
 
-## 2. Current compilation and rendering performance overview
+## 2. Compiler V3 default (2026-12-13)
+
+Compiler V3 is the default in the 0.11.0 line. Dispatch tries the Rust/Wasm front end first and falls back to the JavaScript front end; both return the same `LocalCompileResult` and share the TypeScript semantics, diagnostics and reactive runtime. Backend selection remains a host policy and stays out of syntax, IR, component fingerprints and author configuration. A session reports the actual route (`rust-blocks`, `rust-index`, `shared-edit`, `cached` or `js`), so the selected backend and a Rust parse are separate facts.
+
+These pre-release candidate measurements were recorded on 2026-12-13:
+
+| Measurement | JavaScript | V3 default | Basis |
+| --- | ---: | ---: | --- |
+| Source-draft compile, P50 | 56.0 ms | 22.0 ms | Demo production preview, Chromium, `sci-fi-theme`, 21 samples per cell |
+| Sustained edit to DOM, P95 | 23.3 ms | 17.9 ms | Same run, 20 subsequent title edits |
+| Precompiled artifact restore, P50 | 5.0 ms | 6.0 ms | Same run, `.rmdc` hit; both paths restore without parsing |
+
+Precompiled restore stays at 5–6 ms and is not a speedup item. The Node cold-start record from 2026-12-06 (`e50fb09` baseline, default assembly, 5,000 independent controls) adds the runtime side: first compile 1,069.0 → 449.4 ms and a single write 9.5108 → 0.0033 ms.
+
+The full matrices, differential results and verification scope are in the [compiler dispatch and acceptance record](compiler-v3-architecture-ch.md). The Demo repository records its Playground run in `docs/compiler-v3-default.md`. The numbers in this section come from pre-release candidates and keep the bases stated above; they do not form a single end-to-end speedup ratio.
+
+## 3. Current compilation and rendering performance overview
 
 ### Measurement conditions and coverage
 

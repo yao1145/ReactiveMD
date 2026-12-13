@@ -12,6 +12,7 @@ artifacts/
 
 # Archived development records kept locally only
 docs/archive/
+docs/development/archive/
 
 # local planning; new files stay untracked
 docs/plan/

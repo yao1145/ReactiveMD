@@ -18,7 +18,7 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 
 - **Authors**: read the [beginner guide](guides/local-guide-en.md), then the syntax reference. Runnable examples are in [examples/local](../examples/local/README.md).
 - **Integrators**: check the [public API reference](reference/public-api-en.md) for every entry, then read [local mode integration](integration/local-integration-en.md). Copyable projects are in [examples/integration](../examples/integration/README.md).
-- If you are upgrading, check [compatibility](compatibility/compatibility-en.md) and the release notes for your target version. The main guides cover 0.10.1.
+- If you are upgrading, check [compatibility](compatibility/compatibility-en.md) and the release notes for your target version. The main guides cover 0.11.0.
 
 ## Guides
 
@@ -72,13 +72,14 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 | Component protocol | [English](development/component-protocol-en.md) |
 | Local module layout | [English](development/local-module-layout-en.md) |
 | Performance | [English](development/performance-overview-en.md) |
-| V3 compiler (Chinese) | [Rust/Wasm design and benchmarks](development/rust-compiler-v3-ch.md) · [Next steps](development/compiler-v3-next-ch.md) |
+| V3 compiler (Chinese) | [Rust/Wasm design and benchmarks](development/rust-compiler-v3-ch.md) · [Dispatch and acceptance](development/compiler-v3-architecture-ch.md) |
 | Publishing | [English](../CONTRIBUTING.md#releasing) |
 
 ## Releases
 
 | Version | English |
 | --- | --- |
+| 0.11.0 | [English](releases/release-0.11.0-en.md) |
 | 0.10.1 | [English](releases/release-0.10.1-en.md) |
 | 0.10.0 | [English](releases/release-0.10.0-en.md) |
 | 0.9.3 | [English](releases/release-0.9.3-en.md) |

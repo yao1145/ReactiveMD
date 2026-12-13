@@ -2,9 +2,30 @@
 
 **中文** · [English](CHANGELOG.md)
 
-## 0.10.2 (未发布)
+## 0.11.0（2026-12-13，latest 渠道）
 
-SDK 和 Worker 默认优先使用 Rust/Wasm，保留 JavaScript 回退，两个前端共用语义核心。图表与坐标组件改用兼容 React 19 的尺寸监听模块，支持严格安装。
+Rust/Wasm 编译器 V3 成为 SDK、编译会话和 Worker 的默认前端。同步 JavaScript 前端继续可用，两条路径共用同一修订、语义和发布核心，返回相同的公开文档与诊断。本版本同时发布封存离线 IR 恢复、首屏渐进渲染、表达式扩展，以及运行时与状态修复。
+
+### 新增
+
+- 默认优先使用编译器 V3。`compileLocal`、`createLocalCompileSession`、`startLocalCompileWorker`、线程池与 `LocalReactiveDocument` 在可用时选择 Rust/Wasm 前端，否则保留同步 JavaScript 路径；两条路径返回相同的 `LocalCompileResult`，节点、范围、诊断与恢复记录一致。`backend: 'v2'`、`compilerBackend="v2"`、`reactive-md/compiler/v2`（`createCompilerV2CompileSession`、`startCompilerV2Worker`）以及 Demo 的 `?compiler=v2` 可显式保留 JavaScript 路径。V3 的实时编辑在完整重新解析时回到 Rust，展示性编辑只重排展示结果而不重复文档语义，并保留插件感知编辑、Markdown 列表上下文，隔离文末 Markdown 追加。
+- 恢复封存离线 IR。`serializeLocalPrecompiled` 写出 `reactive-md-ir/v1` 文件，头部固定引擎与语法版本，源码、选项、注册表与正文各有 SHA-256 摘要；`readLocalPrecompiled` 校验后恢复，`startLocalCompileWorker(undefined, { loadPrecompiled })` 在首次完整请求时读取受信文件，未命中时编译源码。命中时单独报告 `metrics.precompiledMs`，`compileMs` 为 0。交互式 HTML 导出把编译结果及其摘要封存在受信脚本中，校验失败时重新编译源码。
+- 首屏渐进渲染。`LocalDocumentView` 与 `LocalReactiveDocument` 的可选 `progressive` 根块先准备可见区及其依赖闭包，其余内容在可中断的后台更新中挂载；文内锚点、Tab、打印和源码编辑会先展开全文。
+- 新增表达式扩展。`negotiateLocalExpressionExtensions` 与 `createLocalExpressionHost` 在宿主中运行经过校验的数值签名和声明的依赖；`negotiateLocalDocumentExpressions` 向共享 V2/V3 编译器注册数值函数，例如正文中的 `{{ subtotal(price + 1) }}`，编译器在语法树副本上展开调用，发布协议与契约键而不是处理函数。函数体与实参限制在数值表达式和固定预算内，`reactive-md lint --document-expressions` 可在使用前检查契约。
+
+### 变更
+
+- 以检查点编译器替换 JavaScript 编译器。会话、Worker、静态与 SSR 路径共用检查点解析器、语义索引、静态语法投影和不可变组件契约，默认组件视图按需加载。
+- 支持严格 React 19 安装。提要与坐标组件通过 React 19 构建的尺寸监听模块解析尺寸监听，打包消费者以 `--strict-peer-deps` 安装，兼容性替代项保留在包构建内部。
+- 重构增量与保留策略。编译复用发布快照；引用编辑保留已验证的编辑检查点、主题前导和标题查找；已翻译的 Worker 子树与编译会话在未失效的编辑间保留，包括可恢复错误之后。未变化的内置根块与原生表格行保持同一对象，Worker 补丁有界，合并后的 ESM 分块只初始化一次默认预设。
+
+### 修复
+
+- 限制保留的组件状态诊断，且不截断恢复结果。聚合 sidecar 上限在重复恢复之间累计生效，长时间会话不会保留超过单次恢复允许的状态。
+- 处置后停用陈旧状态写入，并释放 Worker 基线。处置后的组件状态写入被拒绝且不再更新视图，销毁会话、运行时或 Worker 会释放其保留基线。
+- 修订之间保留键控组件状态。实时编辑保留键未变化的组件状态，而不是重新挂载组件。
+
+候选构建的已记录测量：5,000 个独立控件首次编译由 1,069.0 降至 449.4 ms（2.38 倍）；1,000 个控件单次写入 0.0328 → 0.0027 ms（12.3 倍）；5,000 个控件单次写入 9.5108 → 0.0033 ms，同一写入并读取快照 17.3104 → 2.3304 ms；100 节文章的浏览器编译至首次布局由 347.7 降至 290.1 ms（1.20 倍）。Demo sci-fi 示例中，源码草稿编译 P50 由 56.0 降至 22.0 ms，持续输入至下一帧的中位数/P95 在 JavaScript 路径为 18.6/25.6 ms，默认路径为 18.2/21.1 ms，预编译恢复读取的中位数为 5.0 ms（JavaScript）和 6.0 ms（默认）。以上数据来自 `docs/development/performance-overview-ch.md` 与编译器调度验收记录 `docs/development/compiler-v3-architecture-ch.md` 的候选构建，对应列出的夹具，不构成保证的加速比。
 
 ## 0.10.1（2026-12-07，latest 渠道）
 
