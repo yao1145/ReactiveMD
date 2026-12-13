@@ -33,7 +33,7 @@ The manifest records the engine source version in `engine.checkoutVersion` when 
 | Editor | Engine peer | Paired engine |
 | --- | --- | --- |
 | `0.4.0` | `^0.11.0` | `0.11.0` |
-| `0.3.2` | `^0.10.2` | `0.10.2` (previous) |
+| `0.3.2` | `^0.10.2` | `0.10.2` (candidate, unpublished) |
 | `0.3.1` | `^0.10.0` | `0.10.1` |
 | `0.3.0` | `^0.10.0` | `0.10.0` |
 | `0.2.1` | `^0.9.2` | `0.9.3` |
