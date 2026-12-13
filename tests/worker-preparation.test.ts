@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LocalIncrementalStats, LocalWorkerCompileSession } from '../src/local/compilation/session/worker-session';
-import { startLocalCompileWorker } from '../src/local/transport/worker-default';
-import { startLocalCompileWorkerWithSession } from '../src/local/transport/worker-handler';
+import type { LocalIncrementalStats, LocalWorkerCompileSession } from '../src/compiler/core/session/worker-session';
+import { startLocalCompileWorker } from '../src/compiler/transport/worker-default';
+import { startLocalCompileWorkerWithSession } from '../src/compiler/transport/worker-handler';
 import type { LocalCompileResult } from '../src/local/types';
 import {
   type LocalCompileRequest,
   type LocalCompileWorkerControl,
   type LocalCompileWorkerResponse,
   type LocalCompileWorkerScope,
-} from '../src/local/transport/worker';
+} from '../src/compiler/transport/worker';
 
 function okResult(source: string): LocalCompileResult {
   return {

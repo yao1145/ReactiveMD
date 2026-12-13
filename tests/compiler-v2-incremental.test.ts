@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { compileV2, createCompilerV2Session, type CompilerV2Result } from '../src/local/compiler-v2/compiler';
+import { compileV2, createCompilerV2Session, type CompilerV2Result } from '../src/compiler/frontends/javascript/compiler';
 
 function checkRevision(source: string, warm: CompilerV2Result, label: string): void {
   const cold = compileV2(source);

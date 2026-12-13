@@ -25,9 +25,9 @@ await build({
     outDir: fileURLToPath(out),
     lib: {
       entry: {
-        'compiler-v3': fileURLToPath(new URL('src/local/compiler-v3/index.ts', root)),
-        'compiler-v2': fileURLToPath(new URL('src/local/compiler-v2/compile-session.ts', root)),
-        'metadata': fileURLToPath(new URL('src/local/compiler-v3/metadata.ts', root)),
+        'compiler-v3': fileURLToPath(new URL('src/compiler/frontends/wasm/index.ts', root)),
+        'compiler-v2': fileURLToPath(new URL('src/compiler/frontends/javascript/compile-session.ts', root)),
+        'metadata': fileURLToPath(new URL('src/compiler/frontends/wasm/metadata.ts', root)),
         'assembly': fileURLToPath(new URL('src/assemblies/default-options.ts', root)),
       },
       formats: ['es'],
@@ -101,7 +101,7 @@ for (const [name, schema] of schemaByName) {
 }
 const entry = new URL('cold-entry.js', out);
 await writeFile(entry, [
-  "import { coldCompiler } from '../../src/local/compiler-v3/cold.ts';",
+  "import { coldCompiler } from '../../src/compiler/frontends/wasm/cold.ts';",
   'export const compileColdV3 = coldCompiler(' + JSON.stringify(defaults.componentConfigKey)
     + ', ' + JSON.stringify(Object.keys(capabilities).sort()) + ');',
   '',
@@ -115,7 +115,7 @@ const macroInput = JSON.stringify({
   embedding: defaults.embedding, markdownBreaks: defaults.markdownBreaks,
   parser: Object.keys(capabilities).sort(),
 });
-const deferred = fileURLToPath(new URL('src/local/compiler-v3/deferred.ts', root)).replaceAll('\\', '/');
+const deferred = fileURLToPath(new URL('src/compiler/frontends/wasm/deferred.ts', root)).replaceAll('\\', '/');
 await build({
   configFile: false,
   publicDir: false,
@@ -128,17 +128,17 @@ await build({
     name: 'v3-deferred-validation',
     enforce: 'pre',
     resolveId(id, importer) {
-      if (!importer?.includes('/src/local/') || importer.endsWith('/compiler-v3/deferred.ts')) return;
-      if (importer.endsWith('/compilation/compiler-pipeline.ts') &&
+      if (!importer || !/\/src\/(?:local|compiler)\//.test(importer) || importer.endsWith('/frontends/wasm/deferred.ts')) return;
+      if (importer.endsWith('/core/semantics/compiler-pipeline.ts') &&
         ['./compiler-macros', './compiler-capabilities', './compiler-structure'].includes(id)) {
         return deferred.replace('deferred.ts', 'macro-phase.ts');
       }
-      if (id.endsWith('/parsing/heading-anchors') && importer.endsWith('/compilation/compiler-expressions.ts')) {
+      if (id.endsWith('/parsing/heading-anchors') && importer.endsWith('/core/semantics/compiler-expressions.ts')) {
         return deferred.replace('deferred.ts', 'navigation.ts');
       }
       if (id.endsWith('/configuration/diagnostics')) return deferred;
-      if (id.endsWith('/contracts/sha256-utf16') && importer.endsWith('/compilation/compiler-pipeline.ts')) return deferred;
-      if (id.endsWith('/sdk/manifest') && (importer.endsWith('/compilation/compiler-structure.ts')
+      if (id.endsWith('/contracts/sha256-utf16') && importer.endsWith('/core/semantics/compiler-pipeline.ts')) return deferred;
+      if (id.endsWith('/sdk/manifest') && (importer.endsWith('/core/semantics/compiler-structure.ts')
         || importer.endsWith('/compilation/runtime-requirement.ts'))) return deferred;
     },
   }],
@@ -149,9 +149,9 @@ await build({
     // file, rather than resolving a chain of tiny imports at startup.
     rolldownOptions: { output: { codeSplitting: { groups: [{
       name: 'validation-bridge',
-      test: /\/(?:source\/source-context|compiler-v3\/deferred|contracts\/limits)\.ts$/,
+      test: /\/(?:source\/source-context|frontends\/wasm\/deferred|contracts\/limits)\.ts$/,
     }] } } },
-    lib: { entry: fileURLToPath(new URL('src/local/compiler-v3/semantics.ts', root)),
+    lib: { entry: fileURLToPath(new URL('src/compiler/frontends/wasm/semantics.ts', root)),
       formats: ['es'], fileName: () => 'compiler-v3-semantics.js' },
   },
 });
@@ -163,10 +163,10 @@ await build({
     name: 'v3-session-entry',
     enforce: 'pre',
     resolveId(id, importer) {
-      if (id === './semantics' && importer?.endsWith('/compiler-v3/cold.ts')) {
+      if (id === './semantics' && importer?.endsWith('/frontends/wasm/cold.ts')) {
         return { id: './compiler-v3-semantics.js', external: true };
       }
-      if (id === './index' && importer?.endsWith('/compiler-v3/cold.ts')) {
+      if (id === './index' && importer?.endsWith('/frontends/wasm/cold.ts')) {
         return { id: './compiler-v3.js', external: true };
       }
     },

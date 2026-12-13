@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime, notifyLocalRuntime, updateLocalRuntime } from '../src/local/runtime/runtime';
-import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
+import { createLocalCompileSession } from '../src/compiler/frontends/javascript/compile-session';
 import type { LocalDocument, LocalNode, LocalRuntime } from '../src/local/types';
 
 function compile(source: string): LocalDocument {

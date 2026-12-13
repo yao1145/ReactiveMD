@@ -18,7 +18,7 @@ import type { CompilerInvocation } from '../local/compilation/backend';
 export type { CompilerBackend, CompilerSelection, CompilerInvocation, CompilerReport } from '../local/compilation/backend';
 import type { LocalCompileOptions } from '../local/types';
 import type { LocalOptionCheck } from '../local/configuration/options-core';
-import { compileLocalCore } from '../local/compilation/compiler-core';
+import { compileLocalCore } from './core/semantics/compiler-core';
 import { readCompilerOptions } from '../local/configuration/options-core';
 import { MINIMAL_CHECKS, toCompileResult } from './result';
 import { CompilerConfigurationError, type CompileResult, type Compiler } from './types';

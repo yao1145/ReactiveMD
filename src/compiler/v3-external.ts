@@ -1,8 +1,8 @@
 import {
   startLocalCompileWorkerWithSession, type LocalCompileWorkerScope,
   type LocalCompileWorkerControl, type LocalCompileWorkerOptions,
-} from '../local/transport/worker-handler';
-import type { LocalWorkerCompileSession } from '../local/compilation/session/worker-session';
+} from './transport/worker-handler';
+import type { LocalWorkerCompileSession } from './core/session/worker-session';
 import { createCompilerV3SessionWithModule, type CompilerV3CompileSession } from './v3-session';
 
 export { createCompilerV3SessionWithModule };

@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { compileLocalStreamingTracked } from '../src/local/compilation/streaming';
+import { compileLocalStreamingTracked } from '../src/compiler/core/session/streaming';
 import { formatLocalDiagnostic } from '../src/local/configuration/diagnostics';
 import { portableCompileOptions } from '../src/local/configuration/portable-options';
 import {
   localCompileOptionsKey,
   readLocalCompileOptions,
 } from '../src/assemblies/default-options';
-import { localWorkerOptionsKey, snapshotCompileOptions } from '../src/local/transport/worker-job';
+import { localWorkerOptionsKey, snapshotCompileOptions } from '../src/compiler/transport/worker-job';
 import { createLocalConfig } from '../src/sdk/config';
 import { componentSchemaFromDefinition, normalizedComponentFromDefinition } from '../src/sdk/registry-core';
 import {
@@ -469,9 +469,9 @@ describe('raw body structure validation', () => {
 describe('raw body dependency boundary', () => {
   it('keeps parsing, structure and manifest modules free of React and DOM imports', () => {
     for (const file of [
-      'src/local/compiler-v2/document-region.ts',
-      'src/local/compiler-v2/document-parser.ts',
-      'src/local/compilation/compiler-structure.ts',
+      'src/compiler/core/syntax/document-region.ts',
+      'src/compiler/core/syntax/document-parser.ts',
+      'src/compiler/core/semantics/compiler-structure.ts',
       'src/sdk/manifest.ts',
       'src/contracts/component-kernel.ts',
     ]) {

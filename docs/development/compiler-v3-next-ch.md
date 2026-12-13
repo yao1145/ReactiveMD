@@ -100,9 +100,9 @@ flowchart TD
 
 首批以 [rating 和 note 声明](../../examples/component-package/src/manifests.ts)及其 [React 实现](../../examples/component-package/src/components.tsx)为基准。实施前，12 个版本的冷编译、会话与全新 V2 结果一致。显式配置下，简单评分文档改正文复用 6/9 个语法块，改标签复用 4/9 个，嵌套示例改正文复用 0/4 个。Rust 块采纳和 V3 展示编辑均为零。
 
-首轮实现中，显式配置经[冷入口](../../src/local/compiler-v3/cold.ts)进入[共享会话](../../src/local/compiler-v2/compiler.ts)。TypeScript 使用已校验的注册表把 Rust 块记录投影为带 `hostForm` 的 `hostComponent`，由共享语义检查绑定与约束。原始正文和无法确定边界的行内组件交给共享语法。紧凑注册表装载仍在规划中。
+首轮实现中，显式配置经[冷入口](../../src/compiler/frontends/wasm/cold.ts)进入[共享会话](../../src/compiler/core/session/compiler.ts)。TypeScript 使用已校验的注册表把 Rust 块记录投影为带 `hostForm` 的 `hostComponent`，由共享语义检查绑定与约束。原始正文和无法确定边界的行内组件交给共享语法。紧凑注册表装载仍在规划中。
 
-[展示编辑入口](../../src/local/compiler-v2/compile-session.ts)已支持严格模式下的 `markdownBreaks` 和自定义配置。会话按声明判断 Markdown 容器和独立数值标签能否局部更新。修改标题时按插件声明的锚点和跳转属性复核引用，发现冲突或失效目标后交给完整检查。宽松模式、流式输入、定制预算和观察器继续走常规解析。
+[展示编辑入口](../../src/compiler/core/session/compile-session.ts)已支持严格模式下的 `markdownBreaks` 和自定义配置。会话按声明判断 Markdown 容器和独立数值标签能否局部更新。修改标题时按插件声明的锚点和跳转属性复核引用，发现冲突或失效目标后交给完整检查。宽松模式、流式输入、定制预算和观察器继续走常规解析。
 
 ### 属性变化如何触发重算
 
@@ -197,7 +197,7 @@ Demo 文本结构编辑的 P95 慢约 23%，超出 5% 门槛。跨段引用的�
 
 启用 `stableComponentKeys` 时，同一父容器内具有唯一 `state-key` 的实例可以跨前序插入和重排保留 React 身份；重复键回到位置槽，切换 Runtime 不复用旧键。测试把两个业务状态实例同时挂载，检查菜单、焦点和选区、自动保存、跨文档隔离、重置以及删除后的定时器和订阅回收。
 
-实现参考：[运行时迁移](../../src/local/runtime/runtime-migration.ts) · [组件身份](../../src/runtime-services/identity.ts) · [组件状态钩子](../../src/react/runtime/useComponentState.ts) · [展示编辑](../../src/local/compiler-v3/live-edit.ts)
+实现参考：[运行时迁移](../../src/local/runtime/runtime-migration.ts) · [组件身份](../../src/runtime-services/identity.ts) · [组件状态钩子](../../src/react/runtime/useComponentState.ts) · [展示编辑](../../src/compiler/frontends/wasm/live-edit.ts)
 
 ## 5. P1：浏览器、npm 和真实 Worker 接入
 

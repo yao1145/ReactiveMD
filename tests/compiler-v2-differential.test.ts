@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { compileLocalTracked } from '../src/local/compiler-v2/document-compile';
-import { plainCompiledData } from '../src/local/transport/compiled-data';
-import { compileV2, createCompilerV2Session } from '../src/local/compiler-v2/compiler';
+import { compileLocalTracked } from '../src/compiler/core/semantics/document-compile';
+import { plainCompiledData } from '../src/compiler/core/publication/compiled-data';
+import { compileV2, createCompilerV2Session } from '../src/compiler/frontends/javascript/compiler';
 import type { LocalCompileOptions } from '../src/local/types';
 import corpus from './fixtures/compiler-v2-corpus.json';
 

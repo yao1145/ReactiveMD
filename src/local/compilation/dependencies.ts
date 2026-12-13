@@ -12,7 +12,7 @@ import {
 import { kernelDocumentMetadata } from '../configuration/kernel-value-rules';
 import {walkLocalNodes} from '../source/source-context';
 import type { LocalComponentDefinition } from '../../sdk/types';
-import type { LocalCompilerSemanticService } from './compiler-services';
+import type { LocalCompilerSemanticService } from '../../compiler/core/semantics/compiler-services';
 
 type DependencySemanticReaders = Pick<LocalCompilerSemanticService, 'expression' | 'latex'>;
 

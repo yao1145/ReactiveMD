@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applySourceEdit,
   LOCAL_RESULT_PATCH_PROTOCOL,
-} from '../src/local/transport/compile-patch';
+} from '../src/compiler/transport/compile-patch';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
+import { createLocalCompileSession } from '../src/compiler/frontends/javascript/compile-session';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../src/local/types';
 import {
   FakeWorker,
@@ -25,7 +25,7 @@ import {
   type LocalCompileWorkerRequest,
   type LocalCompileWorkerResponse,
   type LocalCompileWorkerScope,
-} from '../src/local/transport/worker';
+} from '../src/compiler/transport/worker';
 
 function statusResult(source: string, status: 'partial' | 'valid'): LocalCompileResult {
   const base = okResult(source);

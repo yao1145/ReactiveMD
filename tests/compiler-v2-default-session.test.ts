@@ -3,7 +3,7 @@ import {
   LocalCompileSession,
   createCompilerV2CompileSession,
   createLocalCompileSession,
-} from '../src/local/compiler-v2/compile-session';
+} from '../src/compiler/frontends/javascript/compile-session';
 
 const source = '<input bind="value" label="Value" initial="Draft">\n\nCurrent value: {{ value }}.';
 

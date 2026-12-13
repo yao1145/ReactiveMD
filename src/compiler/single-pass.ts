@@ -1,4 +1,4 @@
-import { WasmParser } from '../local/compiler-v3/wasm';
+import { WasmParser } from './frontends/wasm/wasm';
 import { compilerModule, reportBackend, type CompilerInvocation, type CompilerReport } from '../local/compilation/backend';
 
 /**

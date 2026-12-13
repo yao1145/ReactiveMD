@@ -8,10 +8,10 @@
 | `configuration/` | Option-check rules, manifest normalization and diagnostic templates. The validated default-option entry points live in `src/assemblies/`; shared component and runtime contracts live in `src/contracts/`. |
 | `parsing/` | Shared lexing, Markdown capabilities and caches, and recovery planning. |
 | `html/` | Native HTML grammar, sanitization, recovery, tables and disclosures. |
-| `compilation/` | Shared semantic checks, component validation, compiled metadata and dependency indexing. |
-| `compiler-v2/` | Document grammar, tag and region scanning, Markdown conversion, persistent source and syntax, and checkpoint edits. See the [V2 development notes](../../docs/development/compiler-v2-ch.md). |
+| `compilation/` | Public local compiler/session API, backend policy and revision metadata shared with the runtime and React. |
+| [`../compiler/`](../compiler/README.md) | Shared syntax, edits, semantics and publication; JS and Wasm frontends; dispatch and transport. |
 | `evaluation/` | Expressions and their built-ins in `expression/`, LaTeX and sampling in `math/`, plus computation graphs and validation rules. |
-| `transport/` | Worker scheduling and protocol, serialized documents, source edits and result patches. |
+| `transport/` | Public Worker pool entry; protocol and patch codecs live in `src/compiler/transport/`. |
 | `runtime/` | Live document state, value checks, updates, state migration and retention. |
 | React rendering | `src/react/rendering/` contains document views, code, image and table views, with helpers grouped by feature. |
 
@@ -41,15 +41,10 @@ boundary script pins the list:
 | File | Why it reads the default assembly |
 | --- | --- |
 | `index.ts` | Public re-export of `localCompileOptionsKey`. |
-| `compilation/compiler.ts` | Full `compileLocal` entry validates options against the default preset. |
-| `compiler-v2/compiler.ts` | V2 compiler validates options against the standard assembly. |
-| `compiler-v2/compile-session.ts` | Keys retained V2 revisions by their compile options. |
-| `compiler-v2/document-compile.ts` | Shared document-wide grammar, semantic tracking and recovery services. |
 | `configuration/portable-options.ts` | Copies validated config into portable payloads. |
 | `parsing/parse-session.ts`, `parsing/parser.ts` | Option key and option validation for parsing. |
 | `runtime/retention.ts`, `runtime/runtime-values.ts` | Resolve binding and value rules for hand-built documents from the public default manifests. |
 | `source/authoring.ts` | Editor analysis validates options the same way a compile does. |
-| `transport/worker-job.ts` | Worker side revalidates config so a caller cannot mutate an in-flight job. |
 
 The minimal compiler and the minimal preset reach no assembly at all; use
 `reactive-md/compiler` or `reactive-md/presets/minimal` when the default preset

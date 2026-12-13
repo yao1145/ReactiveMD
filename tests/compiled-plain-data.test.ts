@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal, createLocalRuntime } from '../src/local';
 import { compileLocalDocument } from '../src/local/compilation/compiler';
-import { createCompilerV2SharedSession } from '../src/local/compiler-v2/compiler';
-import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
-import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
-import { plainCompiledData } from '../src/local/transport/compiled-data';
+import { createCompilerV2SharedSession } from '../src/compiler/frontends/javascript/compiler';
+import { createCompilerV2CompileSession } from '../src/compiler/frontends/javascript/compile-session';
+import { createLocalCompileSession } from '../src/compiler/frontends/javascript/compile-session';
+import { plainCompiledData } from '../src/compiler/core/publication/compiled-data';
 import { getLocalComponentDefinition } from '../src/assemblies/default-registry';
 
 function expectPlainData(value: unknown, path = 'result', seen = new Set<object>()): void {

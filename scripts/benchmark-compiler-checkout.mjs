@@ -19,3 +19,9 @@ export function externalBaselineEngine(checkout, candidate, override) {
 export function usesCanonicalReactCompiler(checkout, version) {
   return version !== 'v2' || !existsSync(join(checkout, retiredSessionPath));
 }
+
+/** Compare old and new checkouts without keeping a second implementation in the candidate. */
+export function javascriptCompilerPath(checkout) {
+  const frontend = 'src/compiler/frontends/javascript/compiler.ts';
+  return existsSync(join(checkout, frontend)) ? frontend : 'src/local/compiler-v2/compiler.ts';
+}

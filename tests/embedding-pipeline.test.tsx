@@ -2,7 +2,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { compileLocal, createLocalRuntime, createLocalRuntimePool, localCompileOptionsKey } from '../src/local';
 import { walkLocalNodes } from '../src/local/source/source-context';
-import { startLocalCompileWorker, type LocalCompileWorkerRequest, type LocalCompileWorker } from '../src/local/transport/worker';
+import { startLocalCompileWorker, type LocalCompileWorkerRequest, type LocalCompileWorker } from '../src/compiler/transport/worker';
 import { createLocalCompilePool } from '../src/local/transport/worker-pool';
 import { createDiagnosticReport, createLocalPerformanceReport, type LocalTraceEvent } from '../src/observability';
 import { createDeferredReactConfig, defineReactComponent, LocalDocumentView } from '../src/react';

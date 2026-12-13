@@ -18,7 +18,7 @@ import { currentMacroArgumentStage } from './expression/evaluation';
 import type { TransformStage } from './expression/transform-budget';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 import { datasetName, isMacroArgument } from './expression/internal-names';
-import type { SemanticGraph } from '../compilation/session/semantic-graph';
+import type { SemanticGraph } from '../../compiler/core/semantics/semantic-graph';
 
 /**
  * Declarations are resolved in one bounded pass: every expression is compiled

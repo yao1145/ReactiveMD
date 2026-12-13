@@ -6,7 +6,7 @@ import {
   compileLocalStreamingTracked,
   LOCAL_STREAMING_MAX_ATTEMPTS,
   type LocalStreamingTrackedCompile,
-} from '../src/local/compilation/streaming';
+} from '../src/compiler/core/session/streaming';
 import { STREAMING_SOURCE_CASES, type StreamingSourceCase } from './fixtures/streaming-source';
 import type { Diagnostic, LocalNode } from '../src/local/types';
 

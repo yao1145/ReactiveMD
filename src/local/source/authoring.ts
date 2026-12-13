@@ -2,7 +2,7 @@ import type { Diagnostic, LocalCompileOptions, LocalDocument, LocalNode, SourceR
 import { RESERVED_NAMES } from '../evaluation/expression/compile';
 import { ITERATION_NAMES } from '../evaluation/expression/syntax';
 import { activeLocalFontAliases, LOCAL_TEXT_COMPONENT_ID, localTextFontChoices } from '../../contracts/font-aliases';
-import { compileDocumentForAnalysis } from '../compiler-v2/document-compile';
+import { compileDocumentForAnalysis } from '../../compiler/core/semantics/document-compile';
 import { readLocalCompileOptions } from '../../assemblies/default-options';
 import type { LocalComponentSchema, LocalPropSchema } from '../../assemblies/default-schema';
 import { requiresSourceAttribute } from './authoring-requirements';

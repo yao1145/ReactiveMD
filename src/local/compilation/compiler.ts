@@ -1,33 +1,9 @@
 /** Public full compiler, backed by the checkpoint grammar. */
 import type { LocalCompileOptions, LocalCompileResult } from '../types';
-import { plainCompiledData } from '../transport/compiled-data';
-import { compileV2 } from '../compiler-v2/compiler';
-import { compileObserved } from '../compiler-v2/document-compile';
-import { compilerModule, reportBackend, type CompilerInvocation, type CompilerReport } from './backend';
-import { CompilerV3Session } from '../compiler-v3';
-
-/** Keep one-shot status, recovery and observer semantics independent of sessions. */
-function compileOnce(source: string, options?: LocalCompileOptions, selection?: CompilerInvocation, mark?: (stage: string) => void) {
-  const module = compilerModule(selection);
-  let fallbackReason: CompilerReport['fallbackReason'] = selection?.backend === 'v2' ? undefined : 'wasm-load';
-  if (module) {
-    let compiler: CompilerV3Session | undefined;
-    try {
-      compiler = new CompilerV3Session(module);
-      const { result, route } = compiler.compileSingle(source, options, mark);
-      reportBackend(selection, { backend: 'v3', route });
-      return result;
-    } catch {
-      fallbackReason = compiler ? 'wasm-session' : 'wasm-init';
-      // No partial graph escapes. Replay the original input and capability set.
-    } finally {
-      compiler?.dispose();
-    }
-  }
-  const result = compileV2(source, options, mark).result;
-  reportBackend(selection, { backend: 'v2', route: 'js', ...(fallbackReason && { fallbackReason }) });
-  return result;
-}
+import { plainCompiledData } from '../../compiler/core/publication/compiled-data';
+import { compileObserved } from '../../compiler/core/semantics/document-compile';
+import type { CompilerInvocation } from './backend';
+import { compileOnce } from '../../compiler/dispatch/compiler';
 
 // Keep one compiler-owned snapshot for the default immutable assembly.
 // Publication still gives every call independent, mutable plain data.

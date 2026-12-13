@@ -4,7 +4,7 @@ export type { AuthorToken, AuthorBinding, AuthorAnalysis, AuthorCompletion, Auth
 export { compileLocal } from './compilation/compiler';
 export { createLocalCompileSession, LocalCompileSession } from './compilation/dispatch';
 export type { CompilerBackend, CompilerSelection, CompilerInvocation, CompilerReport } from './compilation/backend';
-export type { LocalIncrementalStats } from './compilation/session/worker-session';
+export type { LocalIncrementalStats } from '../compiler/core/session/worker-session';
 /** Public re-export of the default-assembly option key; see src/local/README.md. */
 export { localCompileOptionsKey } from '../assemblies/default-options';
 export { localCompileCacheKey, type LocalCompileCacheKeyOptions } from '../assemblies/compile-cache-key';
@@ -75,7 +75,7 @@ export {
   LocalCompileScheduler,
   compileFailureDiagnostic,
   startLocalCompileWorker,
-} from './transport/worker';
+} from '../compiler/transport/worker';
 export type {
   LocalCompileRequest,
   LocalCompileEditHint,
@@ -89,9 +89,9 @@ export type {
   LocalCompilePatchRequest,LocalCompileWorkerRequest,LocalCompilePatchResponse,
   LocalCompileWorkerResponse,LocalCompileFlatResponse,LocalCompileWorkerMetrics,LocalCompileMetrics,
   LocalCompileWorkerControl,LocalCompileWorkerControlMessage,LocalCompileWorkerOptions,LocalWorkerCompileSession,
-} from './transport/worker';
-export {LOCAL_RESULT_PATCH_PROTOCOL,diffSourceEdit,applySourceEdit,encodeLocalResultPatch,applyLocalResultPatch} from './transport/compile-patch';
-export type {LocalSourceEdit,LocalResultPatch,LocalNodePatch,LocalDocumentPatch,LocalRecordPatch} from './transport/compile-patch';
+} from '../compiler/transport/worker';
+export {LOCAL_RESULT_PATCH_PROTOCOL,diffSourceEdit,applySourceEdit,encodeLocalResultPatch,applyLocalResultPatch} from '../compiler/transport/compile-patch';
+export type {LocalSourceEdit,LocalResultPatch,LocalNodePatch,LocalDocumentPatch,LocalRecordPatch} from '../compiler/transport/compile-patch';
 export { createDiagnosticReport, createLocalObservabilityDiagnostic } from './observability';
 export { createLocalTraceId, emitLocalDiagnostic, emitLocalTrace } from './observability-core';
 export type { LocalDiagnosticReport, DiagnosticReportOptions } from './observability';

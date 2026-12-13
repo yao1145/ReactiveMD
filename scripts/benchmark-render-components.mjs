@@ -15,7 +15,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
-import { externalBaselineEngine, usesCanonicalReactCompiler } from './benchmark-compiler-checkout.mjs';
+import { javascriptCompilerPath, externalBaselineEngine, usesCanonicalReactCompiler } from './benchmark-compiler-checkout.mjs';
 
 const scriptRoot = fileURLToPath(new URL('..', import.meta.url));
 const option = name => process.argv.slice(2).find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -235,7 +235,7 @@ async function validate() {
   try {
     const referenceFile = await bundleCompiler(rolldown, baseline ?? candidate,
       'src/local/compilation/compiler.ts', 'default-compile-reference', directory);
-    const v2File = await bundleCompiler(rolldown, candidate, 'src/local/compiler-v2/compiler.ts', 'v2', directory);
+    const v2File = await bundleCompiler(rolldown, candidate, javascriptCompilerPath(candidate), 'v2', directory);
     const reference = await import(pathToFileURL(referenceFile).href);
     const v2 = await import(pathToFileURL(v2File).href);
     for (const scenario of cases) {
@@ -263,7 +263,7 @@ if (process.argv.includes('--compile')) {
     async function compiler(checkout, name, version) {
       if (version === 'v2') {
         const v2 = await import(pathToFileURL(await bundleCompiler(rolldown, checkout,
-          'src/local/compiler-v2/compiler.ts', name + '-v2', directory)).href);
+          javascriptCompilerPath(checkout), name + '-v2', directory)).href);
         return source => {
           const outcome = v2.createCompilerV2SharedSession(source).compile();
           assert.ok(outcome.supported, 'The V2 compiler must handle the source');

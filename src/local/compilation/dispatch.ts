@@ -1,8 +1,8 @@
 import type { LocalCompileResult } from '../types';
-import { createCompilerV2CompileSession as createJsSession } from '../compiler-v2/compile-session';
-import type { LocalWorkerCompileSession } from './session/worker-session';
+import { createCompilerV2CompileSession as createJsSession } from '../../compiler/frontends/javascript/compile-session';
+import type { LocalWorkerCompileSession } from '../../compiler/core/session/worker-session';
 import { compilerModule, type CompilerSelection } from './backend';
-import { createCompilerV3SessionWithModule, type CompilerV3Stats } from '../compiler-v3/session';
+import { createCompilerV3SessionWithModule, type CompilerV3Stats } from '../../compiler/dispatch/wasm-session';
 
 /** One stable backend per document. A fault replays the current revision in JS. */
 export class LocalCompileSession implements LocalWorkerCompileSession {

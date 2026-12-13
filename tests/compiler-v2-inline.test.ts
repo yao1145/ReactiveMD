@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseInline } from '../src/local/compiler-v2/inline-parser';
+import { parseInline } from '../src/compiler/core/syntax/inline-parser';
 import { parseLocal } from '../src/local/parsing/parser';
 import type { LocalNode } from '../src/local/types';
 

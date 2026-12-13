@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { LocalReactiveDocument } from '../src/react/rendering/document/LocalDocumentView';
 import { LocalReactiveDocumentV2, LocalReactiveDocumentV2Lazy } from '../src/react';
-import { compileV2 } from '../src/local/compiler-v2/compiler';
+import { compileV2 } from '../src/compiler/frontends/javascript/compiler';
 import { createLocalConfig } from '../src/assemblies/default-config';
 import { getLocalComponentDefinition } from '../src/assemblies/default-registry';
 import { localComponentDigest } from '../src/sdk/manifest';

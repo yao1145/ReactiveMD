@@ -8,8 +8,8 @@ import {
   splitSequence,
   widthOfSequence,
   type Sequence,
-} from '../src/local/compiler-v2/sequence';
-import { SourceText } from '../src/local/compiler-v2/source-text';
+} from '../src/compiler/core/syntax/sequence';
+import { SourceText } from '../src/compiler/core/syntax/source-text';
 
 function randomNumbers(seed: number): (limit: number) => number {
   let state = seed;

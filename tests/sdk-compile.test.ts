@@ -8,7 +8,7 @@ import {
   type LocalCompileResponse,
   type LocalCompileWorker,
   type LocalCompileWorkerScope,
-} from '../src/local/transport/worker';
+} from '../src/compiler/transport/worker';
 import { localCompileOptionsKey } from '../src/assemblies/default-options';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import type { LocalCompileOptions, LocalNode } from '../src/local/types';

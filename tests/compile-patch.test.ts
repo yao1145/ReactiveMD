@@ -9,7 +9,7 @@ import {
   encodeLocalResultPatchWithCost,
   LOCAL_RESULT_PATCH_PROTOCOL,
   type LocalResultPatch,
-} from '../src/local/transport/compile-patch';
+} from '../src/compiler/transport/compile-patch';
 import { sameControlRevision } from '../src/local/compilation/control-revision';
 import { compileLocal } from '../src/local/compilation/compiler';
 import type { LocalCompileResult, LocalDocument, LocalNode } from '../src/local/types';

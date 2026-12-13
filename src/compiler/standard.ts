@@ -12,7 +12,7 @@ import type { LocalOptionCheck } from '../local/configuration/options-core';
 import { singlePassIndex } from './single-pass';
 import type { CompilerInvocation } from '../local/compilation/backend';
 export type { CompilerBackend, CompilerSelection, CompilerInvocation, CompilerReport } from '../local/compilation/backend';
-import { compileLocalCore } from '../local/compilation/compiler-core';
+import { compileLocalCore } from './core/semantics/compiler-core';
 import { inspectLocalMathDisplay } from '../local/evaluation/math/display';
 import { compilePlotFormula, implicitGridSize, plotFormulaKind } from '../local/evaluation/math/latex';
 import { sanitizeLocalHtmlFragment } from '../local/html/html';

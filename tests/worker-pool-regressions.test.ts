@@ -5,7 +5,7 @@ import {
   type LocalCompileWorkerRequest,
   type LocalCompileWorkerResponse,
   type LocalCompileWorkerScope,
-} from '../src/local/transport/worker';
+} from '../src/compiler/transport/worker';
 import { createLocalCompilePool } from '../src/local/transport/worker-pool';
 import { MAX_LOCAL_DOCUMENT_LENGTH } from '../src/contracts/limits';
 

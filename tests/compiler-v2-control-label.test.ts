@@ -5,7 +5,7 @@ import { presentationRevision, samePresentationRevision } from '../src/local/com
 import { createLocalRuntime, localRuntimeNode, updateLocalRuntime } from '../src/local/runtime/runtime';
 import {
   compileV2, createCompilerV2Session, createCompilerV2SharedSession, type CompilerV2Result,
-} from '../src/local/compiler-v2/compiler';
+} from '../src/compiler/frontends/javascript/compiler';
 
 function success(outcome: CompilerV2Result) {
   if (!outcome.supported || !outcome.result.ok) throw new Error(JSON.stringify(outcome));

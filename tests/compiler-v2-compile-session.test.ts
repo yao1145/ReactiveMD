@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { compileLocalTracked } from '../src/local/compiler-v2/document-compile';
-import { compileLocalRecoveringTracked, compileLocalStreamingTracked } from '../src/local/compilation/streaming';
-import { optionSourcePhase, withFinalStatus } from '../src/local/compilation/session/source-phase';
-import { plainCompiledData } from '../src/local/transport/compiled-data';
-import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
+import { compileLocalTracked } from '../src/compiler/core/semantics/document-compile';
+import { compileLocalRecoveringTracked, compileLocalStreamingTracked } from '../src/compiler/core/session/streaming';
+import { optionSourcePhase, withFinalStatus } from '../src/compiler/core/session/source-phase';
+import { plainCompiledData } from '../src/compiler/core/publication/compiled-data';
+import { createCompilerV2CompileSession } from '../src/compiler/frontends/javascript/compile-session';
 import { createLocalRuntime, updateLocalRuntime } from '../src/local/runtime/runtime';
 import {
   applyLocalResultPatch,
   diffSourceEdit,
   LOCAL_RESULT_PATCH_PROTOCOL,
-} from '../src/local/transport/compile-patch';
+} from '../src/compiler/transport/compile-patch';
 import type { LocalCompileOptions, LocalCompileResult, LocalSourcePhase } from '../src/local/types';
 import {
   startLocalCompileWorker,
   type LocalCompileWorkerResponse,
   type LocalCompileWorkerScope,
-} from '../src/local/transport/worker';
+} from '../src/compiler/transport/worker';
 
 function freshResult(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult {
   const effective = phase ?? optionSourcePhase(options);

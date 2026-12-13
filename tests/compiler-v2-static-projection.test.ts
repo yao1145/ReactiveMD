@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { compileV2, createCompilerV2Session, createCompilerV2SharedSession, type CompilerV2Result } from '../src/local/compiler-v2/compiler';
+import { compileV2, createCompilerV2Session, createCompilerV2SharedSession, type CompilerV2Result } from '../src/compiler/frontends/javascript/compiler';
 import { createLocalRuntime, localRuntimeNode, updateLocalRuntime } from '../src/local/runtime/runtime';
 import { staticBlockIdentity } from '../src/local/compilation/static-block-identity';
 import { walkLocalNodes } from '../src/local/source/source-context';

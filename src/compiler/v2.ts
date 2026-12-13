@@ -1,8 +1,8 @@
-import { createCompilerV2CompileSession } from '../local/compiler-v2/compile-session';
+import { createCompilerV2CompileSession } from './frontends/javascript/compile-session';
 import {
   startLocalCompileWorkerWithSession, type LocalCompileWorkerScope,
   type LocalCompileWorkerControl, type LocalCompileWorkerOptions,
-} from '../local/transport/worker-handler';
+} from './transport/worker-handler';
 
 export { createCompilerV2CompileSession };
 

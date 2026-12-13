@@ -5,7 +5,7 @@ import {
   diffSourceEdit,
   encodeLocalResultPatch,
   LOCAL_RESULT_PATCH_PROTOCOL,
-} from '../src/local/transport/compile-patch';
+} from '../src/compiler/transport/compile-patch';
 import type { LocalCompileResult, LocalCompileOptions } from '../src/local/types';
 import type { LocalTraceEvent } from '../src/local/observability-core';
 import {
@@ -31,7 +31,7 @@ import {
   type LocalCompileWorkerRequest,
   type LocalCompileWorkerResponse,
   type LocalCompileWorkerScope,
-} from '../src/local/transport/worker';
+} from '../src/compiler/transport/worker';
 
 function setup(options: { delay?: number; createWorker?: () => LocalCompileWorker; shareResults?: boolean } = {}) {
   const worker = new FakeWorker();

@@ -72,7 +72,7 @@ session.dispose();
 
 会话加载解析器与标准编译装配，依赖图排除 React、CSS、DOM 全局、Worker 调度和作者服务。预设元数据可包含本地化标题、关键词和插入文本。
 
-### `reactive-md/compiler/v3`（实验）
+### `reactive-md/compiler/v3`（内嵌 Wasm）
 
 该入口内嵌 Rust 编译的 Wasm。浏览器和 Node 消费者安装 npm 包即可。每个执行环境首次创建会话时同步编译模块，每份文档使用独立实例。编辑器可在模块 Worker 内初始化，沿用现有调度器、预编译读取和补丁协议。
 
@@ -92,7 +92,9 @@ console.log(result.ok, session.stats.backend, session.stats.fallbackReason);
 session.dispose();
 ```
 
-`compile` 返回独立快照，`compileShared` 的结果按只读数据使用。Wasm 被 CSP 禁用、初始化失败或执行异常时，会话自动用 V2 编译当前完整源码。通过 `stats.backend` 或调度结果的 `metrics.worker.backend` 查看所选后端。V3 内部仍可按语法特性调用共享解析器。默认会话和 `startLocalCompileWorker` 使用 V2。
+`compile` 返回独立快照，`compileShared` 的结果按只读数据使用。Wasm 被 CSP 禁用、初始化失败或执行异常时，会话自动用 V2 编译当前完整源码。通过 `stats.backend` 或调度结果的 `metrics.worker.backend` 查看所选后端。V3 按语法特性调用共享解析器时，所选后端不变。
+
+默认会话和 `startLocalCompileWorker` 优先使用内嵌的 Rust/Wasm 后端（V3）。如需固定使用 JavaScript（V2），可在会话选项中指定 `backend: 'v2'`，或使用 `reactive-md/compiler/v2` 提供的 `startCompilerV2Worker`。
 
 ### `reactive-md/compiler/v3-external`（实验）
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { compileLocalStreamingTracked } from '../src/local/compilation/streaming';
+import { compileLocalStreamingTracked } from '../src/compiler/core/session/streaming';
 import { evaluateComputations } from '../src/local/evaluation/computations';
 import { compileExpression, createTransformStage } from '../src/local/evaluation/expression/compile';
 import { buildDataTableModel, evaluateDataTableRows } from '../src/react/rendering/table/data-table';

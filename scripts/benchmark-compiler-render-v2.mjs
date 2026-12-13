@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { fixture } from './benchmark-compiler-stress.mjs';
-import { externalBaselineEngine, usesCanonicalReactCompiler } from './benchmark-compiler-checkout.mjs';
+import { javascriptCompilerPath, externalBaselineEngine, usesCanonicalReactCompiler } from './benchmark-compiler-checkout.mjs';
 
 const scriptRoot = fileURLToPath(new URL('..', import.meta.url));
 const option = name => process.argv.slice(2).find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -281,7 +281,7 @@ async function bundle(directory, checkout, key, version) {
         ? 'src/react/rendering/document/LocalReactiveDocumentV2.tsx' : 'src/react/index.ts'),
       '@bench/runtime': join(checkout, 'src/local/runtime/runtime.ts'),
       '@bench/compiler': join(checkout, version === 'v1'
-        ? 'src/local/compilation/session/incremental.ts' : 'src/local/compiler-v2/compiler.ts'),
+        ? 'src/local/compilation/session/incremental.ts' : javascriptCompilerPath(checkout)),
     } },
     build: { outDir, rolldownOptions: { input: entry } },
   });

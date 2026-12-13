@@ -27,6 +27,8 @@ try {
 }
 ```
 
+P2.0 将[共享编译核心](../../src/compiler/README.md)从原 V2 目录提取出来。[JavaScript 前端](../../src/compiler/frontends/javascript/compiler.ts)和 [Wasm 前端](../../src/compiler/frontends/wasm/index.ts)分别提供文档解析器。Wasm 还可以先投影语法记录；遇到不支持的结构时，同一会话转交共享语法。两条路径复用增量编辑、语义和快照发布。
+
 `backend` 是宿主策略，不写入语法、IR、组件指纹或作者配置。省略、`auto` 和 `v3` 都允许失败后改用 JS；`v2` 从一开始就走 JS。需要包里也没有 Wasm 时，使用 `reactive-md/compiler/v2` 的 `createCompilerV2CompileSession` 或 `startCompilerV2Worker`。仅给默认入口传 `v2` 可以避免实例化，但不等于从包里移除了字节。
 
 | 入口 | 正常路径 | 兼容/限制 |
@@ -37,13 +39,13 @@ try {
 | Worker、无 Worker | 默认 `startLocalCompileWorker`、线程池和主线程使用同一调度。Worker 自身负责选择，主线程的策略不能替换用户提供的 Worker 脚本 | 显式 JS Worker 与外置 Wasm 入口分别打包；Worker 脚本失败与 Wasm 失败分开处理。没有 Worker 不代表没有 Wasm |
 | Editor、Demo | 预览和私有分析 Worker 使用同一版引擎；默认选择 V3 | Editor 可设 `analysisBackend="v2"`；Demo 支持 `?compiler=v2` 和开发者面板切换，保留草稿和兼容状态 |
 
-[内嵌模块](../../src/local/compilation/backend.ts)按需编译，ABI 7，模块可复用，线性内存和编辑基线不跨文档共享。默认不从网络取 Wasm。外置入口独立校验资产摘要。载入、实例化和会话异常分别报告 `wasm-load`、`wasm-init`、`wasm-session`。会话失败时[销毁出错实例](../../src/local/compiler-v3/session.ts)，在 JS 中重放本次完整源码；文档本身产生的语法诊断不是后端异常。
+[内嵌模块](../../src/local/compilation/backend.ts)按需编译，ABI 7，模块可复用，线性内存和编辑基线不跨文档共享。默认不从网络取 Wasm。外置入口独立校验资产摘要。载入、实例化和会话异常分别报告 `wasm-load`、`wasm-init`、`wasm-session`。会话失败时[销毁出错实例](../../src/compiler/dispatch/wasm-session.ts)，在 JS 中重放本次完整源码；文档本身产生的语法诊断不是后端异常。
 
 ### 区分调度与实际工作
 
 `backend` 只是选择结果；查看 `route` 才知道这次修订执行了什么。一次性入口可用 `onBackend`，会话可读 `stats`，Worker 响应在 `metrics` 中报告。不要把 `backend: 'v3'` 的次数算成 Rust 块记录命中次数。
 
-- `rust-blocks`：Rust 输出 UTF-16 块记录，[TypeScript 投影](../../src/local/compiler-v3/index.ts)按注册表构造节点，复用语义、预算、诊断和 IR 发布逻辑。
+- `rust-blocks`：Rust 输出 UTF-16 块记录，[TypeScript 投影](../../src/compiler/frontends/wasm/index.ts)按注册表构造节点，复用语义、预算、诊断和 IR 发布逻辑。
 - `rust-index`：只采用 Rust 索引，块解析使用共享语法。混合原生 HTML、部分上下文相关语法、超出容量或无法安全投影的输入可能走此路径。
 - `presentation`、`shared-edit`、`cached`：分别是展示性变更、共享增量路径和缓存复用。不能把编辑吞吐率当冷编译速度。
 - `js`：本轮没有采用 Rust 解析结果，例如显式 JS、故障回退或提前返回的诊断。`precompiled` 是受信产物恢复，不能计作一次新的 Rust 编译。

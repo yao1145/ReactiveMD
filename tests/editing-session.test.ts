@@ -1,8 +1,8 @@
 import {describe,it,expect} from 'vitest';
-import {createLocalCompileSession} from '../src/local/compiler-v2/compile-session';
+import {createLocalCompileSession} from '../src/compiler/frontends/javascript/compile-session';
 import {compileLocal} from '../src/local/compilation/compiler';
-import {compileLocalRecoveringTracked} from '../src/local/compilation/streaming';
-import { applyLocalResultPatch, encodeLocalResultPatch } from '../src/local/transport/compile-patch';
+import {compileLocalRecoveringTracked} from '../src/compiler/core/session/streaming';
+import { applyLocalResultPatch, encodeLocalResultPatch } from '../src/compiler/transport/compile-patch';
 import type {LocalCompileResult,LocalNode} from '../src/local/types';
 
 /** Incremental blocks carry renamed node ids; compare everything else exactly. */

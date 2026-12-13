@@ -382,7 +382,7 @@ try {
   });
   const sessionModule = await server.ssrLoadModule('/src/compiler/session.ts');
   const compilerModule = await server.ssrLoadModule('/src/local/compilation/compiler.ts');
-  const workerModule = await server.ssrLoadModule('/src/local/transport/worker-job.ts');
+  const workerModule = await server.ssrLoadModule('/src/compiler/transport/worker-job.ts');
   const { LocalCompileSession } = sessionModule;
   const { compileLocal } = compilerModule;
   assert.equal(workerModule.LOCAL_COMPILE_DELAY_MS, 150, 'benchmark assumes the 150 ms scheduler default');
@@ -409,7 +409,7 @@ try {
   // The session result and stats do not expose stabilization attempts, so probe
   // the snapshots that reported transient diagnostics with the internal tracked
   // compiler. One attempt with no transient diagnostics is the common case.
-  const streamingModule = await server.ssrLoadModule('/src/local/compilation/streaming.ts');
+  const streamingModule = await server.ssrLoadModule('/src/compiler/core/session/streaming.ts');
   for (const result of [shortResult, longResult]) {
     const attempts = result.transientSources.map(snapshot => {
       const tracked = streamingModule.compileLocalStreamingTracked(snapshot, OPTIONS);

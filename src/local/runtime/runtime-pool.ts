@@ -1,5 +1,5 @@
 import { createLocalRuntime } from './runtime';
-import { localDataEqual } from '../transport/compile-patch';
+import { localDataEqual } from '../../compiler/transport/compile-patch';
 import type { LocalDocument, LocalRuntime, LocalRuntimeOptions } from '../types';
 
 export interface LocalRuntimePoolOptions {

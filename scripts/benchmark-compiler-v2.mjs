@@ -11,7 +11,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fixture } from './benchmark-compiler-stress.mjs';
-import { externalBaselineEngine } from './benchmark-compiler-checkout.mjs';
+import { javascriptCompilerPath, externalBaselineEngine } from './benchmark-compiler-checkout.mjs';
 
 const script = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(script), '..');
@@ -156,7 +156,7 @@ async function bundleTo(rolldown, checkout, input, name, directory) {
     if (name === 'v2') {
       const modules = output.flatMap(item => item.type === 'chunk' ? Object.keys(item.modules) : []);
       const normalized = modules.map(id => id.replaceAll('\\', '/'));
-      assert.ok(normalized.some(id => id.endsWith('/src/local/compiler-v2/document-parser.ts')));
+      assert.ok(normalized.some(id => id.endsWith('/src/compiler/core/syntax/document-parser.ts')));
       assert.ok(normalized.every(id => !id.endsWith('/src/local/compilation/session/incremental.ts')),
         'The V2 compiler bundle must compile independently of the block-index session');
     }
@@ -201,11 +201,11 @@ async function run() {
       const editor = await bundleTo(rolldown, baselineRoot, 'src/local/compilation/session/incremental.ts', 'external-baseline-editor', directory);
       entries.push({ role: 'baseline', version: baselineVersion, cold, editor });
     } else if (baselineVersion === 'v2') {
-      const file = await bundleTo(rolldown, baselineRoot, 'src/local/compiler-v2/compiler.ts', 'external-baseline-checkpoint', directory);
+      const file = await bundleTo(rolldown, baselineRoot, javascriptCompilerPath(baselineRoot), 'external-baseline-checkpoint', directory);
       entries.push({ role: 'baseline', version: baselineVersion, cold: file, editor: file });
     }
     if (!process.argv.includes('--baseline')) {
-      const file = await bundleTo(rolldown, root, 'src/local/compiler-v2/compiler.ts', 'v2', directory);
+      const file = await bundleTo(rolldown, root, javascriptCompilerPath(root), 'v2', directory);
       entries.push({ role: 'candidate', version: 'v2', cold: file, editor: file });
     }
     const results = scenarios.map((scenario, index) => {

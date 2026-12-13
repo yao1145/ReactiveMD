@@ -69,11 +69,11 @@ async function inspectRuntimeGraph(entry, label) {
     files.push(file);
     const source = await readFile(file, 'utf8');
     if (label === 'scan runtime') {
-      assert.ok(!source.includes('AGFzbQEAAA') && !source.includes('// src/local/compiler-v3/'),
+      assert.ok(!source.includes('AGFzbQEAAA') && !source.includes('// src/compiler/frontends/wasm/'),
         `Wasm compiler leaked into the read-only scanner via ${relative(file)}`);
     }
     if (label === 'compiler runtime' || label === 'standard runtime') {
-      assert.ok(!source.includes('// src/local/compiler-v3/index.ts') && !source.includes('// src/local/compiler-v3/project.ts'),
+      assert.ok(!source.includes('// src/compiler/frontends/wasm/index.ts') && !source.includes('// src/compiler/frontends/wasm/project.ts'),
         `Checkpoint session leaked into ${label} via ${relative(file)}`);
     }
     // Rolldown keeps one `// src/...` provenance comment per bundled module.
@@ -121,7 +121,7 @@ const narrowRuntimeForbiddenModules = {
     [/^src\/react\//, 'React layer'],
     [/^src\/authoring\//, 'authoring catalog and commands'],
     [/^src\/components\//, 'built-in React components'],
-    [/^src\/local\/transport\/worker/, 'compile worker transport'],
+    [/^src\/(?:compiler|local)\/transport\/worker/, 'compile worker transport'],
     [/^src\/standalone\//, 'standalone host'],
     [/^src\/export\//, 'export planning'],
     [/^src\/themes\/default\//, 'default theme implementation'],
@@ -131,10 +131,10 @@ const narrowRuntimeForbiddenModules = {
     [/^src\/react\//, 'React layer'],
     [/^src\/authoring\//, 'authoring catalog and commands'],
     [/^src\/components\//, 'built-in React components'],
-    [/^src\/local\/transport\/worker/, 'compile worker transport'],
-    [/^src\/local\/compilation\/session\//, 'incremental compile session'],
+    [/^src\/(?:compiler|local)\/transport\/worker/, 'compile worker transport'],
+    [/^src\/compiler\/core\/session\//, 'incremental compile session'],
     [/^src\/local\/parsing\/parse-session\.ts$/, 'incremental parse session'],
-    [/^src\/local\/compiler-v2\/(?:compile-session|compiler)\.ts$/, 'checkpoint compiler'],
+    [/^src\/compiler\/frontends\//, 'compiler frontend'],
     [/^src\/standalone\//, 'standalone host'],
     [/^src\/export\//, 'export planning'],
     [/^src\/themes\/default\//, 'default theme implementation'],
@@ -143,7 +143,7 @@ const narrowRuntimeForbiddenModules = {
 };
 /** Domain markers that prove each narrow graph still owns its core modules. */
 const narrowRuntimeRequiredModules = {
-  session: ['src/local/compiler-v2/compile-session.ts', 'src/local/compiler-v2/document-parser.ts'],
+  session: ['src/compiler/core/session/compile-session.ts', 'src/compiler/core/syntax/document-parser.ts'],
   scan: ['src/local/source/authoring.ts', 'src/local/parsing/parser.ts'],
 };
 /** The authoring entry owns these modules; it proves the forbidden patterns detect real code. */
@@ -211,7 +211,7 @@ const rootOnlyDomains = [
 /** The same domains in the declaration graph, where module paths are visible. */
 const rootOnlyDeclarationPaths = [
   [/(?:^|\/)transport\/worker\.d\.ts$/, 'compile worker protocol'],
-  [/(?:^|\/)compiler-v2\/compile-session\.d\.ts$/, 'incremental compile session'],
+  [/(?:^|\/)compiler\/core\/session\/compile-session\.d\.ts$/, 'incremental compile session'],
   [/(?:^|\/)compilation\/session\/(?:incremental|row-reuse)\.d\.ts$/, 'retired compiler declaration'],
   [/(?:^|\/)parsing\/parse-session\.d\.ts$/, 'incremental parse session'],
   [/(?:^|\/)runtime\/retention\.d\.ts$/, 'state retention'],
@@ -240,7 +240,7 @@ const narrowDeclarationForbiddenPaths = {
     [/(?:^|\/)authoring\//, 'authoring catalog and commands'],
     [/(?:^|\/)components\//, 'built-in React components'],
     [/(?:^|\/)transport\/worker\.d\.ts$/, 'compile worker transport'],
-    [/(?:^|\/)compilation\/session\//, 'incremental compile session'],
+    [/(?:^|\/)compiler\/core\/session\//, 'incremental compile session'],
     [/(?:^|\/)parsing\/parse-session\.d\.ts$/, 'incremental parse session'],
     [/(?:^|\/)standalone\//, 'standalone host'],
     [/(?:^|\/)export\//, 'export planning'],
@@ -248,7 +248,7 @@ const narrowDeclarationForbiddenPaths = {
   ],
 };
 const narrowDeclarationRequiredFiles = {
-  session: ['dist-library/types/local/compilation/dispatch.d.ts', 'dist-library/types/local/compilation/session/worker-session.d.ts'],
+  session: ['dist-library/types/local/compilation/dispatch.d.ts', 'dist-library/types/compiler/core/session/worker-session.d.ts'],
   scan: ['dist-library/types/local/source/authoring.d.ts'],
 };
 

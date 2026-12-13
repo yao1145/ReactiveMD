@@ -1,11 +1,11 @@
-import { LOCAL_RESULT_PATCH_PROTOCOL } from '../../src/local/transport/compile-patch';
+import { LOCAL_RESULT_PATCH_PROTOCOL } from '../../src/compiler/transport/compile-patch';
 import type {
   LocalCompilePatchRequest,
   LocalCompileRequest,
   LocalCompileWorker,
   LocalCompileWorkerRequest,
   LocalCompileWorkerResponse,
-} from '../../src/local/transport/worker';
+} from '../../src/compiler/transport/worker';
 import type { LocalCompileResult, LocalNode, LocalRecovery } from '../../src/local/types';
 
 /** A typed scheduler-side worker double shared by the transport tests. */

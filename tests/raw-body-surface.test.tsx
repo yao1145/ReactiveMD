@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { compileLocalStreamingTracked } from '../src/local/compilation/streaming';
-import { createLocalCompileSession } from '../src/local/compiler-v2/compile-session';
+import { compileLocalStreamingTracked } from '../src/compiler/core/session/streaming';
+import { createLocalCompileSession } from '../src/compiler/frontends/javascript/compile-session';
 import {
   analyzeLocalSource,
   completeLocalSource,

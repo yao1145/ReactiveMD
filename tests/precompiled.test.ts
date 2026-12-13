@@ -2,8 +2,8 @@ import { createLocalConfig } from '../src/sdk/config';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LocalReactiveDocument } from '../src/react/rendering/document/LocalDocumentView';
-import { applyLocalResultPatch } from '../src/local/transport/compile-patch';
-import type { LocalCompilePatchResponse } from '../src/local/transport/worker';
+import { applyLocalResultPatch } from '../src/compiler/transport/compile-patch';
+import type { LocalCompilePatchResponse } from '../src/compiler/transport/worker';
 import { describe, expect, it, vi } from 'vitest';
 import {
   compileLocal, createLocalRuntime, readLocalPrecompiled, serializeLocalPrecompiled,

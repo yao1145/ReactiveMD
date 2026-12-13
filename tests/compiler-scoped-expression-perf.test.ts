@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { createCompilerV2CompileSession } from '../src/local/compiler-v2/compile-session';
+import { createCompilerV2CompileSession } from '../src/compiler/frontends/javascript/compile-session';
 
 function generatedFixture(): string {
   const pieces = [

@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { startLocalCompileWorkerWithSession } from '../src/local/transport/worker-handler';
-import { createLocalCompileSession, type LocalCompileSession } from '../src/local/compiler-v2/compile-session';
+import { startLocalCompileWorkerWithSession } from '../src/compiler/transport/worker-handler';
+import { createLocalCompileSession, type LocalCompileSession } from '../src/compiler/frontends/javascript/compile-session';
 import {
   applyLocalResultPatch,
   encodeLocalResultPatch,
   LOCAL_RESULT_PATCH_PROTOCOL,
   type LocalResultPatch,
-} from '../src/local/transport/compile-patch';
+} from '../src/compiler/transport/compile-patch';
 import {
   decodeFlatCompiledData,
   encodeFlatCompiledData,
   FLAT_COMPILED_DATA_PROTOCOL,
   needsFlatCompileResult,
-} from '../src/local/transport/flat-compiled-data';
+} from '../src/compiler/transport/flat-compiled-data';
 import {
   LOCAL_COMPILE_DELAY_MS,
   LocalCompileScheduler,
@@ -25,7 +25,7 @@ import {
   type LocalCompileResponse,
   type LocalCompileWorkerResponse,
   type LocalCompileWorkerScope,
-} from '../src/local/transport/worker';
+} from '../src/compiler/transport/worker';
 import type { LocalCompileOptions, LocalCompileResult, LocalNode, LocalRecovery } from '../src/local/types';
 import {
   FakeWorker,

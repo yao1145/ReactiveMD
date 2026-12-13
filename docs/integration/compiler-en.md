@@ -59,7 +59,7 @@ session.dispose();
 
 The session loads the parser and standard compile assembly. Its graph excludes React, CSS, DOM globals, Worker scheduling and authoring services. Preset metadata can include localized titles, keywords and insertion text.
 
-### `reactive-md/compiler/v3` (experimental)
+### `reactive-md/compiler/v3` (bundled Wasm)
 
 The npm entry embeds the Rust compiler's Wasm binary. The first session compiles the module synchronously and each document gets an independent instance. Editors can initialize it inside a module Worker and use the existing scheduler, precompiled loader and patch protocol.
 
@@ -79,7 +79,9 @@ console.log(result.ok, session.stats.backend, session.stats.fallbackReason);
 session.dispose();
 ```
 
-`compile` returns an independent snapshot. Treat `compileShared` results as read-only. If CSP blocks Wasm, initialization fails or the instance traps, the session recompiles the current source with V2. Check `stats.backend` or the scheduler outcome's `metrics.worker.backend` for the selected backend. V3 can still use shared grammar paths. The default session and `startLocalCompileWorker` use V2.
+`compile` returns an independent snapshot. Treat `compileShared` results as read-only. If CSP blocks Wasm, initialization fails or the instance traps, the session recompiles the current source with V2. Check `stats.backend` or the scheduler outcome's `metrics.worker.backend` for the selected backend. Using the shared grammar for a revision does not switch the backend.
+
+The default session and `startLocalCompileWorker` prefer the bundled Rust/Wasm backend (V3). To pin JavaScript (V2), set `backend: 'v2'` in session options or use `startCompilerV2Worker` from `reactive-md/compiler/v2`.
 
 ### `reactive-md/compiler/v3-external` (experimental)
 

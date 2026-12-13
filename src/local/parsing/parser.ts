@@ -2,12 +2,12 @@ import type { LocalCompileOptions, SourceRange } from '../types';
 import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
 import type { LocalOptionCheck } from '../configuration/options-core';
 import { readLocalCompileOptions } from '../../assemblies/default-options';
-import { parseDocumentSyntax, type ParsedLocal } from '../compiler-v2/document-parser';
+import { parseDocumentSyntax, type ParsedLocal } from '../../compiler/core/syntax/document-parser';
 import type { SourceContext } from '../source/source-context';
 import type { ParseSessionCache } from './parse-budget';
 import type { InlinePlanLookup } from './fast-markdown';
 
-export type { ParsedLocal, ParserWork } from '../compiler-v2/document-parser';
+export type { ParsedLocal, ParserWork } from '../../compiler/core/syntax/document-parser';
 
 /**
  * Compatibility facade for the pure kernel. Host options are read and

@@ -1,16 +1,16 @@
 import { MAX_LOCAL_DOCUMENT_LENGTH } from '../../contracts/limits';
 import { createLocalCompileSession } from '../compilation/dispatch';
 import type { CompilerSelection } from '../compilation/backend';
-import { compileTraceStatus } from '../compilation/compile-status';
+import { compileTraceStatus } from '../../compiler/core/diagnostics/compile-status';
 import { createLocalTraceId, emitLocalTrace, type LocalObserver, type LocalTraceEvent } from '../observability-core';
 import type { LocalCompileOptions, LocalSourcePhase } from '../types';
-import { decodeFlatCompiledData, FLAT_COMPILED_DATA_PROTOCOL } from './flat-compiled-data';
-import { applyLocalResultPatch, cloneLocalCompileResult, diffSourceEdit, LOCAL_RESULT_PATCH_PROTOCOL } from './compile-patch';
-import { DEFAULT_LOCAL_WORKER_DOCUMENTS } from './worker-handler';
-import { compilePhaseMetrics, localWorkerOptionsKey, now, safeDuration, snapshotCompileOptions } from './worker-job';
-import { isCompileResult } from './worker';
+import { decodeFlatCompiledData, FLAT_COMPILED_DATA_PROTOCOL } from '../../compiler/transport/flat-compiled-data';
+import { applyLocalResultPatch, cloneLocalCompileResult, diffSourceEdit, LOCAL_RESULT_PATCH_PROTOCOL } from '../../compiler/transport/compile-patch';
+import { DEFAULT_LOCAL_WORKER_DOCUMENTS } from '../../compiler/transport/worker-handler';
+import { compilePhaseMetrics, localWorkerOptionsKey, now, safeDuration, snapshotCompileOptions } from '../../compiler/transport/worker-job';
+import { isCompileResult } from '../../compiler/transport/worker';
 import type { LocalCompileOutcome, LocalCompileSchedulerOptions, LocalCompileWorker,
-  LocalCompileWorkerRequest, LocalCompileWorkerResponse } from './worker';
+  LocalCompileWorkerRequest, LocalCompileWorkerResponse } from '../../compiler/transport/worker';
 
 export interface LocalCompilePoolRequest {
   readonly documentId: string;

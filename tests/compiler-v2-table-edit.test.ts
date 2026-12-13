@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
-import { compileV2, createCompilerV2Session } from '../src/local/compiler-v2/compiler';
+import { compileV2, createCompilerV2Session } from '../src/compiler/frontends/javascript/compiler';
 import type { LocalCompileResult, LocalDocument, LocalNode } from '../src/local/types';
 
 type Outcome = ReturnType<typeof compileV2>;

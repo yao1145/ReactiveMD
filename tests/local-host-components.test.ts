@@ -15,7 +15,7 @@ import {
   type LocalCompileResponse,
   type LocalCompileWorker,
   type LocalCompileWorkerScope,
-} from '../src/local/transport/worker';
+} from '../src/compiler/transport/worker';
 import type {
   LocalCompileOptions,
   LocalCompileResult,

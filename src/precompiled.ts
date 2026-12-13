@@ -5,7 +5,7 @@ import { readLocalCompileOptions } from './assemblies/default-options';
 import { validateLocalComponentContracts } from './export/requirements';
 import { LOCAL_ENGINE_VERSION } from './sdk/version';
 import { LOCAL_SYNTAX_VERSION, type LocalCompileOptions, type LocalCompileResult } from './local/types';
-import { localWorkerOptionsKey } from './local/transport/worker-job';
+import { localWorkerOptionsKey } from './compiler/transport/worker-job';
 
 /** Persist only published IR, never a parser arena, runtime state or a session. */
 export const LOCAL_PRECOMPILED_FORMAT = 'reactive-md-ir/v1' as const;

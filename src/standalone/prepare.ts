@@ -6,7 +6,7 @@ import { resolveLocalStateBaseline } from '../shareable';
 import { ReactiveMDMountError, standaloneDiagnostic } from './diagnostics';
 import { readLocalCompileOptions } from '../assemblies/default-options';
 import { LOCAL_SYNTAX_VERSION } from '../local/types';
-import { compileLegacyHtmlLocal } from '../local/compilation/compiler-core';
+import { compileLegacyHtmlLocal } from '../compiler/core/semantics/compiler-core';
 import { sanitizeLocalHtmlDocument } from '../local/html/html';
 
 export interface PreparedStandaloneDocument {

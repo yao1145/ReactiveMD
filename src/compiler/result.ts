@@ -9,7 +9,7 @@
  * cache.
  */
 import type { LocalCompileResult, LocalDocument, LocalRecovery } from '../local/types';
-import { plainCompiledData } from '../local/transport/compiled-data';
+import { plainCompiledData } from './core/publication/compiled-data';
 import type { CheckCoverage, CompileResult, Program } from './types';
 
 /** Optional-check coverage used by the minimal compiler. */
