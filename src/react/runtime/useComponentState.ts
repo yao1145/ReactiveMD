@@ -51,6 +51,8 @@ export function useComponentState<T>(
     if (record !== null) {
       if (record.component !== handle.component) {
         initialErrorRef.current = `Saved state belongs to component "${record.component}", not "${handle.component}".`;
+      } else if (record.componentVersion !== handle.componentVersion) {
+        initialErrorRef.current = `Saved component version ${record.componentVersion} is not supported (expected ${handle.componentVersion}).`;
       } else if (record.stateVersion !== version) {
         initialErrorRef.current = `Saved state version ${record.stateVersion} is not supported (expected ${version}).`;
       } else if (validateRef.current !== undefined && !validateRef.current(record.data)) {

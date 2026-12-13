@@ -90,7 +90,7 @@ function request(fields) {
 
 function render(result, documentId = 'sample', componentState) {
   if (runtime) updateLocalRuntime(runtime, result.document);
-  else runtime = createLocalRuntime(result.document, { documentId, componentState, componentStateStorage: null });
+  else runtime = createLocalRuntime(result.document, { documentId, componentState });
   flushSync(() => root.render(createElement(LocalDocumentView, {
     document: result.document, runtime, reactConfig, stableComponentKeys: true,
   })));
@@ -103,6 +103,13 @@ function unload() {
 function reload(documentId, componentState) {
   unload();
   render(current.result, documentId, componentState);
+}
+// Exercise hosts which swap runtimes in place without unmounting the root.
+function switchDocument(documentId, componentState) {
+  const previous = runtime;
+  runtime = undefined;
+  render(current.result, documentId, componentState);
+  previous?.dispose();
 }
 
 async function edit(from, to) {
@@ -141,7 +148,8 @@ async function edit(from, to) {
 }
 
 window.fixture = {
-  edit, request, lifecycle, reload, unload, reset: () => runtime.reset(runtime.document.nodes.find(node => node.attrs?.['state-key'] === 'one')),
+  edit, request, lifecycle, switchDocument, reload, unload, reset: () => runtime.reset(runtime.document.nodes.find(node => node.attrs?.['state-key'] === 'one')),
   save: () => runtime.services.state.snapshot(),
+  stateDiagnostics: () => runtime.services.state.diagnostics(),
   get count() { return serial; },
 };

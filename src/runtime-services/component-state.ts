@@ -480,6 +480,30 @@ export interface CreateLocalComponentStateRegistryOptions {
   readonly legacyConfigKeys?: readonly string[];
 }
 
+// The claim, unlike a numeric node id, is not reused after deletion + undo.
+// Releasing a claim never clears the saved record.
+interface StateClaim { readonly nodeId: string; readonly scope?: string }
+interface StateClaims {
+  readonly owners: Map<string, StateClaim>;
+  scopeFor?: (nodeId: string) => string | undefined;
+}
+const claims = new WeakMap<LocalComponentStateRegistry, StateClaims>();
+
+/** Reconcile only active writers, using the runtime's existing node indices. */
+export function trackComponentStateClaims(
+  registry: LocalComponentStateRegistry,
+  scopeFor: (nodeId: string) => string | undefined,
+): () => void {
+  const state = claims.get(registry);
+  if (!state) return () => {};
+  state.scopeFor = scopeFor;
+  return () => {
+    for (const [key, owner] of state.owners) {
+      if (owner.scope !== scopeFor(owner.nodeId)) state.owners.delete(key);
+    }
+  };
+}
+
 export function createLocalComponentStateRegistry(
   options: CreateLocalComponentStateRegistryOptions,
 ): LocalComponentStateRegistry {
@@ -496,7 +520,9 @@ export function createLocalComponentStateRegistry(
     throw new TypeError('writeDelayMs must be a non-negative finite number.');
   }
   const records = new Map<string, LocalComponentStateRecord>();
-  const owners = new Map<string, string>();
+  const owners = new Map<string, StateClaim>();
+  const state: StateClaims = { owners };
+  const recordScopes = new WeakMap<LocalComponentStateRecord, string>();
   const duplicateKeys = new Set<string>();
   const listeners = new Set<() => void>();
   const diagnostics: Diagnostic[] = [];
@@ -586,10 +612,9 @@ export function createLocalComponentStateRegistry(
 
     handle(input): LocalComponentStateHandle {
       const key = registry.key({ nodeId: input.nodeId, stateKey: input.stateKey });
-      const owner = owners.get(key);
-      let duplicate = false;
-      if (owner !== undefined && owner !== input.nodeId) {
-        duplicate = true;
+      const owner = owners.get(key) ?? { nodeId: input.nodeId, scope: state.scopeFor?.(input.nodeId) };
+      const duplicate = owner.nodeId !== input.nodeId;
+      if (duplicate) {
         if (!duplicateKeys.has(key)) {
           duplicateKeys.add(key);
           diagnostics.push(diagnostic(
@@ -598,18 +623,25 @@ export function createLocalComponentStateRegistry(
           ));
         }
       } else {
-        owners.set(key, input.nodeId);
+        owners.set(key, owner);
       }
 
+      function compatible(record: LocalComponentStateRecord): boolean {
+        if (record.component !== input.component || record.componentVersion !== input.componentVersion) return false;
+        const scope = recordScopes.get(record);
+        return scope === undefined || scope === owner.scope;
+      }
       const handle: LocalComponentStateHandle = {
         key,
         component: input.component,
         componentVersion: input.componentVersion,
         duplicate,
         load(): LocalComponentStateRecord | null {
-          if (duplicate) return null;
+          if (duplicate || owners.get(key) !== owner) return null;
           const record = records.get(key);
-          return record === undefined ? null : cloneRecord(record);
+          if (!record || !compatible(record)) return null;
+          if (owner.scope !== undefined) recordScopes.set(record, owner.scope);
+          return cloneRecord(record);
         },
         save(data, saveOptions): LocalComponentStateSaveResult {
           if (duplicate) {
@@ -619,6 +651,13 @@ export function createLocalComponentStateRegistry(
                 'local.runtime.state.duplicate-key',
                 `Component state key "${key}" is used by more than one component instance.`,
               )],
+            };
+          }
+          if (owners.get(key) !== owner) {
+            return {
+              ok: false,
+              diagnostics: [diagnostic('local.runtime.state.stale-handle',
+                `The component owning state key "${key}" was removed or moved.`, 'warning')],
             };
           }
           const version = saveOptions?.version ?? input.stateVersion ?? 0;
@@ -643,6 +682,7 @@ export function createLocalComponentStateRegistry(
               )],
             };
           }
+          if (owner.scope !== undefined) recordScopes.set(normalized.record, owner.scope);
           records.set(key, normalized.record);
           // Mark the write first: a subscriber may replace this runtime and
           // flush or dispose it before notify() returns.
@@ -651,7 +691,9 @@ export function createLocalComponentStateRegistry(
           return { ok: true, diagnostics: [], record: cloneRecord(normalized.record) };
         },
         clear(): void {
-          if (duplicate) return;
+          if (duplicate || owners.get(key) !== owner) return;
+          const record = records.get(key);
+          if (!record || !compatible(record)) return;
           if (records.delete(key)) {
             schedulePersist();
             notify();
@@ -746,6 +788,7 @@ export function createLocalComponentStateRegistry(
     },
   };
 
+  claims.set(registry, state);
   let initial = options.initial;
   if (initial === undefined && storage !== undefined) {
     try {

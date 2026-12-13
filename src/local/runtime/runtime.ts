@@ -23,6 +23,7 @@ import {
   type RuntimeCore,
 } from './runtime-document';
 import { componentStateKey, localSourceDigest } from '../../runtime-services/identity';
+import { trackComponentStateClaims } from '../../runtime-services/component-state';
 import {
   compileExpression,
   interpolate,
@@ -54,6 +55,7 @@ import {
   validationDiagnostic,
 } from '../evaluation/validation';
 import { migrateRuntimeState } from './runtime-migration';
+import { componentStateScope, migrateResetTokens } from './component-identity';
 import { readChoiceDomain, reconcileChoice } from './runtime-choices';
 import { sameControlRevision } from '../compilation/control-revision';
 import { samePresentationRevision } from '../compilation/presentation-revision';
@@ -230,10 +232,16 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
     ...(options?.componentStateWriteDelayMs === undefined
       ? {}
       : { componentStateWriteDelayMs: options.componentStateWriteDelayMs }),
-    ...(options?.configKey === undefined ? {} : { configKey: options.configKey }),
+    // Scope newly created external-component sidecars to the compiled
+    // registry even when a host did not explicitly supply its config key.
+    configKey: options?.configKey ?? (document.extensions ? document.componentConfigKey : undefined),
     ...(options?.legacyConfigKeys === undefined ? {} : { legacyConfigKeys: options.legacyConfigKeys }),
     ...(ownsServices ? { knownStateKeys } : {}),
   });
+
+  const reconcileStateClaims = ownsServices
+    ? trackComponentStateClaims(services.state, id => componentStateScope(core, id))
+    : undefined;
 
   const externalState: Record<string, LocalValue> = {};
   const mappedExternals = new Map<Record<string, LocalValue>, () => void>();
@@ -292,7 +300,7 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
   let disposed = false;
   let validationCache: { revision: number; diagnostics: readonly Diagnostic[] } | null = null;
   const listeners = new Set<() => void>();
-  const tokens = new Map<string, number>();
+  let tokens = new Map<string, number>();
   let resetRevision = 0;
 
   const ensure = (): void => {
@@ -712,7 +720,11 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       for (const name of Object.keys(source)) delete source[name];
       Object.assign(source, nextExternals);
     }
+    // Only structural revisions can change node ownership. Do not release
+    // handles for failed updates, or on the presentation-only fast paths.
+    tokens = migrateResetTokens(tokens, core, nextCore);
     core = nextCore;
+    reconcileStateClaims?.();
     adoptChoices(prepared);
     validationCache = null;
     revision += 1;
