@@ -177,6 +177,7 @@ function createSession(
     && checked.componentByName.get('slider') === getLocalComponentDefinition('slider')
     && checked.componentByName.get('number') === getLocalComponentDefinition('number');
   const recovering = preview === 'streaming' || !!preview && checked.ok && !checked.strict;
+  const editFeatures = projection ? { append: true, references: checked.ok && checked.strict && !recovering } : undefined;
   const fragmentOptions = preview === 'streaming' ? readLocalCompileOptions({ ...options, sourcePhase: 'streaming' }) : checked;
   const canProjectDocument = (retain || !!projection) && checked.ok && fragmentOptions.ok
     && options?.observer === undefined && options?.embedding === undefined
@@ -474,12 +475,13 @@ function createSession(
     edit: SourceEdit | undefined, profile: boolean): RevisionResult | undefined {
     if (!original || !edit || !checked.ok || !canEditDocument || original.length * 32 >= checked.maxParseWork / 2
       || edit.to - edit.from + edit.inserted > 512) return;
+    if (profile) mark?.('checkpoint-start');
     const output = { facts: { hasElse: false, hasLegacyFence: false, hasDisplayMath: false }, regionNodes: 0 };
     const nodes = lowerSyntax(previous.tree, previous.lexicalSpans > 0, undefined, false, output);
     const parsed = { nodes, diagnostics: [], syntaxNodes: previous.syntaxNodes, regionNodes: output.regionNodes };
     const text = source.toString();
     const patch = editDocumentSyntax(parsed, original.toString(), text, edit,
-      part => parseDocumentSyntax(part, checked), checked.maxSyntaxNodes, !!projection);
+      part => parseDocumentSyntax(part, checked), checked.maxSyntaxNodes, editFeatures);
     if (!patch) return;
     documentEditWork = text.length * 32;
     return compilePatch(text, patch, edit, profile);
@@ -581,7 +583,9 @@ function createSession(
           }
           if (documentSyntax) documentSyntax = materializeSyntax(documentSyntax);
           if (documentSyntax) {
-            const patch = editDocumentSyntax(documentSyntax.parsed, documentSyntax.source, text, edit, parse, checked.maxSyntaxNodes, !!projection);
+            if (profile) mark?.('checkpoint-start');
+            const patch = editDocumentSyntax(documentSyntax.parsed, documentSyntax.source, text, edit,
+              parse, checked.maxSyntaxNodes, editFeatures);
             if (patch) return compilePatch(text, patch, edit, !!profile, previousDocument);
           }
         }

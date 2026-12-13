@@ -9,6 +9,14 @@ export type InlineOptions = BlockOptions & { isolated?: boolean; labels?: Readon
 // or a continued paragraph cannot be used as a document-wide definition.
 const definition = /^\[([a-z0-9-]{1,64})\]:[ \t]+([a-z0-9./:?=#%_~+-]+)(?:[ \t]+"([^"\\&<>\r\n{}$\x60\0]+)")?$/i;
 
+/** A value-only edit cannot change reference recognition or precedence. */
+export function editDefinition(before: string, after: string) {
+  const previous = definition.exec(before);
+  const current = definition.exec(after);
+  if (!previous || !current || previous[1].toLowerCase() !== current[1].toLowerCase()) return;
+  return { url: current[2], title: current[3] ?? null };
+}
+
 export function indexDefinitions(source: string, words: Uint32Array, kind: number) {
   const nodes = new Map<number, GreenNode>();
   const labels = new Set<string>();

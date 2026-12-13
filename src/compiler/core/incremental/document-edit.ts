@@ -430,12 +430,159 @@ export function relocateDocument(doc: LocalDocument, source: string, nodes: Loca
   };
 }
 
+export function isolatedReference(source: string, start: number, end: number): boolean {
+  const terminal = source.length - end <= 2 && /^(?:\r\n?|\n)$/.test(source.slice(end));
+  return isolated(source, start, terminal ? source.length : end);
+}
+
+// An isolated definition can change Markdown anywhere, but not the lexical
+// component program. Reparse the small set of potentially dependent blocks
+// together, in source order, with the existing GFM grammar. Never guess which
+// duplicate definition wins or which unresolved links become text.
+function editReferenceDefinition(
+  parsed: ParsedLocal, before: string, source: string, edit: SourceEdit,
+  parse: (source: string) => ParsedLocal, maxNodes: number,
+) {
+  const { nodes, regionNodes, syntaxNodes } = parsed;
+  if (regionNodes === undefined || syntaxNodes === undefined || parsed.diagnostics.length
+    || parsed.recoveries?.length || parsed.versionDeclaration || parsed.themeRange) return;
+  const target = nodes.findIndex(root => root.range.start <= edit.from && root.range.end >= edit.to);
+  const oldRoot = nodes[target];
+  if (!oldRoot || oldRoot.type !== 'definition' && oldRoot.type !== 'paragraph') return;
+  const { start, end } = oldRoot.range;
+  const delta = source.length - before.length;
+  const nextEnd = end + delta;
+  if (end - start > 2048 || nextEnd - start > 2048 || !isolatedReference(before, start, end)
+    || !isolatedReference(source, start, nextEnd)) return;
+  const previous = before.slice(start, end);
+  const current = source.slice(start, nextEnd);
+  const candidate = /^\[([a-z0-9-]{1,64})\]:[ \t]+[^\r\n<>{}$\x60\\]*$/i;
+  const oldLabel = candidate.exec(previous)?.[1];
+  const newLabel = candidate.exec(current)?.[1];
+  if (!oldLabel || !newLabel) return;
+
+  // A URL/title change on a still-valid definition cannot alter reference
+  // recognition. Its consumers carry source ranges, not copied destinations.
+  if (oldRoot.type === 'definition' && oldLabel.toLowerCase() === newLabel.toLowerCase()) {
+    const line = parse(current);
+    const node = line.nodes[0];
+    if (line.syntaxNodes === 1 && line.regionNodes === 0 && !line.diagnostics.length && !line.recoveries?.length
+      && line.nodes.length === 1 && node.type === 'definition' && node.range.start === 0 && node.range.end === current.length) {
+      const replacement = { ...node, id: oldRoot.id, range: { start, end: nextEnd } };
+      const roots = replaceRoots(nodes, target, replacement, edit, delta);
+      return { parsed: updateDocumentSyntax(parsed, roots, edit, delta), start, end: nextEnd, spans: 1 };
+    }
+  }
+
+  // Restrict the slice to complete, isolated top-level Markdown roots. Any
+  // bracket in an opaque or nested context makes the full grammar authoritative.
+  const selected = new Map<number, number>();
+  const repeated = new Map<string, number>();
+  const offsets: number[] = [];
+  const parts: string[] = [];
+  let length = 0;
+  let cursor = 0;
+  for (const [i, root] of nodes.entries()) {
+    const range = root.range;
+    if (range.start < cursor || before.slice(cursor, range.start).includes('[')) return;
+    cursor = range.end;
+    const text = before.slice(range.start, range.end);
+    if (!text.includes('[')) continue;
+    // E.g. rows="{{ [1, 2] }}" belongs to a component tag, never Markdown.
+    if (root.type === 'component' && text.startsWith('<') && text.lastIndexOf('[') < text.indexOf('>')) continue;
+    if (root.type !== 'paragraph' && root.type !== 'definition' || !isolatedReference(before, range.start, range.end)
+      || /[\r\n<>{}$\x60]/.test(text) || selected.size >= 128) return;
+    // Equal isolated paragraphs have equal syntax in this scope. Keep every
+    // definition, including duplicates, in the original order.
+    if (root.type === 'paragraph' && i !== target && !text.includes(']:')) {
+      const prior = repeated.get(text);
+      if (prior !== undefined) {
+        selected.set(i, prior);
+        continue;
+      }
+      repeated.set(text, parts.length);
+    }
+    if (length + text.length > 8192) return;
+    selected.set(i, parts.length);
+    offsets.push(length);
+    parts.push(text);
+    length += text.length + 2;
+  }
+  const slot = selected.get(target);
+  if (slot === undefined || before.slice(cursor).includes('[')) return;
+  const old = parse(parts.join('\n\n'));
+  parts[slot] = current;
+  const next = parse(parts.join('\n\n'));
+  if (old.syntaxNodes === undefined || next.syntaxNodes === undefined
+    || [old, next].some(tree => tree.regionNodes !== 0 || tree.diagnostics.length || tree.recoveries?.length
+      || tree.nodes.length !== parts.length || tree.themeRange || tree.versionDeclaration)) return;
+
+  // Component IDs are allocated before Markdown IDs. A changed link may
+  // add/remove children, so compute each following Markdown root's shift.
+  let shift = 0;
+  const roots: LocalNode[] = [];
+  for (const [i, root] of nodes.entries()) {
+    const piece = selected.get(i);
+    if (piece === undefined) {
+      roots.push(shiftMarkdown(root, regionNodes, 0, shift, edit, delta, i > target));
+      continue;
+    }
+    const a = old.nodes[piece];
+    const b = next.nodes[piece];
+    const base = root.range.start - offsets[piece];
+    if (a.range.start !== offsets[piece] || b.range.start !== offsets[piece] + (piece > slot ? delta : 0)
+      || b.range.end - b.range.start !== parts[piece].length || !reconcile(root, a, base, undefined, true)) return;
+    const prior = [...walkLocalNodes([root])];
+    const idBase = Number(root.id.slice(6)) - Number(a.id.slice(6));
+    let at = 0;
+    for (const node of walkLocalNodes([a])) {
+      const id = Number(node.id.slice(6)) + idBase;
+      if (id < regionNodes || prior[at++].id !== 'local-' + id) return;
+    }
+    const oldSize = Number(a.id.slice(6)) - (piece ? Number(old.nodes[piece - 1].id.slice(6)) : -1);
+    const newSize = Number(b.id.slice(6)) - (piece ? Number(next.nodes[piece - 1].id.slice(6)) : -1);
+    shift += newSize - oldSize;
+    const idShift = Number(root.id.slice(6)) + shift - Number(b.id.slice(6));
+    const rangeShift = root.range.start + (i > target ? delta : 0) - b.range.start;
+    roots.push(rebaseReference(b, idShift, rangeShift));
+  }
+  if (syntaxNodes + shift > maxNodes) return;
+  const updated = updateDocumentSyntax(parsed, roots, edit, delta);
+  updated.syntaxNodes = syntaxNodes + shift;
+  updated.hasSemanticNodes = undefined;
+  return { parsed: updated, start: 0, end: source.length, spans: selected.size };
+}
+
+function rebaseReference(node: LocalNode, idShift: number, rangeShift: number): LocalNode {
+  return { ...node, id: 'local-' + (Number(node.id.slice(6)) + idShift),
+    range: { start: node.range.start + rangeShift, end: node.range.end + rangeShift },
+    ...(node.children && { children: node.children.map(child => rebaseReference(child, idShift, rangeShift)) }) };
+}
+
+// Lexical IDs precede all Markdown IDs, regardless of the changed root's
+// position. Preserve immutable subtrees whenever neither domain moves.
+function shiftMarkdown(
+  node: LocalNode, regionNodes: number, regionDelta: number, markdownDelta: number,
+  edit: SourceEdit, delta: number, suffix: boolean,
+): LocalNode {
+  if (!regionDelta && !markdownDelta && (!suffix || !delta)) return node;
+  const id = Number(node.id.slice(6));
+  const shift = id < regionNodes ? (suffix ? regionDelta : 0) : regionDelta + markdownDelta;
+  const range = suffix ? move(node.range, edit.from, edit.to, delta) : node.range;
+  const children = node.children?.map(child => shiftMarkdown(child, regionNodes, regionDelta, markdownDelta, edit, delta, suffix));
+  if (!shift && range === node.range && children?.every((child, i) => child === node.children![i]) !== false) return node;
+  return { ...node, id: 'local-' + (id + shift), range, ...(children && { children }) };
+}
+
 export function editDocumentSyntax(
   parsed: ParsedLocal, before: string, source: string, edit: SourceEdit, parse: (source: string) => ParsedLocal,
-  maxNodes: number, allowAppend = false,
+  maxNodes: number, features?: { append: boolean; references: boolean },
 ): { parsed: ParsedLocal; start: number; end: number; spans: number } | undefined {
   const patch = editBlock(parsed.nodes, before, source, edit, parse, true);
-  if (!patch) return editWindow(parsed, before, source, edit, parse, maxNodes, allowAppend);
+  if (!patch) {
+    const references = features?.references && editReferenceDefinition(parsed, before, source, edit, parse, maxNodes);
+    return references || editWindow(parsed, before, source, edit, parse, maxNodes, !!features?.append);
+  }
   return { parsed: updateDocumentSyntax(parsed, patch.nodes, edit, source.length - before.length),
     start: patch.start, end: patch.end, spans: 1 };
 }
@@ -549,15 +696,8 @@ function editWindow(
     node.range = { start: start + node.range.start, end: start + node.range.end };
   }
   const markdownDelta = count - syntaxNodes - regionDelta;
-  const outside = (node: LocalNode, suffix: boolean): LocalNode => {
-    if (!suffix && !regionDelta) return node;
-    const id = Number(node.id.slice(6));
-    const shift = id < regionNodes ? (suffix ? regionDelta : 0) : regionDelta + (suffix ? markdownDelta : 0);
-    const range = suffix ? move(node.range, edit.from, edit.to, delta) : node.range;
-    if (!shift && range === node.range && !node.children?.length) return node;
-    return { ...node, id: 'local-' + (id + shift), range,
-      ...(node.children && { children: node.children.map(child => outside(child, suffix)) }) };
-  };
+  const outside = (node: LocalNode, suffix: boolean) =>
+    shiftMarkdown(node, regionNodes, regionDelta, suffix ? markdownDelta : 0, edit, delta, suffix);
   const roots = [
     ...nodes.slice(0, first).map(node => outside(node, false)),
     ...next.nodes,

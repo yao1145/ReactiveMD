@@ -3,7 +3,8 @@ import { inheritDocumentPresentation } from '../../../local/compilation/presenta
 import { replaceControlLabel } from '../../core/incremental/control-label-edit';
 import { countRootNodes, shiftNodes } from '../../core/incremental/prose-edit';
 import { inheritStaticBlock, markStaticBlock } from '../../../local/compilation/static-block-identity';
-import { relocate, relocateDocument } from '../../core/incremental/document-edit';
+import { isolatedReference, relocate, relocateDocument } from '../../core/incremental/document-edit';
+import { editDefinition } from './references';
 import type { RevisionResult } from '../../core/session/compiler';
 import type { SyntaxRevision } from '../../core/incremental/revision';
 import { locateSequence } from '../../core/syntax/sequence';
@@ -192,6 +193,7 @@ export function advancePresentation(revision: SyntaxRevision, leaf: LocalNode, d
     const to = node.to + delta;
     if (node.from === start && node.to === end && node.type === leaf.type) {
       if (node.type === 'text') return { ...node, to, value: leaf.value };
+      if (node.type === 'definition') return { ...node, to, url: leaf.url, title: leaf.title };
       if (node.componentLeaf && node.name === leaf.name && node.attrs?.label && leaf.attrs?.label) {
         return { ...node, to, attrs: { ...node.attrs, label: leaf.attrs.label } };
       }
@@ -242,7 +244,14 @@ export function editPresentation(
   while (depth < path.length - 1 && isMarkdownContainer(doc, path[depth])) depth++;
   const block = path[depth];
   let next: LocalNode | undefined;
-  if (block === leaf && leaf.attrs?.bind && !leaf.attrs.bind.startsWith('@') && hasPresentationLabel(doc, leaf)) {
+  if (root === leaf && leaf.type === 'definition' && !doc.extensions) {
+    const { start, end } = leaf.range;
+    // No multiline destination/title or boundary edits. Only update an
+    // already validated definition, never a reference use or nested label.
+    if (!isolatedReference(before, start, end)) return;
+    const fields = editDefinition(before.slice(start, end), source.slice(start, end + delta));
+    if (fields) next = { ...leaf, ...fields, range: { start, end: end + delta } };
+  } else if (block === leaf && leaf.attrs?.bind && !leaf.attrs.bind.startsWith('@') && hasPresentationLabel(doc, leaf)) {
     next = replaceControlLabel(leaf, before, source, change);
   } else if ((path.length === depth + 2 && (depth === 0 || block.type === 'paragraph')
     && literalProse(block, before)) || isTableBody(path)) {
