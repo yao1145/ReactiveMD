@@ -430,25 +430,32 @@ function LocalDocumentViewLocal({
     try { return getLocalComponentRegistry(effectiveReactConfig.config); }
     catch { return []; }
   }, [effectiveReactConfig]);
-  const projectionIdentity = controlRevisionIdentity(document);
+  // Built-in blocks without source callbacks can retain their render nodes
+  // across trivia edits. Runtime lookups and diagnostics use the current IR.
+  const projection = onSourceNavigate || trace || hostRenderer || reactConfig || recoverRenderErrors
+    ? undefined : presentationRevision(document);
+  const roots = projection?.renderRoots ?? document.nodes;
+  const renderDocument = useMemo(() => roots === document.nodes ? document : { ...document, nodes: roots },
+    [roots, projection?.identity ?? document]);
+  const projectionIdentity = projection?.projection ?? controlRevisionIdentity(renderDocument);
   // Anchor ids, footnote numbering and dependency analysis are projections of
   // the document: a prose-only edit keeps their identity, so the render
   // environment (and every memoized block) stays stable.
   const projectedAnchors = useProjectedMemo(
-    document,
+    renderDocument,
     value => projectAnchors(value, registry),
     sameAnchorProjection,
-    ({ nodes }) => createHeadingAnchors(document, `local-heading-${instanceId}`, true, registry, nodes),
+    ({ nodes }) => createHeadingAnchors(renderDocument, `local-heading-${instanceId}`, true, registry, nodes),
     projectionIdentity,
   );
   const anchors = useHeadingLookup(projectedAnchors);
   // Numbering and ids are instance-scoped: two documents on one page never
   // share footnote targets, and every reference keeps a stable id.
   const footnotes = useProjectedMemo(
-    document,
+    renderDocument,
     projectFootnotes,
     sameFootnoteProjection,
-    ({ nodes }) => nodes.length ? collectLocalFootnotes(document, instanceId) : EMPTY_FOOTNOTES,
+    ({ nodes }) => nodes.length ? collectLocalFootnotes(renderDocument, instanceId) : EMPTY_FOOTNOTES,
     projectionIdentity,
   );
   // A failing collector degrades to the wildcard index, so the view stays
@@ -730,7 +737,7 @@ function LocalDocumentViewLocal({
     }
   }, [runtime, blockSubscriptions]);
 
-  useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const viewSnapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   // Advisory rules are read after the subscription so the hints reflect the
   // revision that triggered this render. The runtime caches per revision.
@@ -818,7 +825,7 @@ function LocalDocumentViewLocal({
   );
   const deferred = useProgressiveRoots(env, document,
     progressive === true && renderedMode === 'interactive' && !staticFirst);
-  const rootBlocks = useDocumentRootBlocks(env, document, deferred);
+  const rootBlocks = useDocumentRootBlocks(env, renderDocument, viewSnapshot, localRuntimeResetRevision(runtime), projection?.identity, deferred);
   const denseSliders = renderedMode === 'interactive' && !hasAuthorStyles
     ? isControlRevision(document) && document.nodes.length >= 120 ? 'flat'
       : presentationRevision(document)?.roots && document.nodes.length >= 32 ? 'nested' : undefined

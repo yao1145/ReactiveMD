@@ -415,7 +415,8 @@ function staticRoot(env: RenderEnv, node: LocalNode, index: number, cache: WeakM
 
 /** Keep root elements mounted while notifying only roots with changed labels. */
 export function useDocumentRootBlocks(
-  env: RenderEnv, document: LocalDocument, deferred?: (index: number) => ReactNode | undefined,
+  env: RenderEnv, document: LocalDocument, snapshot: LocalSnapshot, resetRevision?: number, projection?: object,
+  deferred?: (index: number) => ReactNode | undefined,
 ): ReactNode {
   const revision = presentationRevision(document);
   const identity = !env.blockSubscriptions || env.trace ? null
@@ -425,18 +426,27 @@ export function useDocumentRootBlocks(
   const cache = useRef<{ env: RenderEnv; presentation: ControlPresentation; elements: ReactNode[] } | null>(null);
   const nativeRoots = useMemo(() => new WeakMap<object, StaticBlockProjection>(), []);
   useLayoutEffect(() => { presentation?.commit(document); }, [presentation, document]);
-  if (deferred) return renderNodes(env, document.nodes, true, true, true, undefined, deferred);
-  if (!presentation) {
-    cache.current = null;
+  const state = projection && resetRevision !== undefined ? snapshot.state : snapshot;
+  // Within a presentation revision the runtime state, dependency graph and
+  // sibling conditions are stable. A changed root gets a new render object.
+  const elements = useMemo(() => projection && resetRevision !== undefined
+    ? new WeakMap<LocalNode, ReactNode>() : undefined, [projection, env, state, resetRevision]);
+  const blocks = useMemo(() => {
+    if (presentation || deferred) return null;
     if (!env.trace && !env.sourceNavigation && document.nodes.length
       && staticBlockIdentity(document.nodes[0])) {
       if (env.blockSubscriptions) {
         return document.nodes.map((node, index) => staticRoot(env, node, index, nativeRoots, document.dependencies)
           ?? renderSubscribedRoot(env, node, index, true));
       }
-      return renderNodes(env, document.nodes, true, true, true, nativeRoots);
+      return renderNodes(env, document.nodes, true, true, true, nativeRoots, elements);
     }
     return renderNodes(env, document.nodes, true, true, true);
+  }, [presentation, env, document, nativeRoots, elements, state, resetRevision, deferred]);
+  if (deferred) return renderNodes(env, document.nodes, true, true, true, undefined, undefined, deferred);
+  if (!presentation) {
+    cache.current = null;
+    return blocks;
   }
   const previous = cache.current;
   if (previous?.env !== env || previous.presentation !== presentation) {
@@ -490,6 +500,7 @@ export function renderNodes(
   block = true,
   root = false,
   nativeRoots?: WeakMap<object, StaticBlockProjection>,
+  elements?: WeakMap<LocalNode, ReactNode>,
   deferred?: (index: number) => ReactNode | undefined,
 ): ReactNode {
   if (!nodes || nodes.length === 0) return null;
@@ -548,17 +559,21 @@ export function renderNodes(
   return nodes.map((node, index) => {
     const gap = deferred?.(index);
     if (gap !== undefined) return gap;
+    const cached = elements?.get(node);
+    if (cached !== undefined) return cached;
     if (nativeRoots) {
       const plain = staticRoot(env, node, index, nativeRoots);
       if (plain !== undefined) return plain;
     }
     const branch = reads.get(node)?.();
     const rendered = renderOne(node, index, branch?.condition);
-    return branch && isConditionalBranch(node, 'else', definitionFor) ? (
+    const content = branch && isConditionalBranch(node, 'else', definitionFor) ? (
       <LocalBranchProvider key={nodeKey(env, node, index)} elseId={node.id} selection={branch.selection}>
         {rendered}
       </LocalBranchProvider>
     ) : rendered;
+    elements?.set(node, content);
+    return content;
   });
 }
 
@@ -1111,6 +1126,7 @@ function renderNode(
     case 'table': {
       const rows = node.children ?? [];
       const [headRow, ...bodyRows] = rows;
+      const native = 'nativeMarkdown' in env && env.nativeMarkdown === true;
       return (
         <div className="md-table-scroll" key={key}>
           <table className="md-table">
@@ -1121,7 +1137,9 @@ function renderNode(
             ) : null}
             {bodyRows.length ? (
               <tbody>
-                {bodyRows.map((row, rowIndex) => (
+                {bodyRows.map((row, rowIndex) => native ? (
+                  <NativeMarkdownRow key={nodeKey(env, row, rowIndex)} env={env} row={row} align={node.align} visible={visible} />
+                ) : (
                   <tr key={nodeKey(env, row, rowIndex)}>
                     {renderTableCells(env,row, 'td', node.align, visible)}
                   </tr>
@@ -1229,6 +1247,21 @@ function renderNode(
       return null;
   }
 }
+
+const NativeMarkdownRow = memo(function NativeMarkdownRow({ env, row, align, visible }: {
+  env: ProjectionEnv;
+  row: LocalNode;
+  align: LocalNode['align'];
+  visible: boolean;
+}) {
+  return <tr>{renderTableCells(env, row, 'td', align, visible)}</tr>;
+}, (before, after) => {
+  const identity = staticBlockIdentity(before.row);
+  return (before.row === after.row || identity !== undefined && identity === staticBlockIdentity(after.row))
+    && before.visible === after.visible && before.align === after.align
+    && ('stableComponentKeys' in before.env ? before.env.stableComponentKeys : undefined)
+      === ('stableComponentKeys' in after.env ? after.env.stableComponentKeys : undefined);
+});
 
 function renderTableCells(
   env: ProjectionEnv,
