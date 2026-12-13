@@ -198,6 +198,21 @@ function createSession(
   const canEditDocument = retain && canProjectDocument && (options?.config === undefined
     || !!projection && !!blockOptions && checked.strict);
 
+  // A theme is layout-only here. Keep raw HTML (including aliases lowered to
+  // Markdown), external components and unknown tags on the full grammar.
+  function stockThemeBody(text: string): boolean {
+    if (!checked.ok) return false;
+    for (const match of text.matchAll(/<\/?([a-zA-Z][a-zA-Z0-9_.:-]*)/g)) {
+      const name = match[1];
+      if (name === 'theme' || name === 'const' || name === 'computed') continue;
+      const stock = getLocalComponentDefinition(name);
+      const active = checked.componentByName.get(name);
+      if (!stock || !active || checked.externalComponentNames.has(name)
+        || active.id !== stock.id || active.version !== stock.version || active.protocol !== stock.protocol) return false;
+    }
+    return true;
+  }
+
   function publishControls(result: NonNullable<typeof retainedControls>, work: SyntaxWork & { semanticTasks?: SemanticTaskStats }, semantics: 'evaluated' | 'reused'): RevisionResult {
     retainedControls = result;
     return { supported: true, result: shared ? result : publishFlatControls(result), work: { ...work, semantics } };
@@ -614,8 +629,17 @@ function createSession(
           if (documentSyntax) documentSyntax = materializeSyntax(documentSyntax);
           if (documentSyntax) {
             if (profile) mark?.('checkpoint-start');
+            const theme = documentSyntax.parsed.theme;
+            const prior = previousDocument?.ok && !previousDocument.diagnostics.length
+              && !previousDocument.recoveries?.length ? previousDocument.document : undefined;
+            const themed = editFeatures?.references && theme && prior?.theme === theme
+              && prior.source === documentSyntax.source && !prior.capabilities && !prior.extensions
+              && !prior.macroConfigKey && !prior.html && !prior.documentExpressions
+              && !checked.config?.replacements.length && checked.config?.themes.some(item => item.name === theme);
             const patch = editDocumentSyntax(documentSyntax.parsed, documentSyntax.source, text, edit,
-              parse, checked.maxSyntaxNodes, editFeatures);
+              parse, checked.maxSyntaxNodes, themed ? {
+                ...editFeatures, referenceTheme: () => stockThemeBody(prior.source) ? theme : undefined,
+              } : editFeatures);
             if (patch) return compilePatch(text, patch, edit, !!profile, previousDocument);
           }
         }

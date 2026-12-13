@@ -449,11 +449,11 @@ export function isolatedReference(source: string, start: number, end: number): b
 // duplicate definition wins or which unresolved links become text.
 function editReferenceDefinition(
   parsed: ParsedLocal, before: string, source: string, edit: SourceEdit,
-  parse: (source: string) => ParsedLocal, maxNodes: number,
+  parse: (source: string) => ParsedLocal, maxNodes: number, referenceTheme?: () => string | undefined,
 ) {
-  const { nodes, regionNodes, syntaxNodes } = parsed;
+  const { nodes, regionNodes, syntaxNodes, themeRange } = parsed;
   if (regionNodes === undefined || syntaxNodes === undefined || parsed.diagnostics.length
-    || parsed.recoveries?.length || parsed.versionDeclaration || parsed.themeRange) return;
+    || parsed.recoveries?.length || parsed.versionDeclaration) return;
   const target = nodes.findIndex(root => root.range.start <= edit.from && root.range.end >= edit.to);
   const oldRoot = nodes[target];
   if (!oldRoot || oldRoot.type !== 'definition' && oldRoot.type !== 'paragraph') return;
@@ -468,6 +468,21 @@ function editReferenceDefinition(
   const oldLabel = candidate.exec(previous)?.[1];
   const newLabel = candidate.exec(current)?.[1];
   if (!oldLabel || !newLabel) return;
+  // A validated theme may reserve an ID before the Markdown region. Keep the
+  // exact first line and its separating blank line outside both the edit and
+  // the isolated reference slices. All other prologues use the full parser.
+  if (themeRange || parsed.theme) {
+    const theme = referenceTheme?.();
+    if (!themeRange || !theme || parsed.theme !== theme || themeRange.start !== 0
+      || regionNodes < 1 || regionNodes > syntaxNodes
+      || before.slice(0, themeRange.end) !== '<theme name="' + theme + '">') return;
+    const separator = before.startsWith('\r\n\r\n', themeRange.end) ? 4
+      : before.startsWith('\n\n', themeRange.end) ? 2 : 0;
+    const boundary = themeRange.end + separator;
+    if (!separator || edit.from < boundary || !nodes.length || nodes[0].range.start < boundary
+      || nodes[nodes.length - 1].range.end > before.length
+      || before.slice(0, boundary) !== source.slice(0, boundary)) return;
+  }
 
   // A URL/title change on a still-valid definition cannot alter reference
   // recognition. Its consumers carry source ranges, not copied destinations.
@@ -592,11 +607,11 @@ function shiftMarkdown(
 
 export function editDocumentSyntax(
   parsed: ParsedLocal, before: string, source: string, edit: SourceEdit, parse: (source: string) => ParsedLocal,
-  maxNodes: number, features?: { append: boolean; references: boolean },
+  maxNodes: number, features?: { append: boolean; references: boolean; referenceTheme?: () => string | undefined },
 ): { parsed: ParsedLocal; start: number; end: number; spans: number } | undefined {
   const patch = editBlock(parsed.nodes, before, source, edit, parse, true);
   if (!patch) {
-    const references = features?.references && editReferenceDefinition(parsed, before, source, edit, parse, maxNodes);
+    const references = features?.references && editReferenceDefinition(parsed, before, source, edit, parse, maxNodes, features.referenceTheme);
     return references || editWindow(parsed, before, source, edit, parse, maxNodes, !!features?.append);
   }
   return { parsed: updateDocumentSyntax(parsed, patch.nodes, edit, source.length - before.length),
