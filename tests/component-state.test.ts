@@ -23,6 +23,49 @@ function record(key: string, data: unknown = { score: 1 }): unknown {
 }
 
 describe('component state registry', () => {
+  it('checks the merged document budget and charges only net replacement bytes', () => {
+    const registry = createLocalComponentStateRegistry({ documentId: 'doc', sourceDigest });
+    const sidecar = (records: Record<string, unknown>) => ({ format: LOCAL_COMPONENT_STATE_DOCUMENT_FORMAT, records });
+    const initial = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [
+      'n' + i, record('n' + i, 'a'.repeat(15_800)),
+    ]));
+    expect(registry.restore(sidecar(initial)).accepted).toHaveLength(16);
+    const result = registry.restore(sidecar({
+      n0: record('n0', 'b'.repeat(15_800)),
+      extra: record('extra', 'c'.repeat(15_800)),
+    }));
+    expect(result.accepted).toEqual(['n0']);
+    expect(result.skipped).toEqual(['extra']);
+    expect(result.diagnostics).toMatchObject([{ code: 'local.runtime.state.total-size' }]);
+    expect(registry.load('n0')?.data).toBe('b'.repeat(15_800));
+    expect(registry.load('n1')?.data).toBe('a'.repeat(15_800));
+    expect(registry.load('extra')).toBeNull();
+    expect(Object.keys(registry.snapshot().records)).toHaveLength(16);
+    // Rejecting an oversized replacement must keep that key's old value
+    // intact, and must not charge the rejected bytes to the next key.
+    expect(registry.restore(sidecar({ small: record('small', 1) })).accepted).toEqual(['small']);
+    const partial = registry.restore(sidecar({
+      small: record('small', 'x'.repeat(15_800)),
+      next: record('next', 2),
+    }));
+    expect(partial.skipped).toEqual(['small']);
+    expect(partial.accepted).toEqual(['next']);
+    expect(registry.load('small')?.data).toBe(1);
+    expect(registry.load('next')?.data).toBe(2);
+  });
+
+  it('does not charge rejected record bytes to a later small record in the same payload', () => {
+    const large = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [
+      'n' + i, record('n' + i, 'a'.repeat(15_800)),
+    ]));
+    const registry = createLocalComponentStateRegistry({ documentId: 'doc', sourceDigest });
+    const restored = registry.restore({
+      format: LOCAL_COMPONENT_STATE_DOCUMENT_FORMAT, records: { ...large, small: record('small', 1) },
+    });
+    expect(restored.skipped).toEqual(['n16']);
+    expect(registry.load('small')?.data).toBe(1);
+  });
+
   it('saves, loads and snapshots one component', () => {
     const registry = createLocalComponentStateRegistry({ documentId: 'doc', sourceDigest });
     const handle = registry.handle({

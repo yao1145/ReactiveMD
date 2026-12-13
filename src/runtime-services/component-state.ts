@@ -411,8 +411,8 @@ function parseDocumentInput(input: unknown): {
       ));
       continue;
     }
-    totalBytes += textEncoder.encode(JSON.stringify(normalized.record)).length;
-    if (totalBytes > MAX_COMPONENT_STATE_TOTAL_BYTES) {
+    const bytes = textEncoder.encode(JSON.stringify(normalized.record)).length;
+    if (totalBytes + bytes > MAX_COMPONENT_STATE_TOTAL_BYTES) {
       skipped.push(key);
       diagnostics.push(diagnostic(
         'local.runtime.state.total-size',
@@ -420,6 +420,7 @@ function parseDocumentInput(input: unknown): {
       ));
       continue;
     }
+    totalBytes += bytes;
     records[key] = normalized.record;
   }
   return { ok: true, ...(configKey === undefined ? {} : { configKey }), records, diagnostics, skipped };
@@ -753,6 +754,9 @@ export function createLocalComponentStateRegistry(
       }
       const accepted: string[] = [];
       const known = typeof knownKeys === 'function' ? knownKeys() : knownKeys;
+      // An initial restore was already bounded by parseDocumentInput. A
+      // subsequent merge must also account for untouched live records.
+      let occupied = records.size ? totalBytes() : undefined;
       for (const [key, record] of Object.entries(parsed.records)) {
         if (record.documentId !== undefined && record.documentId !== documentId) {
           parsed.skipped.push(key);
@@ -769,6 +773,20 @@ export function createLocalComponentStateRegistry(
             `Saved state key "${key}" does not match any component in this document.`,
           ));
           continue;
+        }
+        if (occupied !== undefined) {
+          const previous = records.get(key);
+          const next = occupied + textEncoder.encode(JSON.stringify(record)).length
+            - (previous ? textEncoder.encode(JSON.stringify(previous)).length : 0);
+          if (next > MAX_COMPONENT_STATE_TOTAL_BYTES) {
+            parsed.skipped.push(key);
+            parsed.diagnostics.push(diagnostic(
+              'local.runtime.state.total-size',
+              `Component state exceeds the ${MAX_COMPONENT_STATE_TOTAL_BYTES}-byte document limit.`,
+            ));
+            continue;
+          }
+          occupied = next;
         }
         records.set(key, record);
         accepted.push(key);
