@@ -11,7 +11,7 @@ const { createCompilerV2CompileSession } = await import(exported('reactive-md/co
 const { analyzeLocalSource } = await import(exported('reactive-md/authoring'));
 const { createLocalConfig, defineLocalComponent } = await import(exported('reactive-md/sdk'));
 
-// node --expose-gc scripts/verify-compiler-soak.mjs [edits=10000] [output] [distinct|repeat]
+// node --expose-gc scripts/verify-compiler-soak.mjs [edits=10000] [output] [distinct|repeat|shift]
 // A single transport and document across the entire measured run. Force GC
 // only between batches. The main isolate also hosts the independent oracle.
 assert.equal(typeof globalThis.gc, 'function', 'Run with node --expose-gc');
@@ -69,7 +69,8 @@ function fixture(corpus) {
   const pair = one + '\n\n' + two;
   const swapped = two + '\n\n' + one;
   const definition = '[ref]: https://example.org';
-  const source = [
+  const openings = ['Lead.', 'Lead. 🧪', 'Lead. 🧪第二行', 'Lead.字'];
+  const body = [
     '# Lab 00000', '<slider bind="n" label="Gain" initial="2" min="0" max="100">',
     'Paragraph 00000 with **bold**, *emphasis*, [external][ref], emoji 🧪 and 数学.',
     'Output {{ n * 2 }}.', pair,
@@ -79,7 +80,15 @@ function fixture(corpus) {
       '## Group ' + i + '\n\nRead {{ n + ' + i + ' }}; [more][ref].\n\n- red\n- blue\n- green'),
     definition,
   ].join('\n\n');
+  const source = corpus === 'shift' ? openings[0] + '\n\n' + body : body;
   function* edit() {
+    if (corpus === 'shift') {
+      // All suffix nodes are translated repeatedly; a token chain retaining
+      // previous roots would retain hundreds of thousands of old objects.
+      for (let revision = 1; ; revision++) {
+        yield { revision, kind: 'shift', source: openings[revision % openings.length] + '\n\n' + body };
+      }
+    }
     let text = source;
     let serial = 0;
     for (let index = 0; ; index++) {
@@ -150,7 +159,14 @@ function connection(counts) {
       sample = undefined;
       return current.resolve(data);
     }
-    if (data.patch) counts.patchResponses++;
+    if (data.patch) {
+      counts.patchResponses++;
+      const translated = data.patch.document.nodes?.filter(node => node.subtree === true && node.shift) ?? [];
+      if (translated.length) {
+        counts.translatedResponses++;
+        counts.translatedSubtrees += translated.length;
+      }
+    }
     incremental = data.incremental;
     adapter.onmessage?.({ data });
   });
@@ -188,11 +204,12 @@ async function run() {
   const edits = Number(process.argv[2] ?? 10_000);
   assert.ok(Number.isSafeInteger(edits) && edits >= 20 && edits % 20 === 0);
   const corpus = process.argv[4] ?? 'distinct';
-  assert.ok(corpus === 'repeat' || corpus === 'distinct');
+  assert.ok(['repeat', 'distinct', 'shift'].includes(corpus));
   const output = resolve(process.argv[3] ?? 'artifacts/compiler-soak/node.json');
   const { source: initial, edit, probe, options } = fixture(corpus);
   const counts = { edits: 0, comparisons: 0, mismatches: 0, invalid: 0, stateChecks: 0,
-    editRequests: 0, fullRequests: 0, patchResponses: 0 };
+    editRequests: 0, fullRequests: 0, patchResponses: 0, translatedResponses: 0, translatedSubtrees: 0 };
+  const history = [];
   const checkpoints = [];
   const maxima = { parse: null, semantic: null };
   const entries = { parse: null, semantic: null };
@@ -246,6 +263,11 @@ async function run() {
       return;
     }
     assert.notEqual(kind, 'error');
+    if (corpus === 'shift' && revision % 500 === 1) {
+      const doc = frame.result.document;
+      history.push({ document: new WeakRef(doc), heading: new WeakRef(doc.nodes[1]),
+        descendant: new WeakRef(doc.nodes[1].children[0]) });
+    }
     if (runtime) assert.ok(updateLocalRuntime(runtime, frame.result.document).ok);
     else runtime = createLocalRuntime(frame.result.document, { documentId: 'soak' });
     const one = stateHandle('one');
@@ -274,6 +296,11 @@ async function run() {
       await verify(stream.next().value);
       if (i % batch === 0 || i === edits) {
         const row = { edit: i, entries: { ...entries }, ...await connection1.probe('sample') };
+        if (history.length) {
+          row.oldSamples = history.length;
+          row.liveOld = Object.fromEntries(['document', 'heading', 'descendant'].map(key =>
+            [key, history.filter(sample => sample[key].deref() !== undefined).length]));
+        }
         checkpoints.push(row);
         console.log('edits', i, 'worker/host heap', row.memory.heapUsed, row.host.heapUsed, 'Wasm', row.wasmBytes);
         assert.deepEqual(row.wasmBytes.length, 1);
@@ -293,7 +320,11 @@ async function run() {
     assert.ok(counts.editRequests > 0 && counts.patchResponses > 0);
     assert.equal(counts.edits, edits);
     assert.equal(counts.comparisons, edits + 1);
-    assert.equal(counts.invalid, edits / 20);
+    assert.equal(counts.invalid, corpus === 'shift' ? 0 : edits / 20);
+    if (corpus === 'shift') {
+      assert.equal(counts.translatedResponses, edits);
+      assert.ok(counts.translatedSubtrees >= edits * 10);
+    }
     assert.equal(counts.stateChecks, counts.comparisons - counts.invalid);
     const steady = checkpoints.filter(row => row.edit >= edits / 2);
     report.postWarmup = {};

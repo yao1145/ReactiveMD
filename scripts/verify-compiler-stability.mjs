@@ -14,8 +14,11 @@ const tasks = {
   distinct: ['soak', '10000'],
   repeat: ['soak', '10000'],
   browser: ['soak-browser', '10000'],
+  shift: ['soak', '10000'],
+  long: ['long-window', '10000'],
 };
-const selected = process.argv.length > 3 ? process.argv.slice(3) : Object.keys(tasks);
+const selected = process.argv.length > 3 ? process.argv.slice(3)
+  : ['lifecycle', 'churn', 'distinct', 'repeat', 'browser'];
 const target = identify();
 const summary = { ...target, started: new Date().toISOString(), tests: {} };
 mkdirSync(output, { recursive: true });

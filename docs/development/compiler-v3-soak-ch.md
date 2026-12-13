@@ -34,3 +34,13 @@ Node 样本含滑块、状态插件、中文与 emoji、标题、引用链、列
 - 浏览器分别连接页面、Worker 两个 CDP target，分别执行 `HeapProfiler.collectGarbage`、`Runtime.getHeapUsage`。使用 `usedSize`，另记录 backing storage、DOM 和监听器；backing storage 不是 Wasm 独占内存。未计 GPU/系统占用，不叠加页面和 Worker 的 RSS。
 - 稳定性判定需结合重复语料、持续新词、缓存淘汰和释放观察。原始堆数值受 JIT 和 GC 影响，不以单次增减自动判定泄漏。此门禁不是 5 万字符压力、Demo 键盘到绘制、真实移动设备、多标签、真实网络、跨小时驻留或跨浏览器的证明。
 - `state.diagnostics()` 仅保留最近 100 条，按时间从旧到新；`restore()` 的本次明细完整返回。重复键告警按近期至多 100 个冲突键去重。每次恢复按净增字节检查 256 KiB 总预算；不接受的项保留原值且不占后续项的额度。
+
+## 可选：连续位移与弱身份
+
+在已安装集成包的消费者上运行 `node scripts/verify-compiler-stability.mjs artifacts/compiler-soak/translated shift`。它不延长默认的五项验收。开头固定单段，切换四种不同 UTF-16 长度的首行（含中文与非 BMP 字符）；其余标题、表格、控件、插件等保持不变。每次编辑必须实际收到含非零 `shift`、`subtree: true` 的 Worker 补丁，每版完整结果及作者分析仍需与新建 JS 会话相等。这一用例专门覆盖纯后缀平移，跨行结构改变允许回传完整结果，不能等同于纯位移。
+
+每批第 1 次编辑保留旧文档、首标题和标题子节点的弱引用，在本批第 500 次及之后各检查点记录 `oldSamples` 和 `liveOld`。若反复出现随编辑数增长的历史存活数，应检查是否存在向上一版的强引用；在非确定性垃圾回收下，这些数据不是单次 GC 的硬断言，也不代表 React 宿主的全部内存。
+
+## 可选：5 万字符文档
+
+`node scripts/verify-compiler-stability.mjs artifacts/compiler-soak/long long` 单独验证同一本地 V3 会话。初始 50,000 个 UTF-16 码元，32 组滑块、表达式、表格、列表和跨块引用。每轮依次局部改变首段、标签、语义、表格、列表、标题及链接，再反向撤销；总计 10,000 次编辑。每个不同输入预先用独立的新建 JS 会话冷编译一次，保留八份完整结果逐次对照；不是每版都重编译参考，也不包含 Worker、React 或键盘。堆统计包括这八份结果。
