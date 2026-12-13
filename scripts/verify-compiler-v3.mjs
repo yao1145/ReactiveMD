@@ -738,13 +738,33 @@ for (const newline of ['\n', '\r\n']) {
   }
   assert.equal(session.stats.compiledCharacters, '| Second | {{ n + 100 }} |'.length);
   assert.equal(session.stats.compiledBlocks, 1);
-  const previousRecords = session.backendStats.reusedRecords;
-  const previousTransfer = session.backendStats.transferredCodeUnits;
+  const beforeLink = session.backendStats;
   const newLink = formula.replace('/page', '/new-page');
   reference.clear();
   assert.deepStrictEqual(session.compileShared(newLink), reference.compileShared(newLink));
-  assert.ok(session.backendStats.reusedRecords > previousRecords);
-  assert.ok(session.backendStats.transferredCodeUnits - previousTransfer <= 20, 'replay only the sparse edits');
+  // A valid definition edit updates one presentation block without crossing
+  // the Wasm boundary. Demand actual reuse, not just equal output.
+  assert.equal(session.stats.backend, 'v3');
+  assert.equal(session.stats.route, 'presentation');
+  assert.equal(session.stats.mode, 'incremental');
+  assert.equal(session.stats.compiledBlocks, 1);
+  assert.equal(session.stats.compiledCharacters, '[ref]: /new-page'.length);
+  assert.ok(session.stats.reusedBlocks > 0);
+  assert.equal(session.stats.reusedBlocks, session.stats.totalBlocks - 1);
+  assert.equal(session.backendStats.presentationEdits, beforeLink.presentationEdits + 1);
+  assert.equal(session.backendStats.reusedRecords, beforeLink.reusedRecords);
+  assert.equal(session.backendStats.transferredCodeUnits, beforeLink.transferredCodeUnits);
+  comparisons++;
+
+  // Removing the entire definition forces Rust to catch up with the edits
+  // above. Retain the sparse-transfer and Rust record reuse checks.
+  const removed = newLink.replace('[ref]: /new-page', '');
+  reference.clear();
+  assert.deepStrictEqual(session.compileShared(removed), reference.compileShared(removed));
+  assert.equal(session.stats.route, 'rust-blocks');
+  assert.ok(session.backendStats.reusedRecords > beforeLink.reusedRecords);
+  const transferred = session.backendStats.transferredCodeUnits - beforeLink.transferredCodeUnits;
+  assert.ok(transferred > 0 && transferred <= 20, 'replay only the sparse edits');
   comparisons++;
   checkEdits([original, next, next.replace('/page', '/next'), next.replace('Second', '[Read][ref]'),
     next.replace('[ref]:', '[other]:'), next.replace('Second', 'Extra | Second'), original]);
