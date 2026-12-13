@@ -155,6 +155,7 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
         reusedBlocks: isStreaming ? 0 : blocks,
         compiledCharacters: 0,
         ...(collectPerformance ? {
+          ...snapshot.parser.cacheStats(),
           stages: { totalMs: clock() - started },
           sharedNodes: countSharedNodes(result, result),
         } : {}),
@@ -218,6 +219,7 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
       compiledCharacters: scannedCodeUnits,
       ...(semanticTasks && { semanticTasks }),
       ...(timing ? {
+        ...snapshot.parser.cacheStats(),
         stages: { ...timing.stages, ...compiled.work.documentTimings, totalMs: clock() - started },
         sharedNodes: sharedNodes ?? countSharedNodes(previous ?? null, compiled.result),
       } : {}),

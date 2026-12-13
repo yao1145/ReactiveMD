@@ -42,6 +42,8 @@ export interface RevisionResult {
 }
 
 export interface RevisionSession {
+  /** Read the retained caches only for opt-in performance instrumentation. */
+  cacheStats(): { parse?: LocalParseSession['stats']; semantic?: LocalSemanticCache['stats'] };
   advancePresentation?(text: string, leaf: LocalNode): boolean;
   compile(collectPerformance?: boolean): RevisionResult;
   edit(from: number, to: number, insert: string, collectPerformance?: boolean, publication?: LocalCompileResult): RevisionResult;
@@ -551,6 +553,10 @@ function createSession(
   }
 
   return {
+    cacheStats: () => ({
+      ...(documentParser && { parse: documentParser.stats }),
+      ...(retainedSemantics && { semantic: retainedSemantics.stats }),
+    }),
     compile: profile => run(undefined, undefined, undefined, undefined, undefined, profile),
     advancePresentation: projection && ((text, leaf) => {
       if (!revision || documentResult) return false;

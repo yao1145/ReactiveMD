@@ -187,6 +187,7 @@ export function startLocalCompileWorkerWithSession(
     disposed = true;
     target.onmessage = null;
     legacy?.control.dispose();
+    legacy = undefined;
     for (const document of documents.values()) document.control.dispose();
     documents.clear();
     releaseBackend?.();
@@ -300,6 +301,8 @@ function startCompileContext(
     if (disposed) return;
     disposed = true;
     pendingLoad?.abort();
+    pendingLoad = undefined;
+    current = null;
     cancelPreparation();
     try {
       session.dispose();

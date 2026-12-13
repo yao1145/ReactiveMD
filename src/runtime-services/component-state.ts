@@ -486,8 +486,14 @@ interface StateClaim { readonly nodeId: string; readonly scope?: string }
 interface StateClaims {
   readonly owners: Map<string, StateClaim>;
   scopeFor?: (nodeId: string) => string | undefined;
+  retire?: () => void;
 }
 const claims = new WeakMap<LocalComponentStateRegistry, StateClaims>();
+
+/** Runtime-owned state only. Host-supplied services can outlive any one preview. */
+export function retireComponentState(registry: LocalComponentStateRegistry): void {
+  claims.get(registry)?.retire?.();
+}
 
 /** Reconcile only active writers, using the runtime's existing node indices. */
 export function trackComponentStateClaims(
@@ -509,7 +515,7 @@ export function createLocalComponentStateRegistry(
 ): LocalComponentStateRegistry {
   const documentId = resolveDocumentId(options);
   const sourceDigest = options.sourceDigest;
-  const knownKeys = options.knownKeys;
+  let knownKeys = options.knownKeys;
   const configKey = options.configKey;
   if (configKey !== undefined && !isConfigKey(configKey)) {
     throw new TypeError('configKey must be a non-empty bounded string.');
@@ -526,7 +532,8 @@ export function createLocalComponentStateRegistry(
   const duplicateKeys = new Set<string>();
   const listeners = new Set<() => void>();
   const diagnostics: Diagnostic[] = [];
-  const storage = options.storage;
+  let storage = options.storage;
+  let retired = false;
   /** Last storage failure; repeating the same message does not add diagnostics. */
   let storageFailure: string | null = null;
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -622,7 +629,7 @@ export function createLocalComponentStateRegistry(
             `Component state key "${key}" is used by more than one component instance.`,
           ));
         }
-      } else {
+      } else if (!retired) {
         owners.set(key, owner);
       }
 
@@ -709,7 +716,7 @@ export function createLocalComponentStateRegistry(
     },
 
     clear(key): void {
-      if (records.delete(key)) {
+      if (!retired && records.delete(key)) {
         schedulePersist();
         notify();
       }
@@ -726,6 +733,9 @@ export function createLocalComponentStateRegistry(
     },
 
     restore(input): LocalComponentStateRestoreResult {
+      if (retired) return { accepted: [], skipped: [], diagnostics: [
+        diagnostic('local.runtime.state.stale-handle', 'The component state registry is no longer active.', 'warning'),
+      ] };
       const parsed = parseDocumentInput(input);
       if (!parsed.ok) {
         diagnostics.push(...parsed.diagnostics);
@@ -773,7 +783,7 @@ export function createLocalComponentStateRegistry(
     },
 
     flush(): void {
-      flushPersist();
+      if (!retired) flushPersist();
     },
 
     diagnostics(): readonly Diagnostic[] {
@@ -781,6 +791,7 @@ export function createLocalComponentStateRegistry(
     },
 
     subscribe(listener): () => void {
+      if (retired) return () => {};
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -788,6 +799,20 @@ export function createLocalComponentStateRegistry(
     },
   };
 
+  state.retire = () => {
+    if (retired) return;
+    // Revoke writers before flushing: storage callbacks can synchronously
+    // run plugin code. No delayed callback may overwrite a newer runtime.
+    retired = true;
+    owners.clear();
+    listeners.clear();
+    duplicateKeys.clear();
+    state.scopeFor = undefined;
+    knownKeys = undefined;
+    flushPersist();
+    storage = undefined;
+    persistPending = false;
+  };
   claims.set(registry, state);
   let initial = options.initial;
   if (initial === undefined && storage !== undefined) {

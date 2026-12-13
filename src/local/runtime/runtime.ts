@@ -23,7 +23,7 @@ import {
   type RuntimeCore,
 } from './runtime-document';
 import { componentStateKey, localSourceDigest } from '../../runtime-services/identity';
-import { trackComponentStateClaims } from '../../runtime-services/component-state';
+import { retireComponentState, trackComponentStateClaims } from '../../runtime-services/component-state';
 import {
   compileExpression,
   interpolate,
@@ -1038,8 +1038,10 @@ export function createLocalRuntime(document: LocalDocument, options?: LocalRunti
       mappedExternals.clear();
       submissionFields.clear();
       // Coalesced saves would otherwise be dropped when a preview is replaced.
-      services.state.flush();
-      if (ownsServices) services.scheduler.dispose();
+      if (ownsServices) {
+        retireComponentState(services.state);
+        services.scheduler.dispose();
+      } else services.state.flush();
       listeners.clear();
       expressions.clear();
       metadataExpressions.clear();

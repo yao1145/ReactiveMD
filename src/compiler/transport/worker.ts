@@ -612,7 +612,6 @@ export class LocalCompileScheduler {
     this.disposed = true;
     if (this.inFlight && !this.isCancelled(this.inFlight.job)) {
       this.traceWorker(this.inFlight, 'worker-cancel', { status: 'disposed' });
-      this.obsoleteRequestIds.add(this.inFlight.id);
     }
     if (this.timeout !== null) clearTimeout(this.timeout);
     this.timeout = null;
@@ -620,6 +619,9 @@ export class LocalCompileScheduler {
     this.queued = null;
     this.inFlight = null;
     this.resetProtocol();
+    this.requestContexts.clear();
+    this.obsoleteRequestIds.clear();
+    this.reportedStaleRequestIds.clear();
     const worker = this.worker;
     this.worker = null;
     if (worker) {
