@@ -1,3 +1,4 @@
+import { markStockView } from '../react/stock-view';
 import { defineReactComponent, type LocalComponentRender } from '../react/component-api';
 import { defineReactPreset } from '../react/package-core';
 import type { LocalPresetPackage } from '../sdk/types';
@@ -13,7 +14,7 @@ export function mountOfficialPreset(
   return defineReactPreset({
     protocol: LOCAL_REACT_PRESET_PROTOCOL,
     preset,
-    components: preset.components.map((definition) => defineReactComponent(definition, { render: views[definition.name] })),
+    components: preset.components.map((definition) => markStockView(defineReactComponent(definition, { render: views[definition.name] }))),
     resources,
   });
 }

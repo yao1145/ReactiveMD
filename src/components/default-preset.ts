@@ -1,3 +1,4 @@
+import { markStockView } from '../react/stock-view';
 import type {
   LocalComponentRender,
   LocalReactComponent,
@@ -137,7 +138,7 @@ export function createDefaultReactPreset(): LocalReactPreset {
         `Default React preset has no implementation for builtin component <${definition.name}>.`,
       );
     }
-    components.push(defineReactComponent(definition, { render: implementation }));
+    components.push(markStockView(defineReactComponent(definition, { render: implementation })));
   }
   cached = Object.freeze({
     id: defaultPreset.id,

@@ -1,6 +1,7 @@
 import type { Diagnostic, LocalDocument, LocalNode, LocalRuntime, LocalValue } from '../../../local/types';
 import type { LocalThemeDefinition } from '../../../themes/document-theme';
 import { useRef } from 'react';
+import { sameRangeIdentity } from '../../../local/compilation/range-identity';
 import type { LocalComponentDefinition } from '../../../sdk/types';
 import {
   collectNodeDependencies,
@@ -80,10 +81,16 @@ export function projectAnchors(document: LocalDocument, installed?: readonly Loc
 export function sameAnchorProjection(previous: AnchorProjection, next: AnchorProjection): boolean {
   if (previous.metadata !== next.metadata) return false;
   if (previous.nodes.length !== next.nodes.length) return false;
-  for (let index = 0; index < previous.nodes.length; index += 1) {
-    if (previous.nodes[index] !== next.nodes[index]) return false;
+  let translated = false;
+  for (let index = 0; index < previous.nodes.length; index++) {
+    const before = previous.nodes[index], after = next.nodes[index];
+    if (before === after) continue;
+    if (!sameRangeIdentity(before, after)) return false;
+    translated = true;
   }
-  return true;
+  // Only the heading lookup is token-aware. Explicit anchors and HTML ids
+  // still depend on the original keys; do not reuse mixed projections.
+  return !translated || previous.nodes.every(node => node.type === 'heading' && node.attrs?.id === undefined);
 }
 
 export function projectFootnotes(document: LocalDocument): FootnoteProjection {
@@ -177,9 +184,9 @@ export interface BlockComparisonInputs {
  * the block keeps the pre-memoization behavior of re-rendering on every
  * revision.
  */
-export function blockInputsEqual(previous: BlockComparisonInputs, next: BlockComparisonInputs): boolean {
+export function blockInputsEqual(previous: BlockComparisonInputs, next: BlockComparisonInputs, translated = false): boolean {
   if (
-    previous.node !== next.node ||
+    (previous.node !== next.node && !translated) ||
     previous.visible !== next.visible ||
     previous.resetToken !== next.resetToken ||
     previous.env !== next.env

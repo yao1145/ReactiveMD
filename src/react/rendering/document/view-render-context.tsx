@@ -237,8 +237,9 @@ export interface RenderEnv {
   dependencies: DependencyLookup;
   /** Cached reset state supplied by the interactive document view. */
   readResetTokens?: () => ReadonlyMap<string, number>;
-  /** Resolve the current location of a retained root control. */
-  readSourceNode?: (id: string) => LocalNode | undefined;
+  /** Resolve current locations for retained controls/translated subtrees. */
+  readSourceNode?: (id: string, initial?: LocalNode) => LocalNode | undefined;
+  reuseTranslated?: (before: LocalNode, after: LocalNode) => boolean;
   /** Indexed notifications for an interactive document's top-level blocks. */
   blockSubscriptions?: import('./view-subscriptions').LocalBlockSubscriptions;
   /** Whole-document footnote numbering and reference ids for this instance. */
@@ -298,7 +299,7 @@ export function sourceProps(
   componentName?: string,
 ): Record<string, string> {
   if ('runtime' in env && env.sourceNavigation) {
-    node = env.readSourceNode?.(node.id) ?? node;
+    node = env.readSourceNode?.(node.id, node) ?? node;
   }
   return sourceAttributes('sourceNavigation' in env && env.sourceNavigation !== undefined, node, componentName);
 }

@@ -2,6 +2,7 @@ import type { Diagnostic, LocalCompileResult, LocalDocument, LocalNode, LocalRec
 import { sourceChange } from '../../local/source/source-change';
 import { plainCompiledData, setPlainDataProperty } from '../core/publication/compiled-data';
 import { editControlLabel, flatNumericControls } from '../core/incremental/control-label-edit';
+import { inheritRangeIdentity, recordRangeShift } from '../../local/compilation/range-identity';
 import { inheritControlRevision, isControlRevision, markControlRevision } from '../../local/compilation/control-revision';
 
 /**
@@ -645,12 +646,28 @@ function encodeResultPatch(base: LocalCompileResult,next: LocalCompileResult):Lo
   }
 }
 
-function shiftSubtree(node: LocalNode, delta: number): LocalNode {
+interface SuffixTranslation {
+  readonly from: number;
+  readonly limit: number;
+  valid: boolean;
+}
+
+function shiftSubtree(node: LocalNode, delta: number, suffix?: SuffixTranslation): LocalNode {
   const range = node.range;
   if (!isRange(range)) invalidPatch();
   const fields = { ...node, range: { start: range.start + delta, end: range.end + delta } };
-  if (node.children) fields.children = node.children.map((child) => shiftSubtree(child, delta));
+  if (node.children) fields.children = node.children.map((child) => shiftSubtree(child, delta, suffix));
   else if (Object.hasOwn(fields, 'children')) delete fields.children;
+  // A wire shift alone is not a proof. All descendants must be bounded
+  // inside the source suffix that the validated edit copied verbatim.
+  if (suffix?.valid) {
+    if (!Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end)
+      || range.start < suffix.from || range.start > range.end || range.end > suffix.limit) {
+      suffix.valid = false;
+    } else {
+      inheritRangeIdentity(node, fields);
+    }
+  }
   return fields;
 }
 
@@ -696,7 +713,7 @@ export function applySharedLocalResultPatch(base: LocalCompileResult, patch: Loc
       }
     }
   } catch { /* Malformed input takes the regular patch validation path. */ }
-  return applyLocalResultPatch(base, patch);
+  return applyResultPatch(base, patch, true);
 }
 
 function isNodeLike(value: unknown): value is LocalNode {
@@ -742,6 +759,10 @@ function applyRecordPatch(base: unknown, patch: unknown): Record<string, unknown
  * result instead of trusting partial data.
  */
 export function applyLocalResultPatch(base: LocalCompileResult, patch: LocalResultPatch): LocalCompileResult | null {
+  return applyResultPatch(base, patch, false);
+}
+
+function applyResultPatch(base: LocalCompileResult, patch: LocalResultPatch, shared: boolean): LocalCompileResult | null {
   try {
     if (!base.ok || !isRecord(patch)) return null;
     if (patch.kind !== 'result-patch' || patch.protocol !== LOCAL_RESULT_PATCH_PROTOCOL) return null;
@@ -786,14 +807,21 @@ export function applyLocalResultPatch(base: LocalCompileResult, patch: LocalResu
 
     let source = typeof baseDocument.source === 'string' ? baseDocument.source : null;
     if (source === null) return null;
+    let suffix: SuffixTranslation | undefined;
+    let hasShift = false;
     if (documentPatch.source !== undefined) {
       const edit = readSourceEdit(documentPatch.source);
       if (edit === null) return null;
       const edited = applySourceEdit(source, edit);
       if (edited === null) return null;
+      if (shared && source.length !== edited.length && base.diagnostics.length === 0
+        && !base.recoveries && !patch.diagnostics && !patch.recoveries) {
+        suffix = { from: edit.to, limit: source.length, valid: true };
+      }
       source = edited;
     }
     document.source = source;
+    const sourceDelta = source.length - base.document.source.length;
 
     const baseNodes = Array.isArray(baseDocument.nodes) ? baseDocument.nodes as LocalNode[] : [];
     const baseIndex = indexNodes(baseNodes);
@@ -856,7 +884,12 @@ export function applyLocalResultPatch(base: LocalCompileResult, patch: LocalResu
         if (baseNode === undefined || record.shift === undefined || record.data !== undefined || record.children !== undefined) {
           invalidPatch();
         }
-        output = shiftSubtree(baseNode, record.shift);
+        const proof = suffix && sourceDelta === record.shift ? suffix : undefined;
+        if (proof) {
+          proof.valid = true;
+          hasShift = true;
+        }
+        output = shiftSubtree(baseNode, record.shift, proof);
       } else {
         let fields: Record<string, unknown>;
         if (record.data !== undefined) {
@@ -892,6 +925,7 @@ export function applyLocalResultPatch(base: LocalCompileResult, patch: LocalResu
     };
 
     const nodes = roots.map(resolve);
+    if (shared) recordRangeShift(base.document, document as unknown as LocalDocument, hasShift);
     document.nodes = documentPatch.roots === undefined && documentPatch.nodes === undefined
       ? baseDocument.nodes
       : nodes;

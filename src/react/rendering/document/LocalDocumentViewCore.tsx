@@ -77,6 +77,8 @@ import {
 } from './view-revision';
 import { createHeadingAnchors } from '../../../local/parsing/heading-anchors';
 import { useHeadingLookup } from './heading-lookup';
+import { createRangeReuse, refreshTranslatedLocations } from './range-reuse';
+import { hasRangeShift, sameRangeIdentity } from '../../../local/compilation/range-identity';
 import { collectLocalFootnotes, type LocalFootnoteIndex } from '../../../local/parsing/footnotes';
 import { bindLocalNetworkExternals, localRuntimeNode, localRuntimeResetRevision } from '../../../local/runtime/runtime';
 import type { LocalComponentDefinition } from '../../../sdk/types';
@@ -605,13 +607,27 @@ function LocalDocumentViewLocal({
         }),
     [onSourceNavigate === undefined],
   );
-  const readSourceNode = useCallback((id: string) => isControlRevision(runtime.document) ? localRuntimeNode(runtime, id) : undefined,
-    [runtime]);
+  const reuseTranslated = useMemo(() => (
+    renderedMode === 'interactive' && localRuntimeResetRevision(runtime) !== undefined
+      && !recoverRenderErrors && !hostRenderer && !trace && extensionContractsValid
+      && !footnotes.entries.length && !hasAuthorStyles
+      ? createRangeReuse(effectiveReactConfig) : undefined
+  ), [renderedMode, runtime, recoverRenderErrors, hostRenderer, trace, extensionContractsValid,
+    footnotes, hasAuthorStyles, effectiveReactConfig]);
+  const readSourceNode = useCallback((id: string, initial?: LocalNode) => {
+    const current = localRuntimeNode(runtime, id);
+    if (current === initial || !current) return undefined;
+    return isControlRevision(runtime.document) || (initial && sameRangeIdentity(initial, current)) ? current : undefined;
+  }, [runtime]);
   const committedDocument = useRef<LocalDocument | null>(null);
   useLayoutEffect(() => {
     const previous = committedDocument.current;
     committedDocument.current = document;
     const root = rootRef.current;
+    if (sourceNavigation && root && previous && previous !== document && reuseTranslated && hasRangeShift(document, previous)) {
+      refreshTranslatedLocations(root, runtime);
+      return;
+    }
     if (!sourceNavigation || !root || !previous || !sameControlRevision(previous, document)
       || !document.nodes.some(({ range }, index) => {
         const before = previous.nodes[index].range;
@@ -627,7 +643,7 @@ function LocalDocumentViewLocal({
       if (element.getAttribute('data-rmd-source-start') !== start) element.setAttribute('data-rmd-source-start', start);
       if (element.getAttribute('data-rmd-source-end') !== end) element.setAttribute('data-rmd-source-end', end);
     }
-  }, [document, rootRef, runtime, sourceNavigation]);
+  }, [document, rootRef, runtime, sourceNavigation, reuseTranslated]);
   const handleSourceClick = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     if (!sourceNavigation) return;
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -760,6 +776,7 @@ function LocalDocumentViewLocal({
       dependencies: dependencyIndex,
       readResetTokens: subscriptions.getResetTokens,
       readSourceNode,
+      reuseTranslated,
       blockSubscriptions,
       footnotes,
       sourceNavigation,
@@ -767,7 +784,7 @@ function LocalDocumentViewLocal({
       report,
       registerRenderIssue: recoverRenderErrors ? registerRenderIssue : undefined,
     }),
-    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, subscriptions, blockSubscriptions, footnotes, sourceNavigation, readSourceNode, validation, report, recoverRenderErrors, registerRenderIssue],
+    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, subscriptions, blockSubscriptions, footnotes, sourceNavigation, readSourceNode, reuseTranslated, validation, report, recoverRenderErrors, registerRenderIssue],
   );
 
   // Revision-independent deps keep this closure and the provider value stable

@@ -177,10 +177,16 @@ interface LocalBlockProps {
  * changed. `null` depValues means the dependencies could not be decided, so the
  * block keeps the pre-memoization behavior of re-rendering on every revision.
  */
+function sameTranslation(previous: LocalBlockProps, next: LocalBlockProps): boolean {
+  return previous.env === next.env && previous.node !== next.node
+    && (!next.env.stableComponentKeys || previous.index === next.index)
+    && next.env.reuseTranslated?.(previous.node, next.node) === true;
+}
+
 function blockPropsEqual(previous: LocalBlockProps, next: LocalBlockProps): boolean {
   return previous.condition === next.condition
     && previous.subscribeInline === next.subscribeInline
-    && blockInputsEqual(previous, next);
+    && blockInputsEqual(previous, next, sameTranslation(previous, next));
 }
 
 const LocalBlock = memo(function LocalBlock({ node, index, visible, env, condition, subscribeInline }: LocalBlockProps) {
@@ -330,7 +336,7 @@ const LocalRootBlock = memo(function LocalRootBlock(props: RootProps) {
     return blockPropsEqual(previous, next);
   }
   return previous.env === next.env
-    && previous.node === next.node
+    && (previous.node === next.node || sameTranslation(previous, next))
     && previous.presentation === next.presentation
     && previous.index === next.index
     && previous.visible === next.visible
@@ -865,6 +871,9 @@ function renderNode(
   subscribeInline?: boolean,
   revision?: number,
 ): ReactNode {
+  // A runtime subscription may wake an older, memoized block after its
+  // ranges moved. Render against the current node for diagnostics and slots.
+  if ('runtime' in env && env.reuseTranslated) node = env.readSourceNode?.(node.id, node) ?? node;
   const key = nodeKey(env, node, index);
   if (node.type === 'component') {
     if (!('runtime' in env)) {
