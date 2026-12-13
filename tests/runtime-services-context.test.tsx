@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import { LocalDocumentView } from '../src/react/rendering/document/LocalDocumentView';
@@ -52,16 +52,13 @@ function mount(
   const result = compileLocal(source, { config });
   if (!result.ok) throw new Error(result.diagnostics.map((item) => item.message).join('; '));
   const runtime = createLocalRuntime(result.document, options);
+  onTestFinished(() => runtime.dispose());
   captured = null;
-  try {
-    const html = renderToStaticMarkup(
-      <LocalDocumentView document={result.document} runtime={runtime} reactConfig={reactConfig} mode="static" />,
-    );
-    if (captured === null) throw new Error('probe did not render');
-    return { html, runtime, context: captured };
-  } finally {
-    runtime.dispose();
-  }
+  const html = renderToStaticMarkup(
+    <LocalDocumentView document={result.document} runtime={runtime} reactConfig={reactConfig} mode="static" />,
+  );
+  if (captured === null) throw new Error('probe did not render');
+  return { html, runtime, context: captured };
 }
 
 describe('component runtime services in the public context', () => {
@@ -106,6 +103,13 @@ describe('component runtime services in the public context', () => {
     expect(saved.ok).toBe(true);
     const snapshot = first.runtime.services?.state.snapshot();
     expect(snapshot?.records[key]?.data).toEqual({ score: 5 });
+
+    first.runtime.dispose();
+    expect(first.context.services.state.save({ score: 99 })).toMatchObject({
+      ok: false, diagnostics: [{ code: 'local.runtime.state.stale-handle' }],
+    });
+    first.context.services.state.clear();
+    expect(first.runtime.services?.state.snapshot()).toEqual(snapshot);
 
     const second = mount('<probe state-key="demo">', {
       documentId: 'doc',

@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import { LocalDocumentView } from '../src/react/rendering/document/LocalDocumentView';
@@ -79,13 +79,11 @@ describe('useComponentState', () => {
       documentId: 'doc',
       componentState: initial,
     });
-    try {
-      renderToStaticMarkup(
-        <LocalDocumentView document={compiled.document} runtime={runtime} reactConfig={reactConfig} mode="static" />,
-      );
-    } finally {
-      runtime.dispose();
-    }
+    // The returned callbacks belong to a live runtime, not just to the SSR render.
+    onTestFinished(() => runtime.dispose());
+    renderToStaticMarkup(
+      <LocalDocumentView document={compiled.document} runtime={runtime} reactConfig={reactConfig} mode="static" />,
+    );
     if (captured === null) throw new Error('probe did not render');
     return { result: captured, runtime };
   }
@@ -114,7 +112,15 @@ describe('useComponentState', () => {
     expect(first.result.value).toEqual({ score: 3 });
     expect(first.result.error).toBeNull();
     expect(first.result.save().ok).toBe(true);
+    expect(first.runtime.services?.state.snapshot().records[stateKey]?.data).toEqual({ score: 3 });
     first.result.clear();
+    expect(first.runtime.services?.state.snapshot().records[stateKey]).toBeUndefined();
+
+    first.runtime.dispose();
+    expect(first.result.save({ score: 9 })).toMatchObject({
+      ok: false, diagnostics: [{ code: 'local.runtime.state.stale-handle' }],
+    });
+    expect(first.runtime.services?.state.snapshot().records[stateKey]).toBeUndefined();
   });
 
   it('falls back when the saved version or shape is invalid', () => {
