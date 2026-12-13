@@ -448,8 +448,8 @@ export function LocalReactiveDocumentCore({
       });
     }
     if (!result.ok || !runtime) {
-      // A committed compile error (or an unusable document) releases the
-      // runtime and compile session only after the error tree is visible.
+      // The error view retires the runtime. Keep the compiler's syntax and
+      // semantic caches until the options change or the host unmounts.
       const owned = runtimeRef.current;
       if (owned) {
         runtimeRef.current = null;
@@ -462,11 +462,6 @@ export function LocalReactiveDocumentCore({
             /* Disposal is best-effort. */
           }
         });
-      }
-      if (compileSession.current) {
-        compileSession.current.dispose();
-        compileSession.current = null;
-        sessionOptionsKey.current = null;
       }
     }
     if (pendingNotify.current) {
