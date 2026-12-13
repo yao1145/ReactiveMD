@@ -28,7 +28,9 @@ try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`${server.resolvedUrls.local[0]}tests/browser/streaming-source-fixture.html`);
+  // A cold Vite dependency optimization can exceed the default 30 s navigation
+  // timeout on slow CI disks; the assertions below still wait for app state.
+  await page.goto(`${server.resolvedUrls.local[0]}tests/browser/streaming-source-fixture.html`, { timeout: 120_000 });
 
   const documentRoot = page.locator('#document');
   const article = documentRoot.locator('article');
