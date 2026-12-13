@@ -66,6 +66,32 @@ describe('component state registry', () => {
     expect(registry.load('small')?.data).toBe(1);
   });
 
+  it('bounds retained history without truncating restore details and keeps the newest warnings in order', () => {
+    let attempts = 0;
+    const registry = createLocalComponentStateRegistry({
+      sourceDigest,
+      storage: { read: () => null, remove: () => {}, write: () => {
+        if (++attempts % 2 === 0) throw new Error('temporary storage failure ' + attempts);
+      } },
+    });
+    const invalid = Object.fromEntries(Array.from({ length: 107 }, (_, i) => [
+      'n' + i, record('wrong-key-' + i),
+    ]));
+    const result = registry.restore({ format: LOCAL_COMPONENT_STATE_DOCUMENT_FORMAT, records: invalid });
+    expect(result.skipped).toHaveLength(107);
+    expect(result.diagnostics).toHaveLength(107);
+    expect(registry.diagnostics()).toEqual(result.diagnostics.slice(-100));
+    const handle = registry.handle({ nodeId: 'n', component: 'example/game', componentVersion: '1.0.0' });
+    for (let i = 0; i < 400; i++) expect(handle.save(i).ok).toBe(true);
+    const latest = registry.diagnostics();
+    expect(latest).toHaveLength(100);
+    expect(latest.map(item => item.message.split(' ').at(-1))).toEqual(
+      Array.from({ length: 100 }, (_, i) => String(202 + i * 2)),
+    );
+    expect(latest.at(-1)).toMatchObject({ code: 'local.runtime.state.storage', severity: 'warning' });
+    expect(result.diagnostics).toHaveLength(107);
+  });
+
   it('saves, loads and snapshots one component', () => {
     const registry = createLocalComponentStateRegistry({ documentId: 'doc', sourceDigest });
     const handle = registry.handle({

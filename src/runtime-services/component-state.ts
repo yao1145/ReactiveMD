@@ -8,6 +8,7 @@
  */
 
 import type { Diagnostic } from '../local/types';
+import { MAX_LOCAL_DIAGNOSTICS } from '../contracts/limits';
 import { componentStateKey, resolveDocumentId } from './identity';
 import {
   normalizeRandomState,
@@ -110,6 +111,7 @@ export interface LocalComponentStateRegistry {
   restore(input: unknown): LocalComponentStateRestoreResult;
   /** Write any pending sidecar now instead of waiting for `writeDelayMs`. */
   flush(): void;
+  /** Latest 100 registry diagnostics in chronological order; restore() returns its full per-call details. */
   diagnostics(): readonly Diagnostic[];
   subscribe(listener: () => void): () => void;
 }
@@ -533,6 +535,14 @@ export function createLocalComponentStateRegistry(
   const duplicateKeys = new Set<string>();
   const listeners = new Set<() => void>();
   const diagnostics: Diagnostic[] = [];
+  // React snapshots this list during rendering. Retain a bounded history
+  // without truncating or mutating the results returned to restore callers.
+  const remember = (issues: Diagnostic | Diagnostic[]): void => {
+    const recent = Array.isArray(issues) ? issues.slice(-MAX_LOCAL_DIAGNOSTICS) : [issues];
+    const overflow = diagnostics.length + recent.length - MAX_LOCAL_DIAGNOSTICS;
+    if (overflow > 0) diagnostics.splice(0, overflow);
+    diagnostics.push(...recent);
+  };
   let storage = options.storage;
   let retired = false;
   /** Last storage failure; repeating the same message does not add diagnostics. */
@@ -556,7 +566,7 @@ export function createLocalComponentStateRegistry(
       const message = error instanceof Error ? error.message : String(error);
       if (message !== storageFailure) {
         storageFailure = message;
-        diagnostics.push(diagnostic(
+        remember(diagnostic(
           'local.runtime.state.storage',
           `The component state could not be persisted: ${message}`,
           'warning',
@@ -625,7 +635,8 @@ export function createLocalComponentStateRegistry(
       if (duplicate) {
         if (!duplicateKeys.has(key)) {
           duplicateKeys.add(key);
-          diagnostics.push(diagnostic(
+          if (duplicateKeys.size > MAX_LOCAL_DIAGNOSTICS) duplicateKeys.delete(duplicateKeys.values().next().value!);
+          remember(diagnostic(
             'local.runtime.state.duplicate-key',
             `Component state key "${key}" is used by more than one component instance.`,
           ));
@@ -739,7 +750,7 @@ export function createLocalComponentStateRegistry(
       ] };
       const parsed = parseDocumentInput(input);
       if (!parsed.ok) {
-        diagnostics.push(...parsed.diagnostics);
+        remember(parsed.diagnostics);
         return { accepted: [], skipped: [], diagnostics: parsed.diagnostics };
       }
       if (parsed.configKey !== undefined && !configKeyAccepted(parsed.configKey, configKey, legacyConfigKeys)) {
@@ -749,7 +760,7 @@ export function createLocalComponentStateRegistry(
           `Saved component state belongs to configuration "${parsed.configKey}", not "${configKey}".`,
           'warning',
         ));
-        diagnostics.push(...parsed.diagnostics);
+        remember(parsed.diagnostics);
         return { accepted: [], skipped, diagnostics: parsed.diagnostics };
       }
       const accepted: string[] = [];
@@ -791,7 +802,7 @@ export function createLocalComponentStateRegistry(
         records.set(key, record);
         accepted.push(key);
       }
-      if (parsed.diagnostics.length) diagnostics.push(...parsed.diagnostics);
+      if (parsed.diagnostics.length) remember(parsed.diagnostics);
       if (accepted.length) notify();
       return {
         accepted,
@@ -839,7 +850,7 @@ export function createLocalComponentStateRegistry(
       if (stored !== null) initial = stored;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      diagnostics.push(diagnostic(
+      remember(diagnostic(
         'local.runtime.state.storage',
         `The component state could not be read: ${message}`,
         'warning',
