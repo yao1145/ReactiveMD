@@ -1,63 +1,82 @@
-// Run against trusted local checkouts. Only committed snapshots are built.
-// node scripts/verify-release-matrix.mjs . ../ReactiveMD-Editor ../ReactiveMD-Demo
+// Trusted committed sources only. --prepare stages new pins in isolated copies;
+// the default acceptance run never re-locks, patches or repins a consumer.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync,
-} from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
-const roots = process.argv.slice(2).map(path => resolve(path));
-assert.equal(roots.length, 3, 'Expected engine, editor and Demo checkout directories');
+const args = process.argv.slice(2);
+const prepare = args[0] === '--prepare';
+if (prepare) args.shift();
+assert.equal(args.length, 3, 'Usage: node scripts/verify-release-matrix.mjs [--prepare] <engine> <editor> <demo>');
 const out = mkdtempSync(join(tmpdir(), 'rmd-release-'));
 console.log('Local evidence:', out);
-const env = { ...process.env, NO_COLOR: '1', npm_config_audit: 'false', npm_config_fund: 'false' };
-delete env.DEMO_URL; // Browser fixtures must run locally.
+const env = { ...process.env, NO_COLOR: '1', npm_config_audit: 'false', npm_config_fund: 'false',
+  npm_config_strict_peer_deps: 'true', npm_config_legacy_peer_deps: 'false', npm_config_force: 'false' };
+for (const key of ['DEMO_URL', 'RMD_V3_CONSUMER', 'RMD_V3_BROWSER_ROUNDS', 'PLAYWRIGHT_CHANNEL']) delete env[key];
 const npmCli = process.env.npm_execpath || (process.platform === 'win32'
   ? join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js') : undefined);
 const options = { windowsHide: true, maxBuffer: 32 * 1024 * 1024, env };
-const sha = data => createHash('sha256').update(data).digest('hex');
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const write = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
-const run = (bin, args, cwd) => execFileSync(bin, args, { ...options, cwd });
-const npm = (cwd, args, step, expectedFailure) => {
-  const execution = spawnSync(npmCli ? process.execPath : 'npm', npmCli ? [npmCli, ...args] : args,
-    { ...options, cwd, encoding: 'utf8' });
+const run = (bin, argv, cwd) => execFileSync(bin, argv, { ...options, cwd });
+const passed = [];
+function check(cwd, bin, argv, step) {
+  const execution = spawnSync(bin, argv, { ...options, cwd, encoding: 'utf8' });
   if (execution.error) throw execution.error;
   const log = execution.stdout + '\n' + execution.stderr;
   writeFileSync(join(out, step + '.log'), log);
-  if (expectedFailure) {
-    assert.notEqual(execution.status, 0, step + ': unexpected success; review the compatibility fixture');
-    assert.match(log, expectedFailure, step + ': unexpected failure; see log');
-  } else {
-    assert.equal(execution.status, 0, step + ': ' + log.slice(-1800));
-  }
-  console.log(expectedFailure ? 'EXPECTED BLOCK' : 'PASS', step);
+  assert.equal(execution.status, 0, step + ': ' + log.slice(-2000));
+  passed.push(step);
+  console.log('PASS', step);
   return execution.stdout;
-};
-
-const refs = roots.map((path, i) => {
-  const rev = spec => run('git', ['rev-parse', '--verify', spec], path).toString().trim();
+}
+const npm = (cwd, argv, step) => npmCli
+  ? check(cwd, process.execPath, [npmCli, ...argv], step)
+  : check(cwd, 'npm', argv, step);
+const task = (dir, name, suffix = '') =>
+  npm(dir, ['run', name], basename(dir) + '-' + name.replaceAll(':', '-') + suffix);
+const refs = {};
+function snapshot(index, name) {
+  const root = resolve(args[index]);
+  const rev = spec => run('git', ['rev-parse', '--verify', spec], root).toString().trim();
   const commit = rev('HEAD^{commit}');
   const tree = rev(commit + '^{tree}');
-  const archive = join(out, i + '.tar');
-  run('git', ['archive', '--format=tar', '--output=' + archive, tree], path);
-  return { commit, tree, archive };
-});
-const [engine, editor, legacy, strict] = ['engine', 'editor', 'legacy', 'strict'].map((name, index) => {
-  const directory = join(out, name);
-  mkdirSync(directory);
-  run('tar', ['-xf', refs[Math.min(index, 2)].archive, '-C', directory]);
-  return directory;
-});
-write(join(out, 'inputs.json'), { refs, node: process.version, npm: npm(engine, ['--version'], 'npm').trim() });
-const pack = (cwd, name) => {
-  npm(cwd, ['run', 'notices'], name + '-notices');
-  const args = ['pack', '--ignore-scripts', '--json'];
-  const dry = JSON.parse(npm(cwd, [...args, '--dry-run'], name + '-dry'));
-  const real = JSON.parse(npm(cwd, [...args, '--pack-destination', out], name + '-pack'));
+  const archive = join(out, name + '.tar');
+  run('git', ['archive', '--format=tar', '--output=' + archive, tree], root);
+  const dir = join(out, name);
+  mkdirSync(dir);
+  run('tar', ['-xf', archive, '-C', dir]);
+  refs[name] = { commit, tree };
+  return dir;
+}
+const engine = snapshot(0, 'ReactiveMD');
+const editor = snapshot(1, 'ReactiveMD-Editor');
+const demo = snapshot(2, 'ReactiveMD-Demo');
+const tools = { node: process.version, npm: npm(engine, ['--version'], 'npm').trim() };
+write(join(out, 'inputs.json'), { refs, tools, prepare });
+
+const strict = ['--strict-peer-deps', '--no-legacy-peer-deps', '--no-force'];
+function install(dir, step, { lock = false, production = false } = {}) {
+  if (lock) npm(dir, ['install', '--package-lock-only', '--ignore-scripts', ...strict], step + '-lock');
+  const before = sha(readFileSync(join(dir, 'package-lock.json')));
+  npm(dir, ['ci', ...strict, ...(production ? ['--omit=dev', '--ignore-scripts'] : [])], step + '-ci');
+  assert.equal(sha(readFileSync(join(dir, 'package-lock.json'))), before, step + ': ci changed lock');
+  npm(dir, ['ls', '--all'], step + '-ls');
+}
+function pack(dir, name, notices = false) {
+  if (notices) {
+    const file = join(dir, 'THIRD_PARTY_NOTICES.md');
+    const before = readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+    task(dir, 'notices');
+    if (!prepare) assert.equal(readFileSync(file, 'utf8').replaceAll('\r\n', '\n'), before, name + ': stale notices');
+  }
+  const flags = ['pack', '--ignore-scripts', '--json'];
+  const dry = JSON.parse(npm(dir, [...flags, '--dry-run'], name + '-dry'));
+  const real = JSON.parse(npm(dir, [...flags, '--pack-destination', out], name + '-pack'));
   assert.deepEqual(real, dry, name + ': dry run and archive differ');
   const [pkg] = real;
   assert.equal(pkg.name, name);
@@ -65,112 +84,100 @@ const pack = (cwd, name) => {
   const file = join(out, pkg.filename);
   const bytes = readFileSync(file);
   assert.equal(pkg.integrity, 'sha512-' + createHash('sha512').update(bytes).digest('base64'));
-  return { name, version: pkg.version, file, sha256: sha(bytes) };
-};
-function pin(directory, section, items) {
-  const file = join(directory, 'package.json');
+  const sha256 = sha(bytes);
+  return { name, version: pkg.version, file, sha256, integrity: pkg.integrity,
+    vendor: 'vendor/' + name + '-' + pkg.version + '-' + sha256.slice(0, 12) + '.tgz' };
+}
+function pins(dir, section, items) {
+  const file = join(dir, 'package.json');
   const pkg = read(file);
-  for (const { name, version, file: archive, sha256 } of items) {
-    assert.ok(pkg[section][name]?.startsWith('file:vendor/'), 'Unexpected pin: ' + name);
-    const relative = 'vendor/' + name + '-' + version + '-' + sha256.slice(0, 12) + '.tgz';
-    copyFileSync(archive, join(directory, relative));
-    pkg[section][name] = 'file:' + relative;
+  for (const item of items) {
+    assert.ok(pkg[section][item.name]?.startsWith('file:vendor/'), 'Unexpected dependency ' + item.name);
+    const destination = join(dir, item.vendor);
+    if (prepare) {
+      copyFileSync(item.file, destination);
+      pkg[section][item.name] = 'file:' + item.vendor;
+    }
+    assert.equal(pkg[section][item.name], 'file:' + item.vendor, item.name + ': stale pin');
+    assert.equal(sha(readFileSync(destination)), item.sha256, item.name + ': stale vendor bytes');
   }
-  write(file, pkg);
-}
-function install(directory, step, flag) {
-  npm(directory, ['install', '--package-lock-only', '--ignore-scripts', flag], step + '-lock');
-  if (directory === legacy) {
-    npm(directory, ['ci', '--strict-peer-deps', '--dry-run', '--ignore-scripts'],
-      'legacy-unmodified-strict', /ERESOLVE[\s\S]*peer reactive-md@"\^0\.8\.0/);
-  }
-  npm(directory, ['ci', flag], step + '-ci');
+  if (prepare) write(file, pkg);
 }
 
-npm(engine, ['ci'], 'engine-ci');
-npm(engine, ['run', 'build'], 'engine-build');
-const enginePkg = pack(engine, 'reactive-md');
-assert.equal(enginePkg.version, '0.10.1', 'Revalidate the peer trial before targeting a new engine');
-pin(editor, 'devDependencies', [enginePkg]);
-install(editor, 'editor', '--strict-peer-deps');
-npm(editor, ['run', 'check'], 'editor-check');
-const editorPkg = pack(editor, 'reactive-md-editor');
-const gate = join(engine, 'scripts', 'verify-consumer-candidates.mjs');
-copyFileSync(new URL('./verify-consumer-candidates.mjs', import.meta.url), gate);
-for (const directory of [legacy, strict]) pin(directory, 'dependencies', [enginePkg, editorPkg]);
+install(engine, 'engine');
+task(engine, prepare ? 'build' : 'check');
+const enginePkg = pack(engine, 'reactive-md', true);
+pins(editor, 'devDependencies', [enginePkg]);
+install(editor, 'editor', { lock: prepare });
+task(editor, prepare ? 'build' : 'check');
+const editorPkg = pack(editor, 'reactive-md-editor', true);
+pins(demo, 'dependencies', [enginePkg, editorPkg]);
 
-// These are private historical test distributions. Never widen their claimed
-// compatibility or overwrite their originals. Audit every non-manifest byte.
-const fixtures = [
-  ['reactive-md-game-2048-package', '0.1.0', '^0.8.0-next.0', 'ce931218c31795a634b149a7d30304724f332d88294652dc7c18fe74a8c0b078'],
-  ['reactive-md-tetris-package', '0.1.0', '^0.8.0-next.0', 'fc1fa620038f94ab00994f253dae2f38fe18e825e94de0e57483d17334fe1429'],
-  ['reactive-md-sci-fi-theme', '1.0.0', '^0.8.0', '525cab7ab93fda6331e8fd5260c2c85aec5935559032bc951ad0ed827f7d4277'],
-];
-function verify(directory, step) {
-  const command = [gate, enginePkg.file, editorPkg.file, editor, directory];
-  const check = spawnSync(process.execPath, command, { ...options, encoding: 'utf8' });
-  if (check.error) throw check.error;
-  assert.equal(check.status, directory === legacy ? 2 : 0, check.stderr || check.stdout);
-  const report = JSON.parse(check.stdout);
-  const expected = directory === legacy ? fixtures.map(([name, , range]) => ({
-    consumer: 'reactive-md-demo', path: 'node_modules/' + name, requires: range, installed: enginePkg.version,
-  })) : [];
-  assert.deepEqual(new Set(report.incompatibleEnginePeers), new Set(expected));
-  write(join(out, step + '-gate.json'), report);
-  for (const task of ['test', 'build', 'test:compiler-matrix', 'test:runtime-extensions',
-    ...(directory === legacy ? ['test:browser:smoke', 'test:compiler-v3', 'test:editor-v3'] : [])]) {
-    // Bound parallel VM startup on laptops; retain the original test timeouts.
-    const args = task === 'test' ? ['test', '--', '--maxWorkers=2'] : ['run', task];
-    npm(directory, args, step + '-' + task.replaceAll(':', '-'));
-  }
-}
-
-install(legacy, 'legacy', '--legacy-peer-deps');
-verify(legacy, 'legacy');
-const files = archive => run('tar', ['-tf', archive]).toString().split(/\r?\n/)
-  .filter(path => path && !path.endsWith('/')).sort();
-const extract = (archive, path) => run('tar', ['-xOf', archive, path]);
-const trial = fixtures.map(([name, version, range, original]) => {
-  const old = join(legacy, 'vendor', name + '-' + version + '-' + original.slice(0, 12) + '.tgz');
-  assert.equal(sha(readFileSync(old)), original, 'Unknown fixture: ' + name);
-  const root = join(out, name);
-  mkdirSync(root);
-  const staging = join(root, 'package');
-  cpSync(join(legacy, 'node_modules', name), staging, { recursive: true });
-  const source = extract(old, 'package/package.json').toString('utf8');
-  const expected = JSON.parse(source);
-  assert.equal(expected.name, name);
-  assert.equal(expected.version, version);
-  assert.equal(expected.private, true);
-  assert.equal(expected.peerDependencies['reactive-md'], range);
-  expected.peerDependencies['reactive-md'] = enginePkg.version;
-  const updated = source.replace('"reactive-md": "' + range + '"', '"reactive-md": "' + enginePkg.version + '"');
-  assert.deepEqual(JSON.parse(updated), expected);
-  writeFileSync(join(staging, 'package.json'), updated);
-  const file = join(root, 'trial.tgz');
-  run('tar', ['-czf', file, '-C', root, 'package']);
-  const entries = files(old);
-  assert.deepEqual(files(file), entries);
-  assert.deepEqual(JSON.parse(extract(file, 'package/package.json').toString()), expected);
-  for (const path of entries) {
-    if (path !== 'package/package.json') assert.equal(sha(extract(old, path)), sha(extract(file, path)), path);
-  }
-  return { name, version, file, original, sha256: sha(readFileSync(file)), unchanged: entries.length - 1 };
+// Build the private test packages from the same committed examples, against
+// the tarball (not the engine's source tree). Only dev tooling comes from
+// the parent. Never rewrite historical archives or widen their peer ranges.
+const staging = join(engine, 'artifacts', 'fixture-consumer');
+mkdirSync(staging, { recursive: true });
+copyFileSync(enginePkg.file, join(staging, basename(enginePkg.file)));
+write(join(staging, 'package.json'), { private: true, type: 'module',
+  dependencies: { 'reactive-md': 'file:' + basename(enginePkg.file) } });
+install(staging, 'fixture-sdk', { lock: true, production: true });
+const fixtures = ['game-2048-package', 'tetris-package', 'sci-fi-theme'].map(example => {
+  const dir = join(staging, example);
+  cpSync(join(engine, 'examples', example), dir, { recursive: true });
+  const pkg = read(join(dir, 'package.json'));
+  assert.equal(pkg.private, true);
+  assert.equal(pkg.peerDependencies['reactive-md'], enginePkg.version);
+  if (example === 'sci-fi-theme') task(dir, 'typecheck');
+  else task(dir, prepare ? 'build' : 'test');
+  return pack(dir, 'reactive-md-' + example);
 });
-write(join(out, 'peer-trial.json'), trial);
-pin(strict, 'devDependencies', trial);
-install(strict, 'strict', '--strict-peer-deps');
-// Preserve the original assertion on the legacy track. Demonstrate why the
-// literal cannot apply to both tracks before adapting only this assertion.
-const assertion = join(strict, 'tests', 'installed-tetris.test.ts');
-const before = readFileSync(assertion, 'utf8');
-const old = "expect(metadata.peerDependencies['reactive-md']).toBe('^0.8.0-next.0');";
-assert.equal(before.split(old).length, 2);
-npm(strict, ['test', '--', 'tests/installed-tetris.test.ts'], 'strict-old-expectation',
-  /expected ['"]0\.10\.1['"] to be ['"]\^0\.8\.0-next\.0['"]/);
-writeFileSync(assertion, before.replace(old, old.replace('^0.8.0-next.0', enginePkg.version)));
-verify(strict, 'strict');
-const result = { refs, engine: enginePkg, editor: editorPkg, legacyStrictInstall: 'blocked-by-fixtures',
-  legacyCompatibility: 'passed', exactVersionTrial: 'passed', evidence: out };
+pins(demo, 'devDependencies', fixtures);
+install(demo, 'demo', { lock: prepare });
+const gate = join(engine, 'scripts', 'verify-consumer-candidates.mjs');
+const report = JSON.parse(check(engine, process.execPath,
+  [gate, enginePkg.file, editorPkg.file, editor, demo], 'consumer-gate'));
+assert.deepEqual(report.incompatibleEnginePeers, []);
+write(join(out, 'consumer-gate.json'), report);
+const artifacts = [enginePkg, editorPkg, ...fixtures];
+write(join(out, 'pins.json'), artifacts);
+
+if (!prepare) {
+  task(engine, 'compatibility:verify');
+  const production = join(out, 'production');
+  mkdirSync(production);
+  const { react, 'react-dom': reactDOM } = read(join(engine, 'package.json')).devDependencies;
+  copyFileSync(enginePkg.file, join(production, basename(enginePkg.file)));
+  write(join(production, 'package.json'), { private: true, type: 'module', dependencies: {
+    'reactive-md': 'file:' + basename(enginePkg.file), react, 'react-dom': reactDOM,
+  } });
+  install(production, 'production', { lock: true, production: true });
+  const cli = join(production, 'node_modules/reactive-md/bin/reactive-md.mjs');
+  assert.equal(check(production, process.execPath, [cli, '--version'], 'installed-cli').trim(), enginePkg.version);
+  check(engine, process.execPath, ['scripts/verify-packed-plots.mjs', production], 'installed-plots');
+
+  npm(demo, ['test', '--', '--maxWorkers=2'], 'demo-test');
+  for (const name of ['build', 'test:compiler-matrix', 'test:runtime-extensions',
+    'test:browser:smoke', 'test:compiler-v3', 'test:editor-v3']) task(demo, name);
+
+  // Do not let self-references in the engine checkout hide a broken archive.
+  // These tests run outside it, resolving every package import from the Demo.
+  const harness = join(demo, '.release-check');
+  for (const path of ['scripts/verify-v2-hydration-browser.mjs', 'scripts/verify-pdf.mjs',
+    'tests/browser/v2-hydration-fixture.tsx', 'tests/browser/v2-hydration-input.mjs']) {
+    mkdirSync(dirname(join(harness, path)), { recursive: true });
+    copyFileSync(join(engine, path), join(harness, path));
+  }
+  check(harness, process.execPath, ['scripts/verify-pdf.mjs'], 'installed-pdf');
+  env.RMD_V3_CONSUMER = demo;
+  task(engine, 'test:compiler-v3');
+  for (const browser of ['chromium', 'firefox', 'webkit']) {
+    env.PLAYWRIGHT_ENGINE = browser;
+    task(engine, 'test:compiler-v3:browser', '-' + browser);
+    task(engine, 'test:offline-ir', '-' + browser);
+    check(harness, process.execPath, ['scripts/verify-v2-hydration-browser.mjs'], 'installed-hydration-' + browser);
+  }
+}
+const result = { mode: prepare ? 'staged-only' : 'verified', refs, tools, artifacts, passed, evidence: out };
 write(join(out, 'result.json'), result);
-console.log(JSON.stringify(result, null, 2));
+console.log(result.mode, out);

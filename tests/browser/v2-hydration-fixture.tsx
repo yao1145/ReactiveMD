@@ -1,8 +1,8 @@
 import { createElement, useEffect } from 'react';
 import { hydrateRoot } from 'react-dom/client';
-import { createLocalRuntime } from '../../dist-library/reactive-md.js';
-import { createCompilerV3Session } from '../../dist-library/reactive-md-compiler-v3.js';
-import { LocalReactiveDocument, LocalDocumentView } from '../../dist-library/reactive-md-react.js';
+import { createLocalRuntime } from 'reactive-md';
+import { createCompilerV3Session } from 'reactive-md/compiler/v3';
+import { LocalReactiveDocument, LocalDocumentView } from 'reactive-md/react';
 import { props } from './v2-hydration-input.mjs';
 
 const container = document.getElementById('root')!;

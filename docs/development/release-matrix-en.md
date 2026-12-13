@@ -1,28 +1,29 @@
 # Cross-repository candidate checks
 
-Run from the ReactiveMD root with Node.js 22.12+, npm, Git, tar and the Playwright Chromium / Edge installations required by the Demo. Use trusted local checkouts: this command executes their build and test scripts.
+Run from a trusted ReactiveMD checkout. Install Node.js 22.12+, npm, Git, tar, Rust with the `wasm32-unknown-unknown` target, Playwright Chromium/Firefox/WebKit and a browser for the PDF tests. With cached dependencies you can set `npm_config_offline=true`.
 
 ```sh
+node scripts/verify-release-matrix.mjs --prepare . ../ReactiveMD-Editor ../ReactiveMD-Demo
 node scripts/verify-release-matrix.mjs . ../ReactiveMD-Editor ../ReactiveMD-Demo
 ```
 
-The runner pins each HEAD and Git tree, excluding uncommitted edits. It installs, re-locks, packs and tests only in the printed temporary directory. It never publishes packages or deploys the site. With a populated npm cache, set `npm_config_offline=true` first. Keep the evidence or remove the isolated copies after inspection.
+Transfer and commit the candidate files **between these two commands**. Both commands pin the three HEADs and Git trees and build only in the printed temporary directory. Neither includes uncommitted edits, publishes a package or deploys the site.
 
-## Interpreting the two tracks
+1. **Prepare.** Update the required versions, protocols and tests in the three repositories. `--prepare` builds the engine, builds Editor and private examples against its tarball, and regenerates the Demo lock in isolated snapshots. Review `pins.json` and transfer the new Editor and Demo `vendor/` files, `package.json`, `package-lock.json` and updated notices. Update the Demo inventory and the versions and full digests in the engine's `docs/compatibility/compatibility-manifest.json`. The manifest is excluded from the package; other changes to published files require a fresh preparation. Commit before verifying. A `staged-only` run is not acceptance.
+2. **Verify.** Run without the flag. Each checkout must pass `npm ci --strict-peer-deps` and `npm ls --all` without re-locking. All five rebuilt packages must match the committed archives byte for byte, including the corresponding lock and install records. The checks cover engine, Editor and Demo builds and tests, Rust and public API differential checks, default and explicit Workers, no Worker, unavailable Wasm, precompiled recovery, browser interactions, SSR hydration, script-free static output, CLI, PDF and offline export. Browser coverage does not imply physical-device or native Safari testing.
 
-- **Original compatibility.** Build the Editor against the exact engine candidate, then use both tarballs in the Demo. Keep the three original private fixtures and the Tetris peer assertion intact. Confirm that strict installation fails for the known peer ranges before using the Demo CI flag `--legacy-peer-deps` for the original tests, production Worker matrix, editor, browser and offline checks.
-- **Exact-version trial.** Verify the full SHA-256 of each allowlisted fixture. In the temporary copy only, replace `peerDependencies["reactive-md"]` with the tested version `0.10.1`. Verify all other manifest fields, the file inventory and every payload digest. Install with `npm ci --strict-peer-deps`; confirm the old peer assertion fails for the expected reason before adapting just that line. Rerun tests, build, Worker parity and plugin checks.
+`inputs.json` records commits, trees and tool versions. Inspect the step logs, `consumer-gate.json` and `result.json`. Only the default run can produce `verified`. Use the same platform and toolchain to reproduce package bytes. Investigate any differences rather than replacing lockfiles during acceptance or disabling peer enforcement.
 
-Passing both tracks preserves historical compatibility coverage and validates a narrowly scoped peer trial. **The original Demo still has a strict-install blocker.** Do not publish trial archives, copy them back into vendor or treat them as an upstream compatibility declaration. Review the allowlist and expectations before changing the engine version, fixtures or assertion.
+## React 19 and the private fixtures
 
-`inputs.json` records commits, trees and tool versions. `result.json` contains candidate digests and both outcomes. Inspect the step logs, `peer-trial.json` and both `*-gate.json` reports for details. These are local browser checks, not production, physical-device or native Safari validation.
+Mafs 0.21 imports a default hook from `use-resize-observer@^9`; 9.1.0 declares React peers through 18. Upstream 10.0.0 supports React 19 but uses a named export. `scripts/mafs-resize` is a private build-only adapter. Recheck and remove it when upgrading Mafs. The engine bundles the plot code. A separate production install with `--omit=dev` verifies one React instance, no installed adapter and real pointer tracking across width changes.
 
-## Checking existing installations
+2048, Tetris and the sci-fi theme come from the engine commit's `examples/`. They declare only the exact tested engine version. No historical archive is patched. Both games must also pass interactive, static, SSR and offline tests.
 
-After building the engine SDK, pass both archives and consumer directories **already installed from those archives**:
+## Checking an existing install
 
 ```sh
 node scripts/verify-consumer-candidates.mjs engine.tgz editor.tgz ../ReactiveMD-Editor ../ReactiveMD-Demo
 ```
 
-This read-only check compares versions, content-addressed names, SHA-256, npm SHA-512, root and installed locks, duplicate instances and installed bytes of the compiler, Wasm, SDK and Editor public entries. Exit code 0 means the check passed; 1 indicates a package, entry or dependency mismatch; 2 means the bytes match but incompatible engine peers remain.
+Build the engine and install both consumers first. This read-only command checks names, versions, filenames, SHA-256, npm SHA-512, locks, duplicate instances, public entries and fixture resources. Exit 0 means success, 1 means a package or dependency mismatch, 2 means incompatible engine peers remain.

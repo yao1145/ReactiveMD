@@ -1,28 +1,29 @@
 # 三仓候选包验收
 
-从 ReactiveMD 仓库根目录执行。需要 Node.js 22.12+、npm、Git、tar 和 Demo 测试所需的 Playwright Chromium / Edge。只在你信任的本地仓库上运行：命令会执行三个项目的构建与测试脚本。
+在可信的 ReactiveMD 仓库中执行。需要 Node.js 22.12+、npm、Git、tar、带 `wasm32-unknown-unknown` 目标的 Rust 工具链，以及 Playwright Chromium、Firefox、WebKit 和 PDF 测试的浏览器。依赖均已缓存时可设置 `npm_config_offline=true`。
 
-```powershell
+```sh
+node scripts/verify-release-matrix.mjs --prepare . ../ReactiveMD-Editor ../ReactiveMD-Demo
 node scripts/verify-release-matrix.mjs . ../ReactiveMD-Editor ../ReactiveMD-Demo
 ```
 
-脚本分别锁定三仓的 HEAD 和 Git 树，不读取未提交改动。所有安装、重锁、试验和打包都在输出的系统临时目录中完成，不修改源仓库，不发布 npm 包，也不部署站点。已缓存依赖时可先设置 `$env:npm_config_offline='true'`。检查结束后可按输出路径保留证据或清理临时副本。
+两次运行之间须先移交候选文件。脚本锁定每个仓库的 HEAD 和 Git 树，只在输出的临时目录内构建，不含未提交文件，不发布或部署。
 
-## 如何读结果
+1. **准备。** 先更新三个仓库中的版本、协议及测试要求。`--prepare` 在快照中构建引擎，用其打包文件构建 Editor 与私有示例，再生成 Demo 的锁文件。对照 `pins.json` 审查、复制 Editor 和 Demo 的新 `vendor/` 文件、`package.json`、`package-lock.json`、更新的许可清单。更新 Demo 清单文档和引擎 `docs/compatibility/compatibility-manifest.json` 的版本与完整散列。该清单不进入 npm 包；其他打包内容变动后须重新准备。提交后再验收。`staged-only` 不代表发布通过。
+2. **验收。** 不带参数开关重跑。三仓均执行 `npm ci --strict-peer-deps` 和 `npm ls --all`，不得先重锁。重建的五个包应逐字节匹配已提交的候选，锁文件与安装树须一致。验收覆盖引擎、Editor、Demo 的检查与构建，Rust 和公开 API 差分，默认与显式 Worker、无 Worker、Wasm 不可用、预编译恢复、浏览器交互、SSR 接管、无脚本静态输出、CLI、PDF 及离线导出。浏览器测试不等于真机或原生 Safari 验证。
 
-- **原版兼容轨**：使用候选引擎构建 Editor，再将两个包交给 Demo。锁文件与安装树必须指向相同的实际字节。保留三份原始私有测试夹具和 Tetris 的旧范围断言；先确认严格安装确实因旧 peer 范围受阻，再按 Demo CI 的 `--legacy-peer-deps` 验证原始测试、真实 Worker、编辑器、浏览器和离线插件。
-- **精确版本试验轨**：只接受白名单中三个原始 tarball 的完整 SHA-256。仅在临时副本中将其 `peerDependencies["reactive-md"]` 改为受测的 `0.10.1`，逐项核对其他 manifest 字段、文件清单与每个有效载荷的摘要。用 `npm ci --strict-peer-deps` 安装，先验证旧范围断言按预期失败，再只调整该行，重跑单测、构建、Worker 对照与插件验证。
+`inputs.json` 记录提交、Git 树和工具版本。检查各步骤日志、`consumer-gate.json` 和 `result.json`；只有默认模式全部通过才会产生 `verified`。用相同系统环境和工具链复验 npm 包字节。若两次构建不同，先检查差异，不要通过替换正式锁文件或关闭 peer 检查来掩盖。
 
-两轨通过表示原版夹具仍受覆盖，且限定版本的候选协议可严格安装。**原 Demo 的严格安装仍受阻**。试验包不应发布、复制回 vendor 或作为上游兼容性承诺。升级引擎、变更夹具或旧断言时，先审查新行为与白名单。
+## React 19 与私有示例
 
-`inputs.json` 记录三仓提交、树及工具版本；`result.json` 记录两份候选包摘要和两轨结论。各阶段日志、`peer-trial.json` 和两份 `*-gate.json` 用于复核。脚本不会把本地浏览器测试计作线上发布、真机或原生 Safari 验收。
+Mafs 0.21 的默认导入要求 `use-resize-observer@^9`，其中 9.1.0 的 React peer 只到 18。官方 10.0.0 支持 React 19，但改为具名导出。`scripts/mafs-resize` 是仅供构建使用的私有导入适配器。升级 Mafs 后应重新核查并移除它。引擎将图表实现打进产物；独立的生产安装使用 `--omit=dev`，检查 React 实例唯一、不安装桥接包，并实际测试宽窄切换与指针跟踪。
 
-## 只核验已安装的候选包
+2048、Tetris 和科幻主题来自本次引擎提交的 `examples/`。新版私有包只声明本次受测的引擎版本，旧包不改写。游戏还须通过交互、静态、SSR 与离线测试。
 
-引擎 SDK 构建完成后，提供两个 tarball 和**已经安装这两份候选包**的消费仓库目录：
+## 核对已安装的候选
 
-```powershell
+```sh
 node scripts/verify-consumer-candidates.mjs engine.tgz editor.tgz ../ReactiveMD-Editor ../ReactiveMD-Demo
 ```
 
-此命令只读。它核对版本、内容寻址文件名、SHA-256、npm SHA-512、根锁与安装锁、单实例，以及实际安装的编译器、Wasm、SDK 和编辑器公开入口。退出码 0 表示核验通过；1 表示包、入口或依赖树不符；2 表示候选字节一致，但仍有不兼容的引擎 peer 声明。
+先构建引擎并安装两个消费端。此只读命令检查包名、版本、文件名、SHA-256、npm SHA-512、锁文件、重复实例、公开入口及夹具资源。退出码 0 为通过，1 为产物或依赖不一致，2 为仍有不兼容的引擎 peer。

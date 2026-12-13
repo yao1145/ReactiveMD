@@ -28,7 +28,7 @@ function candidate(file, name, version, entries) {
   for (const entry of entries) {
     const value = manifest.exports[entry];
     const path = typeof value === 'string' ? value : value?.import;
-    assert.ok(typeof path === 'string' && /^\.\/dist(?:-library)?\/[\w./-]+$/.test(path)
+    assert.ok(typeof path === 'string' && /^\.\/(?:dist(?:-library)?|src)\/[\w./-]+$/.test(path)
       && !path.split('/').includes('..'), name + ' missing entry: ' + entry);
     files.set(path, sha256(unpack(file, path.slice(2))));
   }
@@ -39,6 +39,22 @@ function candidate(file, name, version, entries) {
 const engine = candidate(engineFile, 'reactive-md', LOCAL_ENGINE_VERSION, ['./compiler', './compiler/v3.wasm', './sdk']);
 const editorPackage = candidate(editorFile, 'reactive-md-editor', json(join(editor, 'package.json')).version,
   ['.', './codemirror']);
+
+function fixture(name) {
+  const spec = json(join(demo, 'package.json')).devDependencies[name];
+  assert.match(spec, /^file:vendor\/[\w.-]+\.tgz$/);
+  const archive = join(demo, spec.slice('file:'.length));
+  const metadata = JSON.parse(unpack(archive, 'package.json'));
+  assert.equal(metadata.name, name);
+  assert.equal(metadata.private, true);
+  assert.equal(metadata.peerDependencies[engine.name], engine.version);
+  return candidate(archive, name, metadata.version, ['.', './styles.css']);
+}
+const fixtures = ['reactive-md-game-2048-package', 'reactive-md-tetris-package', 'reactive-md-sci-fi-theme'].map(fixture);
+const editorManifest = JSON.parse(unpack(editorFile, 'package.json'));
+assert.equal(editorManifest.devDependencies[engine.name], 'file:' + engine.vendor);
+assert.equal(editorManifest.peerDependencies[engine.name], json(join(editor, 'package.json')).peerDependencies[engine.name]);
+assert.ok(localVersionSatisfies(engine.version, editorManifest.peerDependencies[engine.name]));
 const peers = [];
 const checks = [];
 function consumer(directory, expectedName, dependencies) {
@@ -64,6 +80,8 @@ function consumer(directory, expectedName, dependencies) {
     const manifest = json(join(directory, module, 'package.json'));
     assert.equal(manifest.name, item.name);
     assert.equal(manifest.version, item.version);
+    assert.deepEqual(manifest.peerDependencies, lock[module].peerDependencies);
+    assert.deepEqual(manifest.peerDependencies, installed[module].peerDependencies);
     for (const [path, digest] of item.files) {
       assert.equal(sha256(readFileSync(join(directory, module, path))), digest, expectedName + ' stale entry: ' + path);
     }
@@ -77,7 +95,8 @@ function consumer(directory, expectedName, dependencies) {
   }
 }
 consumer(editor, 'reactive-md-editor', [['devDependencies', engine]]);
-consumer(demo, 'reactive-md-demo', [['dependencies', engine], ['dependencies', editorPackage]]);
+consumer(demo, 'reactive-md-demo', [['dependencies', engine], ['dependencies', editorPackage],
+  ...fixtures.map(item => ['devDependencies', item])]);
 console.log(JSON.stringify({ checks, incompatibleEnginePeers: peers }, null, 2));
 // Distinguish stale bytes (assertion failure) from exact, tested candidates
 // whose peer declarations still prevent a clean, strict installation.

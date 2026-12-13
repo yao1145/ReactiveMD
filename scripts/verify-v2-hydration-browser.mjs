@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { chromium, firefox, webkit, expect } from '@playwright/test';
@@ -13,6 +14,8 @@ const browserType = { chromium, firefox, webkit }[engine];
 assert.ok(browserType, 'Expected chromium, firefox or webkit');
 const server = await createServer({
   configFile: false, appType: 'custom', cacheDir: 'node_modules/.vite-v2-hydration',
+  resolve: { alias: Object.fromEntries(['reactive-md/compiler/v3', 'reactive-md/react', 'reactive-md']
+    .map(id => [id, fileURLToPath(import.meta.resolve(id))])) },
   server: { host: '127.0.0.1', port: 0 },
   optimizeDeps: { noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'] },
 });

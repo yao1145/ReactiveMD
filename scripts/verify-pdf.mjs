@@ -9,8 +9,8 @@ import { createCompilerV3Session } from 'reactive-md/compiler/v3';
 import { renderLocalPdf } from 'reactive-md/pdf';
 import { renderLocalStaticDocument } from 'reactive-md/react/server';
 
-const cli = fileURLToPath(new URL('../bin/reactive-md.mjs', import.meta.url));
-const printCss = readFileSync(new URL('../src/print.css', import.meta.url), 'utf8');
+const cli = fileURLToPath(new URL('./bin/reactive-md.mjs', import.meta.resolve('reactive-md/package.json')));
+const printCss = readFileSync(new URL(import.meta.resolve('reactive-md/print.css')), 'utf8');
 const directory = mkdtempSync(join(tmpdir(), 'reactive-md-pdf-check-'));
 
 function cliPdf(input, name, ...flags) {
