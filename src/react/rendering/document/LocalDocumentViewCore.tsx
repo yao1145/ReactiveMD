@@ -76,6 +76,7 @@ import {
   validationProjectionKey,
 } from './view-revision';
 import { createHeadingAnchors } from '../../../local/parsing/heading-anchors';
+import { useHeadingLookup } from './heading-lookup';
 import { collectLocalFootnotes, type LocalFootnoteIndex } from '../../../local/parsing/footnotes';
 import { bindLocalNetworkExternals, localRuntimeNode, localRuntimeResetRevision } from '../../../local/runtime/runtime';
 import type { LocalComponentDefinition } from '../../../sdk/types';
@@ -431,13 +432,14 @@ function LocalDocumentViewLocal({
   // Anchor ids, footnote numbering and dependency analysis are projections of
   // the document: a prose-only edit keeps their identity, so the render
   // environment (and every memoized block) stays stable.
-  const anchors = useProjectedMemo(
+  const projectedAnchors = useProjectedMemo(
     document,
     value => projectAnchors(value, registry),
     sameAnchorProjection,
     ({ nodes }) => createHeadingAnchors(document, `local-heading-${instanceId}`, true, registry, nodes),
     projectionIdentity,
   );
+  const anchors = useHeadingLookup(projectedAnchors);
   // Numbering and ids are instance-scoped: two documents on one page never
   // share footnote targets, and every reference keeps a stable id.
   const footnotes = useProjectedMemo(

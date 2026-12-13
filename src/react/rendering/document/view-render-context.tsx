@@ -11,7 +11,7 @@ import type { Diagnostic, LocalHtmlPolicy, LocalNode, LocalRuntime, LocalValue, 
 import type { AuthorAction } from '../../../local/runtime/author-script-protocol';
 import { parseAuthorDeclarations, serializeAuthorDeclarationFallbacks } from '../../../local/css/author-css';
 import type { LocalImageResolver, LocalUrlPolicy } from './LocalDocumentViewCore';
-import { createHeadingAnchors } from '../../../local/parsing/heading-anchors';
+import type { ViewAnchors } from './heading-lookup';
 import {
   Component,
   createContext,
@@ -40,7 +40,7 @@ export interface LocalViewContext extends LocalRenderContext {
   report: (diagnostics: Diagnostic[]) => void;
   urlPolicy?: LocalUrlPolicy;
   imageResolver?: LocalImageResolver;
-  anchors: ReturnType<typeof createHeadingAnchors>;
+  anchors: ViewAnchors;
   /** The document root; jump navigation stays scoped to this instance. */
   rootRef: RefObject<HTMLElement | null>;
   t: Localize;
@@ -229,7 +229,7 @@ export interface RenderEnv {
   componentRenderer?: (node: LocalNode, environment: LocalReactRenderEnvironment) => ReactNode;
   /** Validated manifests by tag name (builtins plus installed external ones). */
   definitions: ReadonlyMap<string, LocalComponentDefinition>;
-  anchors: ReturnType<typeof createHeadingAnchors>;
+  anchors: ViewAnchors;
   t: Localize;
   locale: LocalLocale;
   mode: LocalRenderMode;
