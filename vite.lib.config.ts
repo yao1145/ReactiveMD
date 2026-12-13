@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { localComponentConfigKey } from './src/assemblies/default-config';
+import { sdkChunkGroups } from './scripts/sdk-chunks';
 import { bundleAuthorWorker } from './scripts/bundle-author-worker';
 import { packVisualStyles } from './scripts/pack-visual-styles';
 import { packComponentEntries, packedComponentInputs } from './scripts/pack-component-entries';
@@ -23,6 +25,12 @@ export default defineConfig({
     __RMD_V3_INTEGRITY__: JSON.stringify('sha256-' + createHash('sha256').update(compilerWasm).digest('base64')),
   },
   plugins: [bundleAuthorWorker(), packVisualStyles(), packComponentEntries(), {
+    name: 'default-component-key',
+    config(config) {
+      if (config.build?.watch) return;
+      return { define: { __RMD_DEFAULT_COMPONENT_KEY__: JSON.stringify(localComponentConfigKey()) } };
+    },
+  }, {
     name: 'optional-print-css',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'reactive-md-compiler-v3.wasm', source: compilerWasm });
@@ -74,6 +82,9 @@ export default defineConfig({
       },
       formats: ['es'], fileName: (_format, name) => `${name}.js`, cssFileName: 'reactive-md',
     },
-    rolldownOptions: { external: ['react', 'react-dom', 'react-dom/client', 'react-dom/server', 'react/jsx-runtime'] },
+    rolldownOptions: {
+      output: { codeSplitting: { groups: sdkChunkGroups } },
+      external: ['react', 'react-dom', 'react-dom/client', 'react-dom/server', 'react/jsx-runtime'],
+    },
   },
 });

@@ -1,7 +1,6 @@
-import { defineLocalComponent } from '../sdk/manifest';
 import type { LocalComponentDefinition } from '../sdk/types';
 import { defaultManifestAuthoring } from './default-authoring';
-import { DEFAULT_COMPONENT_NAMES, DEFAULT_SEMANTIC_COMPONENTS } from './default-semantics';
+import { DEFAULT_COMPONENT_NAMES, defineDefaultComponents } from './default-semantics';
 
 /**
  * Authored assembly of the default preset.
@@ -13,13 +12,7 @@ import { DEFAULT_COMPONENT_NAMES, DEFAULT_SEMANTIC_COMPONENTS } from './default-
  * copy into their graph.
  */
 
-function withAuthoring(definition: LocalComponentDefinition): LocalComponentDefinition {
-  const authoring = defaultManifestAuthoring(definition.name);
-  return authoring ? defineLocalComponent({ ...definition, authoring }) : definition;
-}
-
-export const DEFAULT_COMPONENT_DEFINITIONS: readonly LocalComponentDefinition[] = Object.freeze(
-  DEFAULT_SEMANTIC_COMPONENTS.map(withAuthoring),
-);
+export const DEFAULT_COMPONENT_DEFINITIONS: readonly LocalComponentDefinition[] =
+  defineDefaultComponents(defaultManifestAuthoring);
 
 export { DEFAULT_COMPONENT_NAMES };

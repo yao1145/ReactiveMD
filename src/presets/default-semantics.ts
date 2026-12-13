@@ -13,6 +13,7 @@ import { defineLocalComponent } from '../sdk/manifest';
 import { LOCAL_TEXT_FONT_CHOICES } from '../contracts/font-aliases';
 import {
   LOCAL_COMPONENT_PROTOCOL,
+  type LocalComponentAuthoring,
   type LocalComponentBinding,
   type LocalComponentCapabilities,
   type LocalComponentDefinition,
@@ -100,7 +101,7 @@ function definition(
   form: LocalComponentDefinition['form'],
   value: Omit<LocalComponentDefinition, 'id' | 'name' | 'version' | 'protocol' | 'form' | 'capabilities'>,
 ): LocalComponentDefinition {
-  return defineLocalComponent({
+  return {
     id: `reactive-md/${name}`,
     name,
     version: VERSION,
@@ -108,7 +109,7 @@ function definition(
     form,
     capabilities: caps(),
     ...value,
-  });
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -827,7 +828,7 @@ const edgeDef = definition('edge', 'leaf', {
  * order. `computed`, `const` and `external` stay kernel grammar
  * metadata in `src/contracts/component-kernel.ts`.
  */
-export const DEFAULT_SEMANTIC_COMPONENTS: readonly LocalComponentDefinition[] = Object.freeze([
+const inputs: readonly LocalComponentDefinition[] = Object.freeze([
   inputDef,
   textareaDef,
   numberDef,
@@ -879,6 +880,20 @@ export const DEFAULT_SEMANTIC_COMPONENTS: readonly LocalComponentDefinition[] = 
   edgeDef,
 ]);
 
+// Keep input records private. Both the semantic-only projection and the
+// authored preset go through the public validator exactly once. The release
+// SDK needs only the latter; do not materialize an unused second registry.
+export function defineDefaultComponents(
+  authoring?: (name: string) => LocalComponentAuthoring | undefined,
+): readonly LocalComponentDefinition[] {
+  return Object.freeze(inputs.map(input => {
+    const metadata = authoring?.(input.name);
+    return defineLocalComponent(metadata ? { ...input, authoring: metadata } : input);
+  }));
+}
+
+export const DEFAULT_SEMANTIC_COMPONENTS = /* @__PURE__ */ defineDefaultComponents();
+
 export const DEFAULT_COMPONENT_NAMES: readonly string[] = Object.freeze(
-  DEFAULT_SEMANTIC_COMPONENTS.map((component) => component.name),
+  inputs.map((component) => component.name),
 );

@@ -1,14 +1,5 @@
 import { isValidatedLocalComponentManifest } from '../../../sdk/manifest';
-
-// Only the dependency writer may certify an ordinary, transitively frozen
-// index. A shallow Object.isFrozen check is not sufficient for caller data.
-const dependencyIndexes = new WeakSet<object>();
-
-export function publishDependencyIndex<T extends Record<string, readonly string[] | null>>(index: T): T {
-  Object.setPrototypeOf(index, Object.prototype);
-  dependencyIndexes.add(index);
-  return Object.freeze(index);
-}
+import { isPublishedDependencyIndex } from './dependency-index';
 
 /** Write an ordinary own data property without invoking an inherited setter. */
 export function setPlainDataProperty(target: object, key: string, value: unknown): void {
@@ -30,7 +21,7 @@ export function plainCompiledData<T>(value: T, preserveFrozen = true, owned?: Re
   const pending: object[] = [];
   const allocate = (input: unknown): unknown => {
     if (input === null || typeof input !== 'object') return input;
-    if (owned?.has(input) || preserveFrozen && (isValidatedLocalComponentManifest(input) || dependencyIndexes.has(input))) return input;
+    if (owned?.has(input) || preserveFrozen && (isValidatedLocalComponentManifest(input) || isPublishedDependencyIndex(input))) return input;
     const existing = seen.get(input);
     if (existing) return existing;
     const output = Array.isArray(input) ? new Array(input.length) : {};

@@ -23,7 +23,7 @@ import {
 } from './authoring-syntax';
 import { localLatexReferences } from '../evaluation/math/latex';
 import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
-import { HTML_TABLE_NAMES } from '../html/html-table';
+import { HTML_TABLE_NAMES } from '../html/html-table-names';
 import { htmlTagEnd } from '../html/html-policy';
 import { parseLocal } from '../parsing/parser';
 

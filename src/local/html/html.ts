@@ -4,7 +4,7 @@ import { localDiagnosticDetails } from '../configuration/diagnostics';
 import { MAX_LOCAL_DIAGNOSTICS } from '../../contracts/limits';
 import type { Diagnostic, LocalHtmlPolicy } from '../types';
 import { LOCAL_HTML_ALIGN_ELEMENTS, LOCAL_HTML_ANCHOR_ATTRIBUTES, localHtmlAlign, localHtmlLinkRel } from '../../contracts/html-names';
-import { HTML_TABLE_NAMES, HTML_TABLE_ATTRIBUTES, validHtmlTableValue } from './html-table';
+import { HTML_TABLE_NAMES, HTML_TABLE_ATTRIBUTES, validHtmlTableValue } from './html-table-names';
 
 type PElement = DefaultTreeAdapterTypes.Element;
 type PParent = DefaultTreeAdapterTypes.ParentNode;

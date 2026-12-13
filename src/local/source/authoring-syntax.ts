@@ -1,6 +1,6 @@
 import type { LocalNode, SourceRange } from '../types';
 import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
-import { HTML_TABLE_NAMES } from '../html/html-table';
+import { HTML_TABLE_NAMES } from '../html/html-table-names';
 import { scanInterpolationEnd } from '../parsing/lexical';
 import { isDatasetFunction, LocalExpressionError, MAX_EXPRESSION_LENGTH, RESERVED_NAMES } from '../evaluation/expression/values';
 import { datasetName } from '../evaluation/expression/internal-names';

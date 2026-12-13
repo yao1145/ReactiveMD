@@ -1,6 +1,6 @@
 import type { LocalComponentForm, LocalComponentSchema } from '../contracts/schema-core';
 import type { LocalValue } from '../contracts/runtime-types';
-import { DEFAULT_SEMANTIC_COMPONENTS } from '../presets/default-semantics';
+import { defineDefaultComponents } from '../presets/default-semantics';
 import { componentSchemaFromDefinition } from '../sdk/registry-core';
 import { LOCAL_KERNEL_DECLARATIONS, closestName } from '../contracts/schema-core';
 
@@ -34,7 +34,7 @@ export { LOCAL_KERNEL_DECLARATIONS, closestName } from '../contracts/schema-core
 /* ------------------------------------------------------------------ */
 
 function buildComponents(): readonly LocalComponentSchema[] {
-  const projected = DEFAULT_SEMANTIC_COMPONENTS.map(componentSchemaFromDefinition);
+  const projected = defineDefaultComponents().map(componentSchemaFromDefinition);
   const validationIndex = projected.findIndex((component) => component.name === 'validation');
   const insertAt = validationIndex < 0 ? projected.length : validationIndex;
   return Object.freeze([

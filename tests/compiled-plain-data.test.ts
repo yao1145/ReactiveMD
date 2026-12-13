@@ -50,6 +50,23 @@ describe('public compiled data for React Server Components', () => {
     expect(plainCompiledData(untrusted).dependencies).not.toBe(untrusted.dependencies);
   });
 
+  it.each([
+    '# A heading\n\nA **static** paragraph.',
+    '<slider bind="gain" label="Amount" initial="1" min="0" max="10">\n\nValue {{ gain }}',
+  ])('publishes immutable dependency indexes on the one-shot path: %s', source => {
+    const direct = compileLocal(source, undefined, { backend: 'v3' });
+    if (!direct.ok) throw Error('expected successful compilation');
+    const index = direct.document.dependencies!;
+    expect(Object.isFrozen(index)).toBe(true);
+    expect(Object.getPrototypeOf(index)).toBe(Object.prototype);
+    for (const reads of Object.values(index)) if (reads) expect(Object.isFrozen(reads)).toBe(true);
+    expect(plainCompiledData(direct).document.dependencies).toBe(index);
+    const copy = plainCompiledData(direct, false);
+    expect(copy.document.dependencies).not.toBe(index);
+    expect(copy).toStrictEqual(direct);
+    expect(compileLocal(source)).toStrictEqual(direct);
+  });
+
   it('reuses immutable component manifests and copies them for mutable transport snapshots', () => {
     const definition = getLocalComponentDefinition('chart')!;
     const output = plainCompiledData({ definition });

@@ -187,6 +187,9 @@ function assertNarrowRuntimeBoundaries(name, graph) {
  * styleless, self-contained ESM graph. Domain presence is reported, not denied.
  */
 function assertRootRuntimeBoundaries(graph) {
+  // Cold boot includes ESM resolution/open work as well as bytes parsed.
+  // Leave headroom for new features without returning to 56 tiny chunks.
+  assert.ok(graph.files.length <= 42, 'SDK root has ' + graph.files.length + ' files; check static chunk boundaries');
   assertNoRetiredCompiler(graph);
   assert.deepEqual(graph.externals, [], `Root bundle must be self-contained, found ${JSON.stringify(graph.externals)}`);
   assert.deepEqual(graph.cssImports, [], `CSS import reached the root graph: ${JSON.stringify(graph.cssImports)}`);
@@ -468,6 +471,14 @@ for (const name of narrowEntries) {
 /** The authoring entry proves the narrow-entry module markers detect real code. */
 const authoringEvidenceEntry = path.join(dist, 'reactive-md-authoring.js');
 requireFile(authoringEvidenceEntry, 'authoring evidence entry');
+// Explicit compatibility and host-supplied Wasm may share the parser,
+// never the default entry's inline binary.
+for (const name of ['compiler-v2', 'compiler-v3-external']) {
+  const graph = await inspectRuntimeGraph(path.join(dist, 'reactive-md-' + name + '.js'), name);
+  for (const file of graph.files) {
+    assert.ok(!(await readFile(file, 'utf8')).includes('AGFzbQEAAA'), name + ' embeds Wasm via ' + relative(file));
+  }
+}
 const authoringEvidence = await inspectRuntimeGraph(authoringEvidenceEntry, 'authoring evidence graph');
 for (const module of authoringEvidenceModules) {
   assert.ok(

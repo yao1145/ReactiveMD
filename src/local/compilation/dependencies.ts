@@ -1,4 +1,4 @@
-import { publishDependencyIndex } from '../../compiler/core/publication/compiled-data';
+import { publishDependencyIndex } from '../../compiler/core/publication/dependency-index';
 import type { LocalDocument, LocalNode, LocalRuntime } from '../types';
 import { MAX_LOCAL_STRING_LENGTH } from '../../contracts/limits';
 import { localKey } from '../types';

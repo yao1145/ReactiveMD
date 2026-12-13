@@ -465,6 +465,50 @@ assert.throws(() => readExportAsset('not-an-asset'), TypeError, 'Unknown export 
 console.log('Packed public compiler, session, scan, authoring, Worker, SDK, React/SSR, export and export-asset boundaries passed.');
 `);
   process.stdout.write(run(process.execPath, ['smoke.mjs'], consumer));
+  // Use fresh processes in both orders: importing one graph must not hide
+  // duplicate classes, registries or option identity tables in the other.
+  writeFileSync(join(consumer, 'entry-identity.mjs'), String.raw`
+import assert from 'node:assert/strict';
+const root = () => import('reactive-md');
+const load = async () => {
+  const paths = ['compiler/session', 'scan', 'authoring', 'observability', 'runtime', 'export', 'sdk', 'presets/default'];
+  const modules = {};
+  for (const path of paths) modules[path] = await import('reactive-md/' + path);
+  return modules;
+};
+const firstRoot = process.argv[2] === 'root-first' ? await root() : undefined;
+const entries = await load();
+const main = firstRoot ?? await root();
+const session = entries['compiler/session'];
+const key = { signal: Symbol('host signal'), callback: () => {} };
+assert.equal(session.localCompileOptionsKey(key), main.localCompileOptionsKey(key));
+assert.strictEqual(session.LocalCompileSession, main.LocalCompileSession);
+assert.strictEqual(entries.observability.LOCAL_OBSERVABILITY_MESSAGES, main.LOCAL_OBSERVABILITY_MESSAGES);
+for (const [path, sub] of Object.entries(entries)) {
+  for (const name of Object.keys(sub)) if (Object.hasOwn(main, name)) {
+    assert.strictEqual(sub[name], main[name], path + ': ' + name);
+  }
+}
+const instance = main.createLocalCompileSession();
+assert.ok(instance instanceof session.LocalCompileSession);
+instance.dispose();
+const config = entries.sdk.createLocalConfig();
+const source = '<slider bind="gain" label="Gain" initial="2" min="0" max="10">\n\nValue {{ gain }}';
+const first = main.compileLocal(source);
+assert.equal(first.ok, true);
+assert.equal(first.document.componentConfigKey, config.key);
+const snapshot = structuredClone(first);
+first.document.nodes.length = 0;
+assert.deepStrictEqual(main.compileLocal(source), snapshot);
+assert.deepStrictEqual(main.compileLocal(source, undefined, { backend: 'v2' }), snapshot);
+const slider = entries['presets/default'].default.components.find(x => x.name === 'slider');
+assert.strictEqual(first.document.componentDefinitions.find(x => x.name === 'slider'), slider);
+assert.ok(Object.isFrozen(slider.props));
+console.log('Verified installed root + subpaths:', process.argv[2]);
+`);
+  for (const order of ['root-first', 'subpaths-first']) {
+    process.stdout.write(run(process.execPath, ['entry-identity.mjs', order], consumer));
+  }
   writeFileSync(join(consumer, 'no-wasm.mjs'), `
 import assert from 'node:assert/strict';
 globalThis.WebAssembly = undefined;

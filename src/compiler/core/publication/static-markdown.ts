@@ -1,4 +1,5 @@
 import { LOCAL_SYNTAX_VERSION, type LocalCompileResult, type LocalDocument } from '../../../local/types';
+import { publishDependencyIndex } from './dependency-index';
 import { shiftNodes } from '../incremental/prose-edit';
 import { inheritStaticBlock } from '../../../local/compilation/static-block-identity';
 import { locateSequence } from '../syntax/sequence';
@@ -73,7 +74,7 @@ export class StaticMarkdownPublisher {
     if (syntaxNodes !== this.nodeCount) {
       const dependencies: Record<string, readonly string[]> = {};
       for (let index = 0; index < syntaxNodes; index++) dependencies['local-' + index] = empty;
-      this.dependencies = Object.freeze(dependencies);
+      this.dependencies = publishDependencyIndex(dependencies);
       this.nodeCount = syntaxNodes;
     }
     return {

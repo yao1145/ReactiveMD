@@ -7,6 +7,7 @@ import { RECORD_WORDS } from './wasm';
 import { Kind } from './structured';
 import type { SinglePassDefaults } from '../../core/session/compiler';
 import { freezeManifest } from './preset';
+import { publishDependencyIndex } from '../../core/publication/dependency-index';
 
 export type DirectProfile = {
   reserved: string[];
@@ -268,7 +269,7 @@ export function directCompiler(options: SinglePassDefaults, profile: DirectProfi
       kernel: { valueRules: Object.freeze(valueRules), slotRelations: Object.freeze([]), retentionExclusions: empty,
         bindingAttributes: Object.freeze(bindingAttributes),
         ...(Object.keys(dependencyRules).length && { dependencyRules: Object.freeze(dependencyRules) }) },
-      componentDefinitions: definitions, dependencies: Object.freeze(dependencies),
+      componentDefinitions: definitions, dependencies: publishDependencyIndex(dependencies),
       ...(Object.keys(shapes).length && { tableShapes: Object.freeze(shapes) }), requiresRuntime: true,
     } };
   }

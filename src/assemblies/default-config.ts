@@ -208,11 +208,15 @@ export function getDefaultLocalConfig(): LocalConfig {
   return defaultConfig ??= createLocalConfig();
 }
 
+// A release build has already validated this exact immutable default preset.
+// Custom inputs still go through readLocalConfig; source and watch builds
+// compute the key from their live assembly.
+declare const __RMD_DEFAULT_COMPONENT_KEY__: string;
+
 /** Fingerprint of the manifests that the compiler actually used. */
 export function localComponentConfigKey(config?: LocalConfig): string {
-  return config === undefined
-    ? getDefaultLocalConfig().key
-    : readLocalConfig(config).key;
+  if (config !== undefined) return readLocalConfig(config).key;
+  return typeof __RMD_DEFAULT_COMPONENT_KEY__ === 'string' ? __RMD_DEFAULT_COMPONENT_KEY__ : getDefaultLocalConfig().key;
 }
 
 function legacyAliasKeys(config: LocalConfig): ReadonlySet<string> {
