@@ -30,6 +30,7 @@ export function localCompileCacheKey(
     : readLocalCompileOptions(options);
   if (!check.ok) throw new TypeError(check.message);
   const phase = sourcePhase ?? check.sourcePhase ?? (entry === 'session' ? 'legacy' : 'final');
+  if (check.documentExpressions && phase === 'streaming') throw new TypeError('Document expressions require a final source.');
   const legacySchemas = check.legacyHostNames.size ? check.hostComponents.map(({ props, ...schema }) => [
     schema, Object.keys(props).sort().map(name => [name, props[name]]),
   ]) : null;

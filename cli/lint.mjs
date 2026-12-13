@@ -7,6 +7,7 @@ const HELP = {
 
 Check ReactiveMD documents with the language compiler. Use - for stdin.
 Options: --json               Print an array of file reports
+         --document-expressions FILE  Read a negotiated numeric expression contract (JSON)
          --warnings-as-errors, --strict  Fail on warnings as well as errors
          --locale en|zh       Language for messages (default: en)
          --                   Treat remaining arguments as file paths
@@ -17,6 +18,7 @@ Exit codes: 0 clean, 1 diagnostics, 2 usage or file-read error.
 
 使用语言编译器检查 ReactiveMD 文档。用 - 读取标准输入。
 选项：--json               输出文件报告数组
+      --document-expressions FILE  读取协商后的数值表达式契约（JSON）
       --warnings-as-errors, --strict  警告也视为失败
       --locale en|zh       诊断消息语言（默认 en）
       --                   其后的参数都按文件路径处理
@@ -103,10 +105,18 @@ export async function runLint(rawArgs, context) {
   }
   let json = false;
   let strict = false;
+  let contractPath;
   let pathsOnly = false;
   const files = [];
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (!pathsOnly && arg === '--') { pathsOnly = true; continue; }
+    if (!pathsOnly && arg === '--document-expressions') {
+      const path = args[++i];
+      if (contractPath || !path || path.startsWith('-')) { stderr.write(help); return 2; }
+      contractPath = path;
+      continue;
+    }
     if (!pathsOnly && arg === '--json') { json = true; continue; }
     if (!pathsOnly && (arg === '--warnings-as-errors' || arg === '--strict')) { strict = true; continue; }
     if (!pathsOnly && ['--help', '-h'].includes(arg)) { stdout.write(help); return 0; }
@@ -121,6 +131,20 @@ export async function runLint(rawArgs, context) {
     return 2;
   }
 
+  let compileOptions;
+  if (contractPath) {
+    try {
+      const file = await stat(contractPath);
+      if (!file.isFile() || file.size > 65536) throw new TypeError('Invalid contract file');
+      const data = await readFile(contractPath);
+      if (data.length > 65536) throw new TypeError('Invalid contract size');
+      compileOptions = { documentExpressions: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) };
+    } catch {
+      stderr.write(locale === 'zh' ? '无法读取文档表达式契约（最多 64 KiB 的 UTF-8 JSON 文件）。\n'
+        : 'Cannot read document expression contract (expected a UTF-8 JSON file up to 64 KiB).\n');
+      return 2;
+    }
+  }
   const { compileLocal, formatLocalDiagnostic } = await loadCore(context.packageRoot, ['compileLocal', 'formatLocalDiagnostic']);
   const localizeDiagnostic = (diagnostic) => ({
     ...diagnostic,
@@ -137,7 +161,7 @@ export async function runLint(rawArgs, context) {
     const name = file === '-' ? '<stdin>' : file;
     try {
       const source = file === '-' ? await readStdin() : await readFile(file, 'utf8');
-      const result = compileLocal(source);
+      const result = compileLocal(source, compileOptions);
       const ok = result.ok && (!strict || !result.diagnostics.length);
       reports.push({ file: name, ok, diagnostics: result.diagnostics.map(localizeDiagnostic) });
       if (!ok) exitCode = Math.max(exitCode, 1);

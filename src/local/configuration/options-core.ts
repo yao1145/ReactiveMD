@@ -50,6 +50,7 @@ export type LocalHtmlFlag = (typeof LOCAL_HTML_FLAGS)[number];
 export const LOCAL_RECOVERY_STRATEGY_VERSION = '2';
 
 import { readEmbedding } from './embedding';
+import { readDocumentExpressionOption, type LocalDocumentExpressionContract } from '../../sdk/document-expressions';
 
 export type LocalOptionCheck =
   | {
@@ -75,6 +76,7 @@ export type LocalOptionCheck =
        * parser's isolated recovery strategy.
        */
       strict: boolean;
+      documentExpressions?: LocalDocumentExpressionContract;
       /** Validated host component schemas; empty when the option is absent. */
       hostComponents: readonly LocalHostComponentSchema[];
       /** Host tag name lookup; names are already lowercase kebab-case. */
@@ -678,6 +680,18 @@ export function readOptionCheck(
     if (value === 'streaming' || value === 'final') sourcePhase = value;
   }
 
+  let documentExpressions: LocalDocumentExpressionContract | undefined;
+  if (Object.hasOwn(record, 'documentExpressions')) {
+    try {
+      documentExpressions = readDocumentExpressionOption(record);
+      if (documentExpressions && (!strict || sourcePhase === 'streaming' || embedding !== readEmbedding(undefined))) {
+        throw new TypeError('Expected a strict, final document without a custom embedding profile.');
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Invalid contract';
+      return { ok: false, key: 'local.options.invalid.document-expressions', message: 'Invalid document expressions: ' + detail, detail };
+    }
+  }
   const limits = record.limits;
   let maxSyntaxNodes = DEFAULT_MAX_LOCAL_SYNTAX_NODES;
   let maxParseWork = DEFAULT_MAX_LOCAL_PARSE_WORK;
@@ -799,6 +813,7 @@ export function readOptionCheck(
     markdownBreaks,
     embedding,
     strict,
+    ...(documentExpressions ? { documentExpressions } : {}),
     hostComponents,
     hostByName,
     ...(config ? { config } : {}),

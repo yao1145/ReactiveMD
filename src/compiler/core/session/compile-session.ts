@@ -118,13 +118,27 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
     const adjusted = effective === 'final' && optionPhase === 'streaming'
       ? { ...options, sourcePhase: 'final' as const }
       : options;
+    if (isStreaming && adjusted && Object.hasOwn(adjusted, 'documentExpressions')) {
+      const descriptor = Object.getOwnPropertyDescriptor(adjusted, 'documentExpressions');
+      if (descriptor && (!('value' in descriptor) || descriptor.value !== undefined)) {
+        return { ok: false, status: 'failed', diagnostics: [{
+          code: 'local.options.invalid', phase: 'host', severity: 'error', recoverable: false,
+          range: { start: 0, end: 0 }, line: 1, column: 1,
+          message: 'Document expressions require a final source.',
+          messageKey: 'local.options.invalid.document-expressions', params: { detail: 'Expected a final source.' },
+        }] };
+      }
+    }
     // Validate before checking a semantic cache key. For example, unknown
     // limit names are absent from that key but still produce diagnostics.
     const cacheable = typeof source === 'string' && (adjusted === undefined || readLocalCompileOptions(adjusted).ok);
     const key = cacheable ? localCompileOptionsKey(adjusted) : '';
     const observer = adjusted?.observer;
     let snapshot = cacheable ? (isStreaming ? this.streaming : this.final) : undefined;
-    if (!snapshot || snapshot.key !== key || snapshot.observer !== observer) {
+    // A generated expression is not a source edit. Reuse an exact hit, but
+    // never replay presentation edits into a lowered document.
+    if (!snapshot || snapshot.key !== key || snapshot.observer !== observer
+      || (snapshot.source !== source && adjusted?.documentExpressions !== undefined)) {
       const timing: Snapshot['timing'] = {};
       snapshot = {
         source, key, observer, blocks: 0, timing,

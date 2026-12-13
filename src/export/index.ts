@@ -82,6 +82,10 @@ export function createLocalExportPlan(options: LocalExportPlanOptions): LocalExp
     protocol: 'reactive-md-extensions/v1', components: [],
   };
   const diagnostics = validateLocalExtensionRequirements(requirements, config);
+  if (options.document.documentExpressions && options.target !== 'ssr') {
+    diagnostics.push(extensionDiagnostic('local.extension.document-expressions',
+      'Document expressions are not supported by static or offline export.'));
+  }
   diagnostics.push(...validateLocalDocumentConfig(options.document, config));
   diagnostics.push(...validateLocalComponentContracts({
     document: options.document,

@@ -13,4 +13,9 @@ export {
   LOCAL_EXPRESSION_EXTENSIONS_PROTOCOL, negotiateLocalExpressionExtensions,
   type LocalExpressionExtensionContract, type LocalExpressionExtensionOffer, type LocalExpressionFunction,
 } from './expression-extensions';
+export {
+  LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL, negotiateLocalDocumentExpressions,
+  type LocalDocumentExpressionContract, type LocalDocumentExpressionFunction,
+  type LocalDocumentExpressionIdentity, type LocalDocumentExpressionOffer,
+} from './document-expressions';
 export { LOCAL_STYLE_CONTRACT, LOCAL_STYLE_LAYERS, LOCAL_THEME_STYLE_LAYER, LOCAL_STYLE_LAYER_ORDER } from '../themes/contract';

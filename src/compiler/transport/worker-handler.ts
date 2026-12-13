@@ -368,6 +368,7 @@ function startCompileContext(
             incremental,
             ...(state.sourcePhase === undefined ? {} : { sourcePhase: state.sourcePhase }),
           };
+      if (state.options?.documentExpressions) response.documentExpressionKey = state.options.documentExpressions.key;
       if (includeAnalysis && response.ok) {
         const started = now();
         response.analysis = analyzeResult(state.source, state.options, state.result);
@@ -415,7 +416,7 @@ function startCompileContext(
       // Key the snapshot that is actually compiled and returned to analysis;
       // the scheduler keys the same copied object on its side.
       const optionsKey = localWorkerOptionsKey(snapshot);
-      const negotiated = full.protocol === LOCAL_RESULT_PATCH_PROTOCOL;
+      const negotiated = full.protocol === LOCAL_RESULT_PATCH_PROTOCOL && !snapshot?.documentExpressions;
       const revision = full.documentId === undefined ? resolveRevision(full.revision) : full.revision!;
       const complete = (restored?: LocalCompileResult, precompiledMs = 0): void => {
         const started = now();
@@ -453,7 +454,7 @@ function startCompileContext(
       };
       // A precompiled baseline is just a full response for the patch protocol.
       // The first edit warms the regular session; no private checkpoints persist.
-      const load = !current && sourcePhase === undefined ? options.loadPrecompiled : undefined;
+      const load = !current && sourcePhase === undefined && !snapshot?.documentExpressions ? options.loadPrecompiled : undefined;
       const ready = session.ready;
       if (!load && !ready) {
         complete();
@@ -502,6 +503,10 @@ function startCompileContext(
     };
     if (state === null) {
       retry('No complete compile is available to patch', 'stale-base');
+      return;
+    }
+    if (state.options?.documentExpressions) {
+      retry('Document expressions require a complete source and contract', 'document-expressions-full-only');
       return;
     }
     if ((state.sourcePhase ?? 'final') !== 'final') {

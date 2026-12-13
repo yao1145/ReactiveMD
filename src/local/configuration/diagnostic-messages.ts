@@ -10,6 +10,7 @@ import { LOCAL_RUNTIME_DIAGNOSTIC_MESSAGES } from './diagnostic-runtime-messages
  */
 
 export const LOCAL_DIAGNOSTIC_MESSAGES = {
+  'local.options.invalid.document-expressions': { en: 'Invalid document expressions: {detail}', zh: '文档表达式配置无效：{detail}' },
   'local.options.invalid.embedding': { en: 'Invalid embedding compile options.', zh: '嵌入编译选项无效。' },
   'local.embedding.image': { en: 'Images are disabled for this document.', zh: '此文档已禁用图片。' },
   'local.embedding.interactive': { en: 'Interactive content is disabled for this document.', zh: '此文档已禁用交互内容。' },

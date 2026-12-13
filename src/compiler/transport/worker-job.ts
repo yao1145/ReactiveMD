@@ -1,4 +1,5 @@
 import type { LocalCompileOptions, LocalCompileResult } from '../../local/types';
+import { readDocumentExpressionOption } from '../../sdk/document-expressions';
 import { analyzeLocalSource, type AuthorAnalysis } from '../../local/source/authoring';
 import { MAX_LOCAL_HOST_COMPONENTS, MAX_LOCAL_HOST_ENUM_VALUES } from '../../contracts/limits';
 import { LOCAL_HTML_FLAGS, localCompileOptionsKey } from '../../assemblies/default-options';
@@ -143,6 +144,12 @@ export function snapshotCompileOptions(options: LocalCompileOptions | undefined)
     }
     if (Object.hasOwn(source, 'hostComponents')) {
       copy.hostComponents = snapshotHostComponents(source.hostComponents);
+    }
+    if (Object.hasOwn(source, 'documentExpressions')) {
+      // Never post an invalid object, getter or callback. A bounded invalid
+      // marker yields a deterministic options diagnostic on the other side.
+      try { copy.documentExpressions = readDocumentExpressionOption(source); }
+      catch { copy.documentExpressions = null; }
     }
     if (Object.hasOwn(source, 'config')) {
       // Revalidate into fresh frozen JSON so a caller mutating its config after

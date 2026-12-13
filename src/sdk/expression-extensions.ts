@@ -76,6 +76,9 @@ function byName<T extends { readonly name: string }>(items: T[]): readonly T[] {
   return Object.freeze(items);
 }
 
+// Internal validators shared by the separately negotiated document target.
+export { list as readExpressionList, nameOf as readExpressionName, byName as sortedExpressionNames };
+
 function readFunction(input: unknown): LocalExpressionFunction {
   const fn = readExpressionFields(input, ['name', 'version', 'parameters', 'result', 'dependencies']);
   if (typeof fn.version !== 'string' || fn.version.length > 64 || !isLocalVersion(fn.version)) invalid('bad function version');

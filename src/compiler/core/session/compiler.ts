@@ -167,7 +167,7 @@ function createSession(
     components: checked.schemaByName,
     externalNames: checked.externalComponentNames,
   };
-  const staticPublisher = checked.ok && options?.embedding === undefined
+  const staticPublisher = checked.ok && !checked.documentExpressions && options?.embedding === undefined
     ? new StaticMarkdownPublisher(checked.config || !options?.hostComponents ? compilerComponentConfigKey(checked) : undefined)
     : undefined;
   const invalidSource = typeof initial === 'string' ? undefined : { value: initial };

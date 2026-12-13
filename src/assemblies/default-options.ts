@@ -1,4 +1,5 @@
 import { MAX_LOCAL_HOST_COMPONENTS } from '../contracts/limits';
+import { readDocumentExpressionOption } from '../sdk/document-expressions';
 import { localFontAvailabilityKey } from '../contracts/font-aliases';
 import { embeddingKey } from '../local/configuration/embedding';
 import { LOCAL_HTML_FLAGS, LOCAL_RECOVERY_STRATEGY_VERSION } from '../local/configuration/options-core';
@@ -208,5 +209,10 @@ function compileOptionsKey(options: LocalCompileOptions | undefined, includeCapa
     }
   }
   const embedding = includeCapabilities && Object.hasOwn(options, 'embedding') ? embeddingKey(options.embedding) : '';
-  return `${flags}:${limitsKey}:${breaks}:${strict}${hostSignature}${configKey}${embedding}`;
+  const key = `${flags}:${limitsKey}:${breaks}:${strict}${hostSignature}${configKey}${embedding}`;
+  if (!Object.hasOwn(options, 'documentExpressions')) return key;
+  try {
+    const contract = readDocumentExpressionOption(options);
+    return contract ? key + ':document-expressions=' + contract.key : key;
+  } catch { return key + ':document-expressions=invalid'; }
 }

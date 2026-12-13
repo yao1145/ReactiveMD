@@ -1,4 +1,5 @@
 import type { ParsedLocal } from '../syntax/document-parser';
+import { lowerDocumentExpressions } from './document-expressions';
 import type { CheckpointNodeFacts } from '../syntax/syntax';
 import {
   LOCAL_SYNTAX_VERSION,
@@ -376,6 +377,8 @@ function compileParsedLocal(
     return reason && embeddingFallback(state, node, optionCheck.embedding, reason.code, reason.message, reason.details);
   });
   applyEmbedding(state, optionCheck.embedding);
+  const checkCalls = optionCheck.documentExpressions && lowerDocumentExpressions(state, optionCheck.documentExpressions);
+  if (optionCheck.documentExpressions && !checkCalls) return withRecoveries({ ok: false, diagnostics }, recoveries);
   const processAuthorNodes = parsed.hasAuthorOrDeclarations !== false;
   const capabilities = processAuthorNodes && parsed.hasAuthorContent !== false
     ? compileDocumentCapabilities(state, optionCheck.html, optionCheck.maxSyntaxNodes, optionCheck.embedding)
@@ -421,6 +424,13 @@ function compileParsedLocal(
     state.bindingKinds = state.graph.watch('writable', state.bindingKinds);
   }
 
+  if (checkCalls) {
+    checkCalls();
+    if (diagnostics.some(item => item.severity === 'error')) {
+      diagnostics.sort((a, b) => a.range.start - b.range.start || a.range.end - b.range.end);
+      return withRecoveries({ ok: false, diagnostics }, recoveries);
+    }
+  }
   validateExpressions(state, rejectAttribute, reportForNode, interpolations);
   state.graph?.sync('interpolation', state.expressionKinds);
   mark?.('expressionsMs');
@@ -492,6 +502,9 @@ function compileParsedLocal(
       ? { componentConfigKey: compilerComponentConfigKey(optionCheck) } : {}),
     syntaxVersion: LOCAL_SYNTAX_VERSION,
     ...(macroConfigKey ? { macroConfigKey } : {}),
+    ...(optionCheck.documentExpressions ? { documentExpressions: {
+      protocol: optionCheck.documentExpressions.protocol, key: optionCheck.documentExpressions.key,
+    } } : {}),
     ...(parsed.versionDeclaration ? { versionDeclaration: parsed.versionDeclaration } : {}),
     nodes,
     usedComponents: usedComponentNames ? Object.freeze([...usedComponentNames]) : collectUsedComponents(nodes),

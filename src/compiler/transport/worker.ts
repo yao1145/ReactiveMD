@@ -171,6 +171,8 @@ export type LocalCompileResponse =
       sourceRevision?: number;
       ok: true;
       result: LocalCompileResult;
+      /** Echoed for data-only document calls, even when source validation failed. */
+      documentExpressionKey?: string;
       duration: number;
       /** Echo of the request phase; omitted for legacy clients. */
       sourcePhase?: LocalSourcePhase;
@@ -438,6 +440,16 @@ function compileFailureDetail(error: unknown): string {
     : text;
 }
 
+const documentContractFailure = 'The compiler did not confirm the requested document expression contract';
+
+function documentContractMatches(options: LocalCompileOptions | undefined, result: LocalCompileResult): boolean {
+  if (!result.ok) return true;
+  const expected = options?.documentExpressions;
+  const actual = result.document?.documentExpressions;
+  return expected === undefined ? actual === undefined
+    : !!expected && actual?.key === expected.key && actual.protocol === expected.protocol;
+}
+
 export function compileFailureDiagnostic(error: unknown): Diagnostic {
   const detail = compileFailureDetail(error);
   return {
@@ -664,7 +676,7 @@ export class LocalCompileScheduler {
     const { traceId, sourceRevision } = job;
     const startedAt = now();
     const baseline = this.baseline;
-    const usePatch = job.sourcePhase === 'final'
+    const usePatch = job.sourcePhase === 'final' && !job.options?.documentExpressions
       && this.patchState === 'enabled'
       && baseline !== null
       && baseline.documentId === job.documentId
@@ -782,6 +794,9 @@ export class LocalCompileScheduler {
         : job.options === undefined
           ? fallbackCompile(job.source)
           : fallbackCompile(job.source, job.options);
+      if (!documentContractMatches(job.options, result)) {
+        result = failureResult(job, compileFailureDiagnostic(documentContractFailure));
+      }
     } catch (error) {
       result = failureResult(job, compileFailureDiagnostic(error));
     }
@@ -902,7 +917,11 @@ export class LocalCompileScheduler {
     let revision: number | undefined;
 
     if (response.ok) {
-      if (isPatchResponse(response)) {
+      const expected = job.options?.documentExpressions;
+      if (expected && (isPatchResponse(response) || response.documentExpressionKey !== expected.key)) {
+        this.baseline = null;
+        failure = documentContractFailure;
+      } else if (isPatchResponse(response)) {
         const patchStarted = now();
         const applied = this.applyResponsePatch(job, response);
         applyMs = safeDuration(now() - patchStarted);
@@ -914,6 +933,9 @@ export class LocalCompileScheduler {
         const full = response as Extract<LocalCompileResponse, { ok: true }>;
         if (!isCompileResult(full.result)) {
           failure = 'The compile worker returned an invalid result';
+        } else if (!documentContractMatches(job.options, full.result)) {
+          this.baseline = null;
+          failure = documentContractFailure;
         } else {
           result = full.result;
           revision = typeof full.revision === 'number' ? full.revision : undefined;

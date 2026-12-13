@@ -6,6 +6,7 @@ import { readLocalConfig } from '../../assemblies/default-config';
 export function portableCompileOptions(input?: LocalCompileOptions): LocalCompileOptions | undefined {
   if (input === undefined) return undefined;
   const check = readLocalCompileOptions(input);
+  if (check.ok && check.documentExpressions) throw new TypeError('Document expressions are not portable in this export format.');
   if (!check.ok) throw new TypeError(`Invalid portable compile options: ${check.message}`);
   const output: LocalCompileOptions = {
     enableCss: check.html.enableCss,

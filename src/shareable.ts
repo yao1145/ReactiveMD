@@ -325,6 +325,9 @@ body.reactive-md-export {
  * runtime code are trusted build artifacts; all metadata and JSON are escaped.
  */
 export function createShareableHtml(options: ShareableHtmlOptions): string {
+  if (options.compiled?.ok && options.compiled.document.documentExpressions) {
+    throw new TypeError('Document expressions are not supported by the HTML export format.');
+  }
   const targetId = options.targetId ?? 'reactive-md-document';
   if (!TARGET_ID.test(targetId)) {
     throw new TypeError('targetId must start with a letter and contain only letters, digits, underscores or hyphens.');

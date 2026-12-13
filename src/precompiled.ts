@@ -58,6 +58,7 @@ async function identity(source: string, options?: LocalCompileOptions) {
 
 function compatible(result: Success, options?: LocalCompileOptions): boolean {
   const doc = result.document;
+  if (doc.documentExpressions || options?.documentExpressions !== undefined) return false;
   const parsed = readLocalCompileOptions(options);
   if (!parsed.ok || result.status === 'partial'
     || (result.status !== undefined) !== (options?.sourcePhase === 'final')) return false;
@@ -75,6 +76,9 @@ function compatible(result: Success, options?: LocalCompileOptions): boolean {
 
 /** Write the successful final result with the exact options used to produce it. */
 export async function serializeLocalPrecompiled(result: Success, options?: LocalCompileOptions): Promise<string> {
+  if (options?.documentExpressions !== undefined || (result.ok && result.document.documentExpressions)) {
+    throw new TypeError('Document expressions are not supported by the precompiled format.');
+  }
   if (!result.ok || !compatible(result, options)) {
     throw new TypeError('Expected compatible final IR');
   }
@@ -94,6 +98,7 @@ export async function serializeLocalPrecompiled(result: Success, options?: Local
  */
 export async function readLocalPrecompiled(file: string, source: string, options?: LocalCompileOptions): Promise<LocalPrecompiledRead> {
   try {
+    if (options?.documentExpressions !== undefined) return { ok: false, reason: 'options' };
     const split = file.indexOf('\n');
     if (file.length > MAX_CHARS || split <= 0 || split > 2048) return { ok: false, reason: 'corrupt' };
     const header = JSON.parse(file.slice(0, split));

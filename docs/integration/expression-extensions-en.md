@@ -41,6 +41,48 @@ The frozen contract contains only structured-cloneable data. A receiver can call
 
 Ordinary `compileExpression`, document compilers, the compilation Worker, precompiled documents and offline exports do not register host functions. Keep callbacks out of configuration, Worker messages and IR. To display a result in a document, evaluate it in the host and pass the value through a declared external.
 
+## Declarative numeric functions in documents
+
+Use the separate `reactive-md-document-expressions/v1` protocol for `{{ subtotal(price + 1) }}` in a document. It accepts numeric expressions, never JavaScript handlers. The example renders 15, then 21 after setting the price to 6, then 28 after setting the rate to 4.
+
+```ts
+import { compileLocal } from 'reactive-md';
+import {
+  LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL,
+  negotiateLocalDocumentExpressions,
+} from 'reactive-md/sdk';
+
+const documentExpressions = negotiateLocalDocumentExpressions({
+  target: 'document',
+  protocols: [LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL],
+  sdkRange: '^0.7.0',
+  functions: [{
+    name: 'subtotal',
+    version: '1.0.0',
+    parameter: { name: 'amount', kind: 'number' },
+    dependencies: [{ name: 'rate', kind: 'number' }],
+    result: 'number',
+    body: 'amount * rate',
+  }],
+});
+const source = [
+  '<number bind="price" label="Price" initial="4">',
+  '<number bind="rate" label="Rate" initial="3">',
+  '',
+  'Total: {{ subtotal(price + 1) }}',
+].join('\n');
+const result = compileLocal(source, { documentExpressions });
+if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+```
+
+The SDK checks the shape, version and fingerprint. The shared V2/V3 compiler validates every body, even if unused. It lowers this call to `(price + 1) * rate` on a copy of the syntax tree and preserves the source and ranges. The published document carries the protocol and key, not handlers or a declaration table. Runtime, SSR and React use ordinary built-in expressions. Both `price` and `rate` are reactive dependencies; editor references point only at names actually present in the source.
+
+Only complete inline interpolations in strict, final documents are supported. Each function has one numeric parameter, evaluated exactly once before any fallible operation. Bodies and arguments support numbers, variables, arithmetic, remainder and a small list of math calls such as `round`, `min` and `abs`. Declare every other variable as a numeric dependency. Recursion, cross-calls, conditionals, short-circuit operators, arrays, attribute calls, and calls in `const` or `computed` are unsupported. Limits: 8 functions per contract, 8 extra dependencies and 256 body characters per function, 4,096 calls per document and 256 Ki UTF-16 code units of cumulative expansion growth.
+
+An exact source hit also requires the same contract key. Edited documents recompile; Workers exchange full documents and confirm the key. Unconfirmed replies from older Workers are rejected. Streaming, custom embedding policies, precompiled restoration, static and offline exports are unsupported. Standalone handlers cannot register through this protocol.
+
+CLI support is lint-only: write `JSON.stringify(documentExpressions)` to a UTF-8 file (at most 64 KiB) and run `reactive-md lint --document-expressions contract.json article.md`. Run `node scripts/verify-document-expressions.mjs --browser` for the CLI, real Workers, SSR hydration and three browser engines.
+
 ## Verification
 
 ```sh
