@@ -223,6 +223,18 @@ export function inferAst(ast: Ast, env: Record<string, LocalValueKind>): LocalVa
       }
       return unified;
     }
+    case 'extension': {
+      const { parameters, dependencies, result, name } = ast.fn.signature;
+      for (const [index, arg] of ast.args.entries()) {
+        requireKind(inferAst(arg, env), parameters[index], arg.start,
+          `Function ${name} argument ${index + 1} requires ${parameters[index]}`);
+      }
+      for (const dep of dependencies) {
+        const actual = inferAst({ kind: 'reference', name: dep.name, start: ast.start }, env);
+        requireKind(actual, dep.kind, ast.start, `Function ${name} dependency ${dep.name} requires ${dep.kind}`);
+      }
+      return result;
+    }
     case 'call': {
       if (ast.name === 'filter' || ast.name === 'map' || ast.name === 'sortBy') {
         return inferTransform(ast, env);

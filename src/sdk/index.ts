@@ -9,4 +9,8 @@ export type { LocalAssemblyIdentity } from './assembly';
 export * from './props';
 export * from './theme';
 export * from './font';
+export {
+  LOCAL_EXPRESSION_EXTENSIONS_PROTOCOL, negotiateLocalExpressionExtensions,
+  type LocalExpressionExtensionContract, type LocalExpressionExtensionOffer, type LocalExpressionFunction,
+} from './expression-extensions';
 export { LOCAL_STYLE_CONTRACT, LOCAL_STYLE_LAYERS, LOCAL_THEME_STYLE_LAYER, LOCAL_STYLE_LAYER_ORDER } from '../themes/contract';

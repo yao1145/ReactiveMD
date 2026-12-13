@@ -15,6 +15,8 @@ SDK 把组件声明、实例配置、React 实现和主题资源分开。声明�
 
 便捷定义、createReactHost、Vite 适配和配置错接诊断见[完整开发契约](../development/component-development-reference-ch.md)，首次使用从[五分钟入门](../development/component-development-ch.md)开始。
 
+源码候选包中的[独立表达式扩展](expression-extensions-ch.md)单独协商函数签名与依赖，不向文档编译器注册宿主代码。
+
 ## 定义与装配
 
 组件声明从 `reactive-md/sdk` 导入，React 实现从 `reactive-md/react` 导入：

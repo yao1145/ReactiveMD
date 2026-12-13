@@ -5,6 +5,7 @@ import { Parser } from './syntax';
 import { evalAst } from './evaluation';
 import { inferAst } from './inference';
 import type { TransformStage } from './transform-budget';
+import type { InstalledExpressionFunction } from './extensions';
 
 export interface LocalExpression {
   readonly source: string;
@@ -37,16 +38,23 @@ export function expressionDependencyOffset(expression: LocalExpression, name: st
 }
 
 export function compileExpression(source: string): LocalExpression {
+  return compileWithFunctions(source);
+}
+
+/** An opt-in host never reads or populates the built-in source-only cache. */
+export function compileWithFunctions(
+  source: string, functions?: ReadonlyMap<string, InstalledExpressionFunction>,
+): LocalExpression {
   if (typeof source !== 'string') {
     throw new LocalExpressionError('expression-syntax', 'Expression must be a string.', 0);
   }
   if (source.length > MAX_EXPRESSION_LENGTH) {
     throw new LocalExpressionError('expression-budget', `Expression exceeds the ${MAX_EXPRESSION_LENGTH}-character limit.`, 0);
   }
-  const cached = compilationCache.get(source);
+  const cached = functions ? undefined : compilationCache.get(source);
   if (cached) return cached;
 
-  const parser = new Parser(source);
+  const parser = new Parser(source, undefined, functions);
   const ast = parser.parse();
   const dependencies = [...parser.dependencies];
   const expression: LocalExpression = Object.freeze({
@@ -60,11 +68,15 @@ export function compileExpression(source: string): LocalExpression {
     },
   });
 
+  dependencyOffsetTable.set(expression, parser.dependencyOffsets);
+  if (functions) {
+    Object.freeze(dependencies);
+    return expression;
+  }
   if (compilationCache.size >= CACHE_LIMIT) {
     const oldest = compilationCache.keys().next().value;
     if (oldest !== undefined) compilationCache.delete(oldest);
   }
-  dependencyOffsetTable.set(expression, parser.dependencyOffsets);
   compilationCache.set(source, expression);
   return expression;
 }

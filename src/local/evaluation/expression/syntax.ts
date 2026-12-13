@@ -14,6 +14,7 @@ import {
   type DatasetFunctionName,
 } from './values';
 import type { LocalValue } from '../../types';
+import type { InstalledExpressionFunction } from './extensions';
 import { datasetSymbol, MACRO_SYMBOL_PATTERN } from './internal-names';
 
 type TokenKind = 'number' | 'string' | 'ident' | 'punct' | 'eof';
@@ -179,6 +180,7 @@ export type Ast =
   | { kind: 'conditional'; test: Ast; consequent: Ast; alternate: Ast; start: number }
   | { kind: 'array'; elements: Ast[]; start: number }
   | { kind: 'index'; target: Ast; index: Ast; start: number }
+  | { kind: 'extension'; fn: InstalledExpressionFunction; args: Ast[]; start: number }
   | { kind: 'call'; name: BuiltinName; args: Ast[]; start: number };
 
 const ARITY: Readonly<Record<BuiltinName, readonly [number, number]>> = {
@@ -223,6 +225,7 @@ function astDepth(ast: Ast): number {
         stack.push({ node: node.consequent, depth: depth + 1 });
         stack.push({ node: node.alternate, depth: depth + 1 });
         break;
+      case 'extension':
       case 'call':
         for (const arg of node.args) stack.push({ node: arg, depth: depth + 1 });
         break;
@@ -254,6 +257,7 @@ export class Parser {
   constructor(
     source: string,
     private readonly onFreeReference?: (name: string, offset: number, inIterationScope: boolean) => void,
+    private readonly functions?: ReadonlyMap<string, InstalledExpressionFunction>,
   ) {
     this.tokens = lex(source);
   }
@@ -542,7 +546,17 @@ export class Parser {
       const name = token.value;
       if (this.isPunct('(')) {
         if (!BUILTIN_SET.has(name)) {
-          throw new LocalExpressionError('expression-unknown-function', `Unknown function "${name}".`, token.start);
+          const fn = this.functions?.get(name);
+          if (!fn) throw new LocalExpressionError('expression-unknown-function', `Unknown function "${name}".`, token.start);
+          this.next();
+          const args = this.parseArguments(depth);
+          this.expect(')');
+          const count = fn.signature.parameters.length;
+          if (args.length !== count) {
+            throw new LocalExpressionError('expression-arity', `Function ${name} expects ${count} arguments.`, token.start);
+          }
+          for (const dependency of fn.signature.dependencies) this.trackReference(dependency.name, token.start);
+          return this.node({ kind: 'extension', fn, args, start: token.start }, depth, token.start);
         }
         this.next();
         const args = isDatasetFunction(name) ? this.parseDatasetArguments(name, depth)

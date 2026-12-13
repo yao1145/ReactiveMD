@@ -23,6 +23,7 @@ export type { LocalRuntimeLease, LocalRuntimePool, LocalRuntimePoolOptions } fro
 export type { LocalEmbeddingOptions, LocalFallbackInfo } from './types';
 export type {LocalRuntimeUpdateOptions,LocalRuntimeDocumentUpdate} from './runtime/runtime';
 export { compileExpression, LocalExpressionError } from './evaluation/expression/compile';
+export { createLocalExpressionHost, type LocalExpressionHandler, type LocalExpressionHost } from './evaluation/expression/host';
 export { compileLatex, compilePlotFormula, implicitGridSize, plotFormulaKind } from './evaluation/math/latex';
 export { sampleImplicit, sampleParametric, samplePlot, samplePolar } from './evaluation/math/sample';
 export type { CompiledPlotFormula, PlotFormulaKind, PlotPoint, PlotSample } from './evaluation/math/latex';

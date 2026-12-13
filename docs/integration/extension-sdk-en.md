@@ -15,6 +15,8 @@ Component manifests and instance configuration are plain data. React implementat
 
 See the [development contract](../development/component-development-reference-en.md) for convenience packages, createReactHost, Vite integration and configuration diagnostics, or start with the [five-minute guide](../development/component-development-en.md).
 
+Source-built candidates support [standalone expression extensions](expression-extensions-en.md), which negotiate function signatures and dependencies without registering host code in the document compiler.
+
 ## Define and register a component
 
 ```tsx

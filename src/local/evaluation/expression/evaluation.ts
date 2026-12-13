@@ -13,7 +13,7 @@ import {
 import { MAX_LOCAL_VALUE_CHARACTERS } from '../../../contracts/limits';
 import { datasetName, isMacroArgument } from './internal-names';
 import type { TransformStage } from './transform-budget';
-import type { LocalValue } from '../../types';
+import type { LocalValue, LocalValueKind } from '../../types';
 import {
   formatCurrency,
   formatNumber,
@@ -575,6 +575,22 @@ export function evalAst(
   );
 }
 
+// checkValue has already bounded and verified array homogeneity. Keep both
+// the caller's arrays and the host's returned arrays out of the other side.
+function functionValue(value: LocalValue, kind: LocalValueKind, name: string, offset: number): LocalValue {
+  if (Array.isArray(value)) {
+    if (kind !== 'array' && kind !== 'number-array'
+      || value.length && typeof value[0] !== (kind === 'number-array' ? 'number' : 'string')) {
+      fail(`Function ${name} expected ${kind}.`, offset, 'expression-type');
+    }
+    const copy = value.slice();
+    Object.freeze(copy);
+    return copy;
+  }
+  if (literalKind(value) !== kind) fail(`Function ${name} expected ${kind}.`, offset, 'expression-type');
+  return value;
+}
+
 function evalNode(
   ast: Ast,
   env: Record<string, LocalValue>,
@@ -720,6 +736,28 @@ function evalNode(
       }
       if (index < 0 || index >= target.length) return null;
       return target[index];
+    }
+    case 'extension': {
+      const { signature, handler } = ast.fn;
+      const { name, parameters, dependencies, result } = signature;
+      if (!handler) fail(`Function ${name} has no host implementation.`, ast.start, 'expression-unavailable');
+      const args = ast.args.map((arg, i) =>
+        functionValue(evalNode(arg, env, budget, depth + 1), parameters[i], name, arg.start));
+      const declared: Record<string, LocalValue> = Object.create(null);
+      for (const dep of dependencies) {
+        if (++budget.steps > MAX_EVAL_STEPS) fail('Expression evaluation exceeded the step limit.', ast.start, 'expression-budget');
+        declared[dep.name] = functionValue(readVariable(env, dep.name, ast.start, budget), dep.kind, name, ast.start);
+      }
+      let returned: unknown;
+      try {
+        returned = handler(Object.freeze(args), Object.freeze(declared));
+      } catch {
+        fail(`Host function ${name} failed.`, ast.start, 'expression-function');
+      }
+      const checked = checkValue(returned, name, ast.start);
+      if (typeof checked === 'string') chargeTransformWork(budget, checked.length, ast.start);
+      else if (Array.isArray(checked) && budget.active) chargeValueScan(budget, checked, ast.start);
+      return functionValue(checked, result, name, ast.start);
     }
     case 'call': {
       if (isDatasetFunction(ast.name)) {
