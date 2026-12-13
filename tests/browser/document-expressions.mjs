@@ -1,7 +1,7 @@
-import { createElement, useEffect } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { createLocalRuntime, LocalCompileScheduler } from 'reactive-md';
-import { LocalDocumentView } from 'reactive-md/react';
+import { LocalDocumentView, LocalReactiveDocument } from 'reactive-md/react';
 
 const { source, options, changed } = window.fixture;
 const original = document.querySelector('.local-interpolation');
@@ -45,4 +45,32 @@ async function hydrate() {
   } finally { scheduler.dispose(); }
 }
 
-hydrate().catch(problem);
+// With the same source, multiplying produces two "Total 15" headings.
+// Adding produces "Total 8" and "Total 15": the link must switch owners.
+function hydrateHeadings() {
+  const first = document.querySelector('article h1');
+  function HeadingChanges() {
+    const [revision, setRevision] = useState(0);
+    const alternate = revision % 2;
+    useEffect(() => {
+      const headings = document.querySelectorAll('article h1');
+      const value = document.querySelector('.local-interpolation')?.textContent;
+      const link = document.querySelector('article a')?.getAttribute('href');
+      if (!revision && first !== headings[0]) return problem('Replaced the SSR heading');
+      if (headings.length !== 2 || value !== (alternate ? '8' : '15')
+        || !headings[0].id.endsWith('-total-' + value) || headings[0].id === headings[1].id
+        || link !== '#' + headings[alternate].id) return problem('Stale heading target at revision ' + revision);
+      if (revision < 20) setRevision(revision + 1);
+      else window.ready = true;
+    }, [revision, alternate]);
+    return createElement(LocalReactiveDocument, {
+      source: window.fixture.headingSource, compilerBackend: 'v3', compileOptions: alternate ? changed : options,
+    });
+  }
+  hydrateRoot(document.querySelector('#root'), createElement(HeadingChanges), {
+    onRecoverableError: problem, onUncaughtError: problem,
+  });
+}
+
+if (location.pathname === '/headings') hydrateHeadings();
+else hydrate().catch(problem);

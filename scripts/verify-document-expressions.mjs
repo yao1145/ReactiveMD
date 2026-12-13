@@ -13,7 +13,7 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { compileLocal, createLocalRuntime, createLocalStateFile, serializeLocalPrecompiled, startLocalCompileWorker } from 'reactive-md';
 import { createLocalExportPlan, createLocalShareableHtml } from 'reactive-md/export';
-import { LocalDocumentView } from 'reactive-md/react';
+import { LocalDocumentView, LocalReactiveDocument } from 'reactive-md/react';
 import { getDefaultLocalConfig, LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL, negotiateLocalDocumentExpressions } from 'reactive-md/sdk';
 
 const source = '<number bind="price" label="Price" initial="4">\n<number bind="rate" label="Rate" initial="3">\n\nTotal: {{ subtotal(price + 1) }}';
@@ -92,10 +92,15 @@ async function verifyBrowser(markup) {
   }
   const worker = await bundle('compiler-v3-default-worker');
   const pageScript = await bundle('document-expressions');
+  const headingSource = source.replace('Total: ', '# Total ') + '\n\n[Jump](#total-15)\n\n# Total 15';
+  const headingMarkup = renderToString(createElement(LocalReactiveDocument, {
+    source: headingSource, compilerBackend: 'v3', compileOptions: options,
+  }));
   const server = createServer((req, res) => {
-    if (req.url === '/') {
+    if (req.url === '/' || req.url === '/headings') {
+      const body = req.url === '/' ? markup : headingMarkup;
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end('<!doctype html><div id="root">' + markup + '</div><script type="module" src="/page.js"></script>');
+      res.end('<!doctype html><meta charset="utf-8"><div id="root">' + body + '</div><script type="module" src="/page.js"></script>');
     } else if (req.url === '/page.js' || req.url === '/worker.js') {
       res.setHeader('Content-Type', 'text/javascript');
       res.end(req.url === '/page.js' ? pageScript : worker);
@@ -113,7 +118,7 @@ async function verifyBrowser(markup) {
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-        await page.addInitScript(input => { window.fixture = input; }, { source, options, changed });
+        await page.addInitScript(input => { window.fixture = input; }, { source, options, changed, headingSource });
         await page.goto('http://127.0.0.1:' + server.address().port);
         await page.waitForFunction(() => window.ready || window.problem, undefined, { timeout: 12000 });
         assert.equal(await page.evaluate(() => window.problem), undefined);
@@ -130,6 +135,11 @@ async function verifyBrowser(markup) {
         assert.equal(await page.evaluate(() => window.problem), undefined);
         assert.deepEqual(errors, []);
         console.log('PASS', name, 'SSR hydration, Worker scope change and live price/rate updates (15 → 21 → 28)');
+        await page.goto('http://127.0.0.1:' + server.address().port + '/headings');
+        await page.waitForFunction(() => window.ready || window.problem, undefined, { timeout: 12000 });
+        assert.equal(await page.evaluate(() => window.problem), undefined);
+        assert.deepEqual(errors, []);
+        console.log('PASS', name, '20 same-source contract switches, SSR heading identity and duplicate fragment targets');
       } finally { await browser.close(); }
     }
   } finally { server.close(); }
