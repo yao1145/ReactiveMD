@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -46,7 +46,9 @@ function snapshot(index, name) {
   const commit = rev('HEAD^{commit}');
   const tree = rev(commit + '^{tree}');
   const archive = join(out, name + '.tar');
-  run('git', ['archive', '--format=tar', '--output=' + archive, tree], root);
+  // A Windows checkout can use CRLF; npm rewrites a CRLF shebang on install.
+  // Archive canonical LF so that the CLI also matches its packed bytes.
+  run('git', ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf', 'archive', '--format=tar', '--output=' + archive, tree], root);
   const dir = join(out, name);
   mkdirSync(dir);
   run('tar', ['-xf', archive, '-C', dir]);
@@ -56,16 +58,53 @@ function snapshot(index, name) {
 const engine = snapshot(0, 'ReactiveMD');
 const editor = snapshot(1, 'ReactiveMD-Editor');
 const demo = snapshot(2, 'ReactiveMD-Demo');
-const tools = { node: process.version, npm: npm(engine, ['--version'], 'npm').trim() };
-write(join(out, 'inputs.json'), { refs, tools, prepare });
-
+if (!prepare) {
+  const source = file => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(source(new URL(import.meta.url)),
+    source(join(engine, 'scripts/verify-release-matrix.mjs')), 'Use the runner from the committed engine candidate');
+}
+const tools = { platform: process.platform, arch: process.arch, node: process.version, npm: npm(engine, ['--version'], 'npm').trim() };
+if (!prepare) tools.rustc = run('rustc', ['--version'], engine).toString().trim();
 const strict = ['--strict-peer-deps', '--no-legacy-peer-deps', '--no-force'];
+const installCommand = ['npm', 'ci', ...strict].join(' ');
+write(join(out, 'inputs.json'), { refs, tools, prepare, installCommand });
+
 function install(dir, step, { lock = false, production = false } = {}) {
   if (lock) npm(dir, ['install', '--package-lock-only', '--ignore-scripts', ...strict], step + '-lock');
   const before = sha(readFileSync(join(dir, 'package-lock.json')));
   npm(dir, ['ci', ...strict, ...(production ? ['--omit=dev', '--ignore-scripts'] : [])], step + '-ci');
   assert.equal(sha(readFileSync(join(dir, 'package-lock.json'))), before, step + ': ci changed lock');
   npm(dir, ['ls', '--all'], step + '-ls');
+}
+
+// Verify every installed file, including lazy chunks, declarations, CSS,
+// notices and the CLI. Only extract tarballs just produced by npm pack.
+const inventories = new Map();
+function rememberInventory(pkg, file) {
+  const unpacked = join(out, 'unpacked', pkg.name);
+  mkdirSync(unpacked, { recursive: true });
+  for (const { path } of pkg.files) {
+    assert.ok(!path.startsWith('/') && !path.includes('\\') && !path.includes(':')
+      && !path.split('/').includes('..'), 'Unexpected packed path: ' + path);
+  }
+  run('tar', ['-xzf', file, '-C', unpacked]);
+  inventories.set(pkg.name, pkg.files.map(({ path }) =>
+    [path, sha(readFileSync(join(unpacked, 'package', path)))]));
+}
+const payloads = [];
+function verifyPayloads(dir, items) {
+  for (const { name } of items) {
+    const entries = inventories.get(name);
+    assert.ok(entries.length);
+    for (const [path, digest] of entries) {
+      const file = join(dir, 'node_modules', name, path);
+      assert.ok(lstatSync(file).isFile(), 'Expected a regular file: ' + file);
+      assert.equal(sha(readFileSync(file)), digest, 'Installed bytes changed: ' + file);
+    }
+    payloads.push({ consumer: basename(dir), name, files: entries.length,
+      inventorySha256: sha(JSON.stringify(entries)) });
+  }
+  write(join(out, 'payloads.json'), payloads);
 }
 function pack(dir, name, notices = false) {
   if (notices) {
@@ -84,6 +123,7 @@ function pack(dir, name, notices = false) {
   const file = join(out, pkg.filename);
   const bytes = readFileSync(file);
   assert.equal(pkg.integrity, 'sha512-' + createHash('sha512').update(bytes).digest('base64'));
+  rememberInventory(pkg, file);
   const sha256 = sha(bytes);
   return { name, version: pkg.version, file, sha256, integrity: pkg.integrity,
     vendor: 'vendor/' + name + '-' + pkg.version + '-' + sha256.slice(0, 12) + '.tgz' };
@@ -134,6 +174,8 @@ const fixtures = ['game-2048-package', 'tetris-package', 'sci-fi-theme'].map(exa
 });
 pins(demo, 'devDependencies', fixtures);
 install(demo, 'demo', { lock: prepare });
+verifyPayloads(editor, [enginePkg]);
+verifyPayloads(demo, [enginePkg, editorPkg, ...fixtures]);
 const gate = join(engine, 'scripts', 'verify-consumer-candidates.mjs');
 const report = JSON.parse(check(engine, process.execPath,
   [gate, enginePkg.file, editorPkg.file, editor, demo], 'consumer-gate'));
@@ -144,6 +186,9 @@ write(join(out, 'pins.json'), artifacts);
 
 if (!prepare) {
   task(engine, 'compatibility:verify');
+  env.PLAYWRIGHT_CHANNEL = 'chromium';
+  for (const name of ['test:streaming:browser', 'test:static-embed:browser', 'test:preset-scaffold']) task(engine, name);
+  delete env.PLAYWRIGHT_CHANNEL;
   const production = join(out, 'production');
   mkdirSync(production);
   const { react, 'react-dom': reactDOM } = read(join(engine, 'package.json')).devDependencies;
@@ -152,6 +197,7 @@ if (!prepare) {
     'reactive-md': 'file:' + basename(enginePkg.file), react, 'react-dom': reactDOM,
   } });
   install(production, 'production', { lock: true, production: true });
+  verifyPayloads(production, [enginePkg]);
   const cli = join(production, 'node_modules/reactive-md/bin/reactive-md.mjs');
   assert.equal(check(production, process.execPath, [cli, '--version'], 'installed-cli').trim(), enginePkg.version);
   check(engine, process.execPath, ['scripts/verify-packed-plots.mjs', production], 'installed-plots');
@@ -178,6 +224,6 @@ if (!prepare) {
     check(harness, process.execPath, ['scripts/verify-v2-hydration-browser.mjs'], 'installed-hydration-' + browser);
   }
 }
-const result = { mode: prepare ? 'staged-only' : 'verified', refs, tools, artifacts, passed, evidence: out };
+const result = { mode: prepare ? 'staged-only' : 'verified', refs, tools, installCommand, artifacts, payloads, passed, evidence: out };
 write(join(out, 'result.json'), result);
 console.log(result.mode, out);

@@ -28,7 +28,9 @@ function candidate(file, name, version, entries) {
   for (const entry of entries) {
     const value = manifest.exports[entry];
     const path = typeof value === 'string' ? value : value?.import;
-    assert.ok(typeof path === 'string' && /^\.\/(?:dist(?:-library)?|src)\/[\w./-]+$/.test(path)
+    const entryPath = name === 'reactive-md-sci-fi-theme' || entry === './styles.css'
+      ? /^\.\/src\/[\w./-]+$/ : /^\.\/dist(?:-library)?\/[\w./-]+$/;
+    assert.ok(typeof path === 'string' && entryPath.test(path)
       && !path.split('/').includes('..'), name + ' missing entry: ' + entry);
     files.set(path, sha256(unpack(file, path.slice(2))));
   }
