@@ -26,6 +26,15 @@ function tamper(file: string, mutate: (result: Extract<LocalCompileResult, {ok: 
 }
 
 describe('portable numeric declarations', () => {
+  it('rejects stale cached values for a numeric constant', async () => {
+    const text = '<const name="base" value="{{ 200 }}">\n<const name="quote" value="{{ discount(base, 15) }}">';
+    const result = compileLocal(text, options);
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    const file = await serializeLocalPrecompiled(result, options);
+    const changed = tamper(file, ({ document }) => { document.computations!.quote.value = 185; });
+    expect(await readLocalPrecompiled(changed, text, options)).toEqual({ ok: false, reason: 'corrupt' });
+  });
+
   it('requires exact lowering and complete read sets even with a matching transport checksum', async () => {
     const file = await serializeLocalPrecompiled(compiled, options);
     expect(await readLocalPrecompiled(file, source, structuredClone(options))).toStrictEqual({ ok: true, result: compiled });

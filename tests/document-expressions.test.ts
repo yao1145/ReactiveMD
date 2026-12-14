@@ -64,6 +64,8 @@ describe('declarative document expression protocol', () => {
     expect(doc.documentExpressions).toEqual({ protocol, key: options.documentExpressions.key });
     expect(doc.dependencies?.[node.id]).toEqual(['price', 'rate']);
     expect(node.value).toBe('(price + 1) * rate');
+    const spaced = compileLocal(source.replace('subtotal(price + 1)', 'subtotal( price + 1 )'), options);
+    expect(spaced.ok && spaced.document.nodes.at(-1)!.children!.at(-1)!.value).toBe('( price + 1 ) * rate');
     expect(JSON.stringify(doc)).not.toContain(signature.body);
     const runtime = createLocalRuntime(doc);
     expect(runtime.evaluate(node.value!)).toBe(15);

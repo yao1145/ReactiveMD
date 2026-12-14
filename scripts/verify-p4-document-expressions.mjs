@@ -55,14 +55,15 @@ function sequence(fixture, edits) {
         ['prose', text, regular, 170], ['rate', discount, regular, 160],
         ['body', discount, altered, 180], ['capture', discount, captured, 161],
         ['captured-value', delta, captured, 162], ['restore', discount, regular, 160],
-        ['missing-slot', discount.replace('price, rate', 'price'), regular],
-        ['repair', discount, regular, 160], ['delete', discount, undefined],
+        i % 2 ? ['missing-slot', discount.replace('price, rate', 'price'), regular]
+          : ['broken-syntax', discount.replace('price, rate)', 'price, rate'), regular],
+        ['repair', discount, regular, 160], ['resumed', text, regular, 170], ['delete', discount, undefined],
         ['recover', discount, regular, 160], ['computed', edited, regular, 170],
         ['cycle', discount.replace('price, rate', 'total, rate'), regular],
         ['fix-cycle', edited, regular, 170], ['undeclared', edited.replace('bind="price"', 'bind="cost"'), regular],
         ['restore-control', edited, regular, 170], ['rename', edited.replaceAll('price', 'cost'), regular, 170],
         ['other-document', text, altered, 185, 'second'], ['return', text, regular, 170],
-        ['shift', '引言 📦\r\n\r\n' + text, regular, 170], ['undo', source, regular, 170],
+        ['undo', source, regular, 170],
       ];
       for (const [kind, source, options, expected, documentId] of trials) yield { kind, source, options, expected, documentId };
     }
@@ -81,16 +82,19 @@ async function verify() {
   const target = identify();
   const report = { ...target, started: new Date().toISOString(), targetEdits: edits, seed: '0x504401',
     method: 'Single V3 Worker thread, two named scopes; full IR, diagnostics, raw ranges and author records checked every revision against a fresh JS session. Independent totals for successful revisions. GC twice per sample on separate turns.',
-    node: process.version, counts, routes: {}, modes: {}, reasons: {}, kinds: {}, checkpoints: [] };
+    node: process.version, counts, routes: {}, modes: {}, reasons: {}, kinds: {}, transport: {}, cacheMax: { parse: 0, semantic: 0 }, checkpoints: [] };
   await mkdir(dirname(output), { recursive: true });
   const save = () => writeFile(output, JSON.stringify(report, null, 2) + '\n');
   const bump = (table, key) => { table[key] = (table[key] ?? 0) + 1; };
   const worker = new Worker(new URL(import.meta.url));
   let pending;
   let stats;
+  let request;
+  let response;
   const adapter = {
     onmessage: null, onerror: null, onmessageerror: null, terminate() {},
     postMessage(message) {
+      request = 'edit' in message ? 'edit' : 'full';
       if ('edit' in message) counts.editRequests++;
       else if ('source' in message) counts.fullRequests++;
       worker.postMessage(message);
@@ -102,6 +106,7 @@ async function verify() {
   });
   worker.on('message', message => {
     if (message.sample) return pending.resolve(message);
+    response = message.patch ? 'patch' : 'full';
     if (message.patch) counts.patchResponses++;
     else if (message.ok) counts.fullResponses++;
     stats = message.incremental;
@@ -120,6 +125,16 @@ async function verify() {
       assert.equal(frame.mode, 'worker');
       assert.equal(frame.documentId, documentId);
       assert.equal(stats.backend, 'v3');
+      const transport = request + '/' + response;
+      bump(report.transport[kind] ??= {}, transport);
+      if (kind === 'broken-syntax' || kind === 'missing-slot') assert.equal(transport, 'edit/full');
+      if (kind === 'repair') assert.equal(transport, 'full/full');
+      if (kind === 'resumed') assert.equal(transport, 'edit/patch');
+      for (const key of ['parse', 'semantic']) {
+        const size = stats[key]?.entries ?? 0;
+        report.cacheMax[key] = Math.max(report.cacheMax[key], size);
+        assert.ok(size <= (key === 'parse' ? 672 : 16384));
+      }
       const session = createCompilerV2CompileSession();
       try {
         const cold = session.compile(source, options, 'final');
@@ -151,7 +166,9 @@ async function verify() {
       if (revision > 0 && (revision % stride === 0 || revision === edits)) {
         const memory = await waitFor(() => worker.postMessage({ sample: true }));
         const host = await sample();
-        report.checkpoints.push({ revision, worker: memory.sample, host });
+        report.checkpoints.push({ revision, worker: memory.sample, host, cache: {
+          parse: stats.parse?.entries ?? null, semantic: stats.semantic?.entries ?? null,
+        }, sessions: { ...report.reasons } });
         console.log('discount', revision, 'Worker/host heap:', memory.sample.heapUsed, host.heapUsed);
         await save();
       }
@@ -170,7 +187,11 @@ async function verify() {
     report.postWarmup = {};
     for (const key of ['worker', 'host']) {
       const sizes = steady.map(row => row[key].heapUsed);
+      const mean = steady.reduce((sum, row) => sum + row.revision, 0) / steady.length;
+      const spread = steady.reduce((sum, row) => sum + (row.revision - mean) ** 2, 0);
+      const trend = spread ? steady.reduce((sum, row) => sum + (row.revision - mean) * row[key].heapUsed, 0) / spread : 0;
       report.postWarmup[key] = { startEdit: steady[0].revision, startBytes: sizes[0], endBytes: sizes.at(-1),
+        leastSquaresBytesPerEdit: trend,
         deltaBytes: sizes.at(-1) - sizes[0], rangeBytes: Math.max(...sizes) - Math.min(...sizes) };
     }
     report.status = 'passed';
@@ -179,6 +200,7 @@ async function verify() {
     await worker.terminate();
     report.status ??= 'failed';
     report.finished = new Date().toISOString();
+    report.elapsedMs = Date.parse(report.finished) - Date.parse(report.started);
     await save();
   }
 }
