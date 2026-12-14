@@ -105,13 +105,13 @@ export function useComponentState<T>(
 
   if (lease.key !== handle.key || lease.component !== handle.component
     || lease.componentVersion !== handle.componentVersion || lease.duplicate !== handle.duplicate
-    || lease.version !== version) {
+    || !Object.is(lease.version, version)) {
     // React discards this render and immediately retries with the new owner.
     setState(restore(handle, options));
   }
 
   const emit = useCallback((event: LocalComponentStateEvent) => {
-    try { callbacks.current.trace?.(event); } catch { /* Debugging cannot block rendering. */ }
+    try { callbacks.current.trace?.(Object.freeze(event)); } catch { /* Debugging cannot block rendering. */ }
   }, []);
 
   useEffect(() => {
