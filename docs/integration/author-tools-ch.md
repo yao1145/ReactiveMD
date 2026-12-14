@@ -2,7 +2,7 @@
 
 **中文** · [English](author-tools-en.md)
 
-安装 `reactive-md@0.10.1` 即可使用 CLI 和不依赖 React 的 `reactive-md/authoring` 入口。从本仓库开发时，先构建语言包：
+`reactive-md` 提供 CLI 和不依赖 React 的 `reactive-md/authoring` 入口。下文的函数接口需要 P4 候选包。从本仓库开发时，先构建语言包：
 
 ```sh
 npm ci
@@ -54,6 +54,40 @@ const formatted = formatLocalSource(renamed.source, compileOptions);
 raw 正文容器（`structure.rule: 'raw-body'`，或声明 `body: 'raw'` 的宿主 schema）对分析不透明：正文区间内不产生标签、属性、插值、绑定、注释或补全 token，重命名与格式化也不会改动正文。由 manifest 生成的 catalog 条目和 `createLocalAuthoringLookup` 的标签数据提供 `bodyKind: 'markdown' | 'raw'`；旧版宿主 schema 只出现在标签 authoring 中，不生成 catalog 条目。未提供 `authoring.insertText` 时，raw 条目得到可编译的 `<name>\n\n</name>` 模板；正文必填时使用一行字面 `…` 占位。编辑器负责自己的 raw 文本编辑模式，引擎保证不透明区间和元数据。
 
 重命名修改生效的绑定声明、表达式引用和绘图参数，保留普通文字与展示公式。绘图参数在重命名后写为 `\mathrm{newName}`。非法名称和名称冲突会抛出错误。格式化整理已识别组件标签内的空白，保留 Markdown 排版、引号内容、公式、代码与降级区域的源码。编辑器应持续保存原始文档。
+
+## 函数签名与快速修复
+
+作者分析与预览使用同一份文档函数声明。下面的例子缺少最后一个参数，诊断指向右括号。源码里只有一个名为 `rate` 的绑定，快速修复建议在右括号前插入它。
+
+```js
+import {
+  negotiateLocalDocumentExpressions, LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2,
+} from 'reactive-md/sdk';
+import {
+  analyzeLocalSource, localSignatureAt, localQuickFixForDiagnostic,
+} from 'reactive-md/authoring';
+
+const documentExpressions = negotiateLocalDocumentExpressions({
+  target: 'document', protocols: [LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2],
+  sdkRange: '^0.7.0',
+  functions: [{
+    name: 'discount', version: '1.0.0', result: 'number', dependencies: [],
+    parameters: [{ name: 'price', kind: 'number' }, { name: 'rate', kind: 'number' }],
+    body: 'price * (1 - rate / 100)',
+  }],
+});
+const source = '<number bind="rate" label="Rate" initial="15">\r\n\r\n🧾 {{ discount(200) }}';
+const analysis = analyzeLocalSource(source, { documentExpressions });
+const signature = localSignatureAt(analysis, source.indexOf('200'));
+const fix = localQuickFixForDiagnostic(source, analysis, analysis.diagnostics[0]);
+console.log(signature.activeParameter, fix.text); // 0, ", rate"
+```
+
+`analysis.functions` 列出宿主函数的名称、签名、版本、协议、显式依赖和按源码位置排序的调用点。移动光标时，`localSignatureAt` 返回声明 `declaration`、调用点 `call` 和从 0 开始的当前参数序号 `activeParameter`。光标在函数名上时序号为 `null`，在调用外时整个结果为 `undefined`。调用与参数范围均为原始文本中的 UTF-16 半开区间。补全项的可选字段 `cursorOffset` 表示光标在插入文本 `insertText` 内的位置，可用来将光标放进括号。
+
+v1 协议仅支持行内调用，v2 还支持 `computed` 和 `const` 的值。用 `analysis.bindings` 定位声明和引用。宿主捕获的依赖没有对应的源码引用；重命名前请先更新宿主声明。
+
+快速修复覆盖属性拼写建议、唯一可补入的末尾参数、单个多余参数及带引号的数字。无法确定时返回 `undefined`。应用 `{ range, text }` 前再次核对文档标识、修订号、编译配置键和原始文本，整次修改只产生一步撤销。过期时放弃编辑并重新分析当前源码。
 
 ## Playground
 

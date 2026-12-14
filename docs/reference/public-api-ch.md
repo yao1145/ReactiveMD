@@ -296,7 +296,7 @@ packs 是普通预设，可为 packed React 宿主选择一个或多个。`visua
 
 | 分组 | 导出 |
 | --- | --- |
-| 源码服务 | `analyzeLocalSource`、`completeLocalSource`、`renameLocalBinding`、`formatLocalSource` |
+| 源码服务 | `analyzeLocalSource`、`completeLocalSource`、`renameLocalBinding`、`formatLocalSource`、`localSignatureAt`、`localQuickFixForDiagnostic` |
 | 目录 | `createLocalComponentCatalog`、`createLocalComponentCatalogForOptions`、`filterLocalComponentCatalog`、`localComponentCatalogGroups`、`localComponentCatalogKey`、`localComponentHelp`、`localCatalogAncestors`、`createLocalAuthoringLookup` |
 | 插入 | `insertLocalComponent`、`insertLocalComponentFromOptions`、`validateLocalComponentInsertTemplates` |
 | 结构定义 | `LOCAL_COMPONENTS`、`LOCAL_COMPONENT_NAMES`、`getLocalComponent`、`getPropDefault`、`localComponentNames`、`suggestComponent`、`suggestAttribute`、`closestName` 及相关 schema 类型 |

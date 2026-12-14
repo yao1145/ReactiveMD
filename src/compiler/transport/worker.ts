@@ -17,6 +17,8 @@ import { compileTraceStatus } from '../core/diagnostics/compile-status';
 import { createLocalObservabilityDiagnostic } from '../../local/observability';
 import { createLocalTraceId, emitLocalDiagnostic, emitLocalTrace, type LocalObserver, type LocalTraceEvent } from '../../local/observability-core';
 import type { AuthorAnalysis } from '../../local/source/authoring';
+import { validAuthorFunctions } from '../../local/source/author-functions';
+import { readDocumentExpressionOption } from '../../sdk/document-expressions';
 import { localCodeUnitPrefix } from '../../local/source/source-context';
 import { createLocalCompileSession, type LocalCompileSession } from '../../local/compilation/dispatch';
 import type { CompilerSelection } from '../../local/compilation/backend';
@@ -322,9 +324,15 @@ interface CompileBaseline {
 
 type PatchState = 'unknown' | 'enabled' | 'disabled' | 'legacy';
 
-function validAnalysis(value: unknown, length: number): value is AuthorAnalysis {
+function validAnalysis(value: unknown, source: string, options?: LocalCompileOptions): value is AuthorAnalysis {
+  const length = source.length;
   if (!value || typeof value !== 'object') return false;
   const data = value as AuthorAnalysis;
+  if (data.functions !== undefined) {
+    try {
+      if (!options || !validAuthorFunctions(data.functions, source, readDocumentExpressionOption(options))) return false;
+    } catch { return false; }
+  }
   const range = (r: any) => r && Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end)
     && r.start >= 0 && r.end >= r.start && r.end <= length;
   if (!Array.isArray(data.tokens) || data.tokens.length > length + 1 || !Array.isArray(data.bindings)
@@ -1008,7 +1016,7 @@ export class LocalCompileScheduler {
           result,
           duration: safeDuration(response.ok ? response.duration : 0),
           mode,
-          ...(response.ok && job.includeAuthorAnalysis && validAnalysis(response.analysis, job.source.length) ? { analysis: response.analysis } : {}),
+          ...(response.ok && job.includeAuthorAnalysis && validAnalysis(response.analysis, job.source, job.options) ? { analysis: response.analysis } : {}),
           ...(job.options === undefined ? {} : { options: job.options }),
           ...phaseFields(job),
           metrics: {

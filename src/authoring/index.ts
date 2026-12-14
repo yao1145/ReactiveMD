@@ -18,6 +18,9 @@ export {
   formatLocalSource,
   renameLocalBinding,
 } from '../local/source/authoring';
+export { localSignatureAt } from '../local/source/author-functions';
+export type { AuthorFunction, AuthorFunctionCall, AuthorSignatureHelp } from '../local/source/author-functions';
+export { localQuickFixForDiagnostic, type AuthorQuickFix } from '../local/source/author-fixes';
 export type {
   AuthorAnalysis,
   AuthorBinding,

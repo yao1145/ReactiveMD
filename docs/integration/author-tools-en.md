@@ -2,7 +2,7 @@
 
 **English** · [中文](author-tools-ch.md)
 
-Install `reactive-md@0.10.1` to use the CLI and the React-free `reactive-md/authoring` entry. To work from this repository, build the package first:
+The CLI and the React-free `reactive-md/authoring` entry ship with `reactive-md`. The function APIs below require the P4 candidate. To work from this repository, build the package first:
 
 ```sh
 npm ci
@@ -54,6 +54,40 @@ With a successful compile result, call `analyzeLocalSource(source, compileOption
 Raw-body containers (`structure.rule: 'raw-body'`, or a host schema with `body: 'raw'`) are opaque to analysis: a body range produces no tag, attribute, interpolation, binding, comment or completion token, and rename or formatting leaves it untouched. Manifest-derived catalog entries and `createLocalAuthoringLookup` tag data report `bodyKind: 'markdown' | 'raw'`; a legacy host schema appears in tag authoring but does not create a catalog entry. Without `authoring.insertText`, a raw entry receives the compilable `<name>\n\n</name>` template; a required body uses a literal `…` placeholder line. The editor owns the raw text editing mode; the engine guarantees the opaque range and metadata.
 
 Rename updates active binding declarations, expression references and computed plot parameters, preserving literal text and display formulas. Plot parameters use `\mathrm{newName}` after a rename. Invalid names and collisions throw an error. Formatting normalizes spacing inside recognized component tags; Markdown layout, quoted content, formulas, code and fallback regions retain their source. Keep the original source as the editable document.
+
+## Function signatures and quick fixes
+
+Use the preview's negotiated document contract. A missing argument in this example points at the closing parenthesis. The proposed edit inserts the uniquely declared `rate` binding.
+
+```js
+import {
+  negotiateLocalDocumentExpressions, LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2,
+} from 'reactive-md/sdk';
+import {
+  analyzeLocalSource, localSignatureAt, localQuickFixForDiagnostic,
+} from 'reactive-md/authoring';
+
+const documentExpressions = negotiateLocalDocumentExpressions({
+  target: 'document', protocols: [LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2],
+  sdkRange: '^0.7.0',
+  functions: [{
+    name: 'discount', version: '1.0.0', result: 'number', dependencies: [],
+    parameters: [{ name: 'price', kind: 'number' }, { name: 'rate', kind: 'number' }],
+    body: 'price * (1 - rate / 100)',
+  }],
+});
+const source = '<number bind="rate" label="Rate" initial="15">\r\n\r\n🧾 {{ discount(200) }}';
+const analysis = analyzeLocalSource(source, { documentExpressions });
+const signature = localSignatureAt(analysis, source.indexOf('200'));
+const fix = localQuickFixForDiagnostic(source, analysis, analysis.diagnostics[0]);
+console.log(signature.activeParameter, fix.text); // 0, ", rate"
+```
+
+`analysis.functions` contains host names, signatures, versions, protocols, explicit dependencies and sorted call sites. Query `localSignatureAt` while the caret moves: the result has `declaration`, `call` and a zero-based `activeParameter` (null on the name). It returns `undefined` outside a call. Call and argument ranges are half-open UTF-16 spans in the original text. Use the optional `cursorOffset` inside a completion's `insertText` to position the caret between parentheses.
+
+The v1 protocol stays inline-only. V2 also supports `computed` and `const` values. Binding navigation uses `analysis.bindings`; a host dependency has no synthetic source range. Change a captured name in the host before renaming its binding.
+
+Quick fixes cover one suggested attribute spelling, a unique missing trailing argument, a single excess argument or a quoted numeric literal. Ambiguous cases return `undefined`. Check the document key, revision, option key and source again before applying `{ range, text }` as one undo step. Discard stale edits and analyze the current source.
 
 ## Playground
 
