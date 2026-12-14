@@ -1,0 +1,99 @@
+{
+  "offer": {
+    "target": "document",
+    "protocols": [
+      "reactive-md-document-expressions/v2"
+    ],
+    "sdkRange": "^0.7.0",
+    "functions": [
+      {
+        "name": "discount",
+        "version": "1.0.0",
+        "parameters": [
+          {
+            "name": "price",
+            "kind": "number"
+          },
+          {
+            "name": "rate",
+            "kind": "number"
+          }
+        ],
+        "dependencies": [],
+        "result": "number",
+        "body": "price * (1 - rate / 100)"
+      }
+    ]
+  },
+  "source": "<number bind=\"price\" label=\"Price\" initial=\"200\">\r\n<slider bind=\"rate\" label=\"Rate\" min=\"0\" max=\"100\" step=\"1\" initial=\"15\">\r\n<computed name=\"total\" value=\"{{ discount(price, rate) }}\">\r\n\r\n报价 🧾 {{ discount(price, rate) }} / {{ total }}",
+  "values": [
+    {
+      "rate": 15,
+      "total": 170
+    },
+    {
+      "rate": 20,
+      "total": 160
+    }
+  ],
+  "calls": [
+    {
+      "expression": "discount(price, rate)",
+      "name": [0, 8],
+      "range": [0, 21],
+      "args": [
+        [9, 14],
+        [16, 20]
+      ],
+      "references": [
+        {
+          "name": "price",
+          "range": [9, 14]
+        },
+        {
+          "name": "rate",
+          "range": [16, 20]
+        }
+      ]
+    },
+    {
+      "expression": "discount( (price + 2), min(10, rate) )",
+      "name": [0, 8],
+      "range": [0, 38],
+      "args": [
+        [10, 21],
+        [23, 36]
+      ],
+      "references": [
+        {
+          "name": "price",
+          "range": [11, 16]
+        },
+        {
+          "name": "rate",
+          "range": [31, 35]
+        }
+      ]
+    },
+    {
+      "expression": "discount(price)",
+      "error": "local.expression.expression-arity",
+      "range": [14, 15]
+    },
+    {
+      "expression": "discount(price, rate, 5)",
+      "error": "local.expression.expression-arity",
+      "range": [22, 23]
+    },
+    {
+      "expression": "discount(price, \"0\")",
+      "error": "local.expression.expression-type",
+      "range": [16, 19]
+    },
+    {
+      "expression": "discount(price, missing)",
+      "error": "local.expression.expression-unknown-name",
+      "range": [16, 23]
+    }
+  ]
+}
