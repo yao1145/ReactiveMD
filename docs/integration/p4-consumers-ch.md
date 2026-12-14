@@ -39,6 +39,11 @@ npm run preview
 ```sh
 node scripts/verify-p4-consumers.mjs
 node scripts/verify-p4-consumers.mjs --engine path/engine.tgz --editor path/editor.tgz
+node scripts/verify-p4-consumers.mjs --engine path/engine.tgz --editor path/editor.tgz --functions --selector path/selector.tgz
 ```
+
+最后一条命令需要 P4 引擎和用该引擎构建的[折扣选择器](../../examples/p4-discount-selector/)。`--functions` 在项目副本中切换到[双参数折扣函数](../../examples/p4-consumers/extras/functions.mjs)。各宿主分别协商声明，CLI 通过 `--document-expressions` 读取已序列化的协商结果 `dist/declarations.json`。协议不受支持时构建失败，避免悄悄换回普通公式。
+
+`--selector` 在预览首页增加[插件编辑页](../../examples/p4-consumers/extras/selector/main.jsx)。编辑报价，选择 **20%**，再对比上次优惠。点击 **Save source** 下载草稿。该文件只保存源码，不含读者的临时操作。把它放到脚本输出项目的 `dist/selector.reactive.md`，运行 `npm run export:selector`。CLI 从 `selector/plugin/` 发现预设，生成 `dist/selector-static.html` 和 `dist/selector-interactive.html`。缺少预设时，编译器会报告标签未注册。测试为每种浏览器输入独立标记，重新下载和导出，断网核对编辑内容与计算值。
 
 [验收脚本](../../scripts/verify-p4-consumers.mjs)会输出新建项目的目录。发布版核对 npm 包的 SHA-256，并原样使用已提交的锁文件。候选版将两个包复制为带内容摘要的文件，在新项目生成独立锁文件，再严格安装。两条路径都检查锁文件、安装树完整性、实例唯一性和公开入口的字节。查看目录中的 `consumer-result.json` 和各步日志。`--install-only` 和 `--browser chromium` 分别只检查安装或单个浏览器。Playwright WebKit 与真机 Safari 单独记录。

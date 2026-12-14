@@ -2,6 +2,7 @@
 /**
  * Compare two *installed* release candidates, not source trees or direct dist paths.
  * node scripts/benchmark-sdk-cold.mjs BASE_CONSUMER NEXT_CONSUMER report.json [21] [fixture.md]
+ * Use --p4-notebook in place of fixture.md for the 50,416-code-unit P3 notebook.
  * A sample has a fresh Node process and normal filesystem caches. The stopwatch
  * starts immediately before import; Node startup + receiving input are excluded.
  */
@@ -100,11 +101,19 @@ const [before, after, report, countText = '21', path] = process.argv.slice(2);
 assert.ok(before && after && report, 'Pass BASE_CONSUMER NEXT_CONSUMER report.json [21] [fixture.md]');
 const count = Number(countText);
 assert.ok(Number.isSafeInteger(count) && count > 0, 'Sample count must be a positive integer');
-const source = path ? readFileSync(path, 'utf8') : mixed(26, true);
+const notebook = path === '--p4-notebook';
+// The same experiment body as the Demo fixture, without its external theme.
+const source = notebook ? mixed(29, true).split('\n\n').slice(1).join('\n\n')
+  : path ? readFileSync(path, 'utf8') : mixed(26, true);
+if (notebook) {
+  assert.equal(source.length, 50_416);
+  assert.equal(createHash('sha256').update(source).digest('hex'),
+    '935b0b0402f9cb5276b44fbf07bcdf20328d85f64c9f2d6348ecd647bb83b873');
+}
 const priming = Array.from({ length: 5 }, (_, i) => mixed(i + 1, false));
 const quantiles = values => {
   const sorted = values.toSorted((x, y) => x - y);
-  return Object.fromEntries([50, 95].map(p => [p, +sorted[Math.ceil(p / 100 * sorted.length) - 1].toFixed(2)]));
+  return Object.fromEntries((notebook ? [25, 50, 75, 95] : [50, 95]).map(p => [p, +sorted[Math.ceil(p / 100 * sorted.length) - 1].toFixed(2)]));
 };
 const dirs = [before, after].map(dir => realpathSync(dir));
 assert.notEqual(...dirs);

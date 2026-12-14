@@ -50,9 +50,11 @@ function fixture(name) {
   assert.equal(metadata.name, name);
   assert.equal(metadata.private, true);
   assert.equal(metadata.peerDependencies[engine.name], engine.version);
-  return candidate(archive, name, metadata.version, ['.', './styles.css']);
+  const entries = name === 'reactive-md-discount-selector' ? ['.', './react'] : ['.', './styles.css'];
+  return candidate(archive, name, metadata.version, entries);
 }
-const fixtures = ['reactive-md-game-2048-package', 'reactive-md-tetris-package', 'reactive-md-sci-fi-theme'].map(fixture);
+const fixtures = ['reactive-md-game-2048-package', 'reactive-md-tetris-package', 'reactive-md-sci-fi-theme',
+  'reactive-md-discount-selector'].map(fixture);
 const editorManifest = JSON.parse(unpack(editorFile, 'package.json'));
 assert.equal(editorManifest.devDependencies[engine.name], 'file:' + engine.vendor);
 assert.equal(editorManifest.peerDependencies[engine.name], json(join(editor, 'package.json')).peerDependencies[engine.name]);

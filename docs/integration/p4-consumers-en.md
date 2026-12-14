@@ -39,6 +39,11 @@ From the engine checkout, after installing the Playwright browsers:
 ```sh
 node scripts/verify-p4-consumers.mjs
 node scripts/verify-p4-consumers.mjs --engine path/engine.tgz --editor path/editor.tgz
+node scripts/verify-p4-consumers.mjs --engine path/engine.tgz --editor path/editor.tgz --functions --selector path/selector.tgz
 ```
+
+The last command needs the P4 engine and the [discount selector](../../examples/p4-discount-selector/), built against the same engine. `--functions` installs the [two-argument quote](../../examples/p4-consumers/extras/functions.mjs) in that copy of the project. The offer is negotiated once in each host. The CLI reads its serializable result from `dist/declarations.json` via `--document-expressions`. An unsupported protocol stops the build instead of silently switching to arithmetic.
+
+`--selector` adds a [plugin editor](../../examples/p4-consumers/extras/selector/main.jsx) to the preview index. Edit the quote, click **20%** and compare the previous rate. **Save source** downloads the draft, not the reader's ephemeral state. Put it at `dist/selector.reactive.md` in the printed project and run `npm run export:selector`. The CLI discovers the preset in `selector/plugin/` and generates `dist/selector-static.html` and `dist/selector-interactive.html`. Omitting the preset leaves the tag unregistered. Browser tests repeat the download and export with a unique marker per browser, then check the edited text and price offline.
 
 The [runner](../../scripts/verify-p4-consumers.mjs) prints a new project directory. The registry path checks the released archives against their SHA-256 digests and uses the committed lock unchanged. The candidate path copies both archives to content-addressed filenames and resolves a separate lock before running the same strict install. The gate checks lock and installed-tree integrity, one copy of each runtime, and the resolved exports against the archives. Read `consumer-result.json` and the step logs there. `--install-only` and `--browser chromium` report partial coverage. Playwright WebKit does not certify native Safari.

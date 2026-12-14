@@ -162,15 +162,16 @@ copyFileSync(enginePkg.file, join(staging, basename(enginePkg.file)));
 write(join(staging, 'package.json'), { private: true, type: 'module',
   dependencies: { 'reactive-md': 'file:' + basename(enginePkg.file) } });
 install(staging, 'fixture-sdk', { lock: true, production: true });
-const fixtures = ['game-2048-package', 'tetris-package', 'sci-fi-theme'].map(example => {
+const fixtures = ['game-2048-package', 'tetris-package', 'sci-fi-theme', 'p4-discount-selector'].map(example => {
   const dir = join(staging, example);
   cpSync(join(engine, 'examples', example), dir, { recursive: true });
   const pkg = read(join(dir, 'package.json'));
   assert.equal(pkg.private, true);
   assert.equal(pkg.peerDependencies['reactive-md'], enginePkg.version);
   if (example === 'sci-fi-theme') task(dir, 'typecheck');
+  else if (example === 'p4-discount-selector') task(dir, 'check');
   else task(dir, prepare ? 'build' : 'test');
-  return pack(dir, 'reactive-md-' + example);
+  return pack(dir, example === 'p4-discount-selector' ? 'reactive-md-discount-selector' : 'reactive-md-' + example);
 });
 pins(demo, 'devDependencies', fixtures);
 install(demo, 'demo', { lock: prepare });
@@ -186,6 +187,23 @@ write(join(out, 'pins.json'), artifacts);
 
 if (!prepare) {
   task(engine, 'compatibility:verify');
+
+  // Use independent consumer installs for the public arithmetic example and
+  // the function + plugin handoff. The latter exports the actual editor download.
+  const selector = artifacts.find(item => item.name === 'reactive-md-discount-selector');
+  for (const enhanced of [false, true]) {
+    const name = enhanced ? 'p4-functions-selector' : 'p4-arithmetic';
+    const project = join(out, name);
+    check(engine, process.execPath, ['scripts/verify-p4-consumers.mjs', '--output', project,
+      '--engine', enginePkg.file, '--editor', editorPkg.file,
+      ...(enhanced ? ['--functions', '--selector', selector.file] : [])], name);
+    const acceptance = read(join(project, 'consumer-result.json'));
+    assert.equal(acceptance.status, 'verified');
+    assert.deepEqual(Object.keys(acceptance.checks.browsers), ['chromium', 'firefox', 'webkit']);
+    const expected = [enginePkg, editorPkg, ...(enhanced ? [selector] : [])];
+    for (const item of expected) assert.equal(acceptance.packages[item.name].sha256, item.sha256);
+    verifyPayloads(project, expected);
+  }
   env.PLAYWRIGHT_CHANNEL = 'chromium';
   for (const name of ['test:streaming:browser', 'test:static-embed:browser', 'test:preset-scaffold']) task(engine, name);
   delete env.PLAYWRIGHT_CHANNEL;
