@@ -91,6 +91,18 @@ describe('public author signatures, references and exact edits', () => {
     }
   });
 
+  it('does not carry a literal opening into later prose or offer calls in strings and larger expressions', () => {
+    for (const text of ['{{ "{{ dis" }}', '{{ "unfinished {{ dis', '<computed name="cost" value="{{ &quot;{{ dis&quot; }}">',
+      '{{ dis + 2 }}', '{{ discount(price, rate) + 2 }}']) {
+      const at = text.indexOf('dis') + 3;
+      expect(completeLocalSource(text, at, options).filter(item => item.kind === 'function'), text).toEqual([]);
+    }
+    for (const literal of ['~~~\n{{ price\n~~~', '<!-- {{ price -->']) {
+      const text = controls + literal + '\n\npr';
+      expect(completeLocalSource(text, text.length, options), text).toEqual([]);
+    }
+  });
+
   it('keeps function parameters, strings, opaque bodies, macro locals and code out of a document rename', () => {
     const outside = [
       '文字 price discount(price, rate)',
@@ -143,6 +155,7 @@ describe('public author signatures, references and exact edits', () => {
     const typo = '<number bind="amount" lable="Cost">';
     expect(applyFix(typo, {}).text).toBe(typo.replace('lable', 'label'));
     for (const text of ['{{ discount(10) }}', '{{ discount() }}', '{{ discount(20, "ten") }}',
+      '<input bind="rate" label="Not numeric">\n\n{{ discount(10) }}',
       '<number bind="amount" label="X" lable="Cost">']) {
       const analysis = analyzeLocalSource(text, options);
       expect(analysis.diagnostics.length).toBeGreaterThan(0);

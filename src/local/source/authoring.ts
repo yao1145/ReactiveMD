@@ -1,4 +1,5 @@
-import type { Diagnostic, LocalCompileOptions, LocalDocument, LocalNode, SourceRange } from '../types';
+import type { Diagnostic, LocalCompileOptions, LocalDocument, LocalNode, LocalValueKind, SourceRange } from '../types';
+import { scanDocumentCall } from '../evaluation/expression/document-call';
 import { RESERVED_NAMES } from '../evaluation/expression/compile';
 import { ITERATION_NAMES } from '../evaluation/expression/syntax';
 import { activeLocalFontAliases, LOCAL_TEXT_COMPONENT_ID, localTextFontChoices } from '../../contracts/font-aliases';
@@ -51,6 +52,8 @@ export interface AuthorBinding {
   name: string;
   declarations: SourceRange[];
   references: SourceRange[];
+  /** Single schema-declared input kind, when checking document function arguments. */
+  declaredKind?: LocalValueKind;
 }
 
 export interface AuthorMacroDefinition {
@@ -169,10 +172,6 @@ interface AnalysisData {
   mathReferences: IdentifierRange[];
 }
 
-function isBindAttribute(component: LocalComponentSchema, name: string): boolean {
-  return Object.values(component.bindings ?? {}).some(binding => binding.bind === name);
-}
-
 function collectInactive(nodes: LocalNode[], out: SourceRange[] = []): SourceRange[] {
   for (const node of nodes) {
     if (INACTIVE_NODE_TYPES.has(node.type)) out.push(sortedRange(node.range));
@@ -230,6 +229,7 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
   const visitedTags = new Set<number>();
   const tokens: AuthorToken[] = [];
   const declarations = new Map<string, SourceRange[]>();
+  const declaredKinds = functions ? new Map<string, LocalValueKind>() : undefined;
   const references: IdentifierRange[] = [];
   const mathReferences: IdentifierRange[] = [];
   let macroBody = false;
@@ -237,8 +237,9 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
     if (!macroBody) references.push(reference);
   };
 
-  const addDeclaration = (name: string, range: SourceRange): void => {
+  const addDeclaration = (name: string, range: SourceRange, kind?: LocalValueKind): void => {
     if (macroBody) return;
+    if (kind) declaredKinds?.set(name, kind);
     const list = declarations.get(name);
     if (list) list.push(sortedRange(range));
     else declarations.set(name, [sortedRange(range)]);
@@ -251,14 +252,14 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
     visitedTags.add(node.range.start);
     tokens.push({ kind: 'tag', range: sortedRange(tag.nameRange) });
     const component = hostComponents.find(entry => entry.name === node.name);
+    const slots = component?.bindings && Object.values(component.bindings);
     for (const attribute of tag.attrs) {
       tokens.push({ kind: 'attribute', range: sortedRange(attribute.nameRange) });
       if (!attribute.valueRange) continue;
-      const prop = authoringProps(node.name ?? '', hostComponents)?.[attribute.name];
+      const prop = component?.props[attribute.name];
       const macroUse = node.type === 'component' && node.name === 'use';
-      const bindAttribute = component !== undefined && isBindAttribute(component, attribute.name)
-        && Object.values(component.bindings ?? {}).some(binding => binding.bind === attribute.name
-          && (binding.requiresAttributes ?? []).every(name => tag.attrs.some(attr => attr.name === name)));
+      const bindAttribute = slots?.find(binding => binding.bind === attribute.name
+        && (binding.requiresAttributes ?? []).every(name => tag.attrs.some(attr => attr.name === name)));
       const namedValue = (node.name === 'computed' || node.name === 'const' || node.name === 'external') && attribute.name === 'name';
       const rawValue = source.slice(attribute.valueRange.start, attribute.valueRange.end);
       const decoded = decodedAttribute(source, attribute.valueRange);
@@ -314,7 +315,7 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
       }
       if ((bindAttribute || namedValue || mappedOutput) && validBindingName(rawValue)) {
         tokens.push({ kind: 'binding', range: sortedRange(attribute.valueRange) });
-        addDeclaration(rawValue, attribute.valueRange);
+        addDeclaration(rawValue, attribute.valueRange, bindAttribute?.kind);
       } else if (attribute.valueRange.end > attribute.valueRange.start) {
         tokens.push({ kind: 'string', range: sortedRange(attribute.valueRange) });
       }
@@ -395,7 +396,10 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
     const ownReferences = [...(byName.get(name)?.values() ?? [])];
     ownReferences.sort((a, b) => a.start - b.start || a.end - b.end);
     ranges.sort((a, b) => a.start - b.start || a.end - b.end);
-    bindings.push({ name, declarations: ranges, references: ownReferences });
+    const binding: AuthorBinding = { name, declarations: ranges, references: ownReferences };
+    const kind = ranges.length === 1 && declaredKinds?.get(name);
+    if (kind) binding.declaredKind = kind;
+    bindings.push(binding);
   }
   bindings.sort((a, b) => a.declarations[0].start - b.declarations[0].start || a.name.localeCompare(b.name));
   return { tokens: ordered, bindings, references, mathReferences };
@@ -809,8 +813,20 @@ export function completeLocalSource(
     ? [...data.bindings, ...definition.params.map(name => ({ name, declarations: [], references: [] }))]
     : data.bindings;
 
-  const interpolation = interpolationContext(source, limit);
-  if (interpolation) {
+  // Recover the actual outer expression before consulting the editing
+  // fallback. A literal "{{" in its string argument is never a new call.
+  const active = data.tokens.find(t => t.kind === 'expression'
+    && t.range.start + 2 <= limit && limit <= t.range.end - 2)?.range;
+  const interpolation = active
+    ? { ...active, innerStart: active.start + 2, innerEnd: active.end - 2 }
+    : interpolationContext(source, limit);
+  if (interpolation && !rangeInside(inactive, interpolation.start)) {
+    if (!active) {
+      const unclosed = parsed.diagnostics.find(d => d.code === 'local.interpolation'
+        && d.range.start < interpolation.start && limit <= d.range.end
+        && d.range.start > source.lastIndexOf('\n', limit - 1));
+      if (unclosed && insideExpressionString(source, unclosed.range.start + 2, limit)) return [];
+    }
     const tagStart = findOpeningTagStart(source, limit, parsed.nodes);
     let allowFunction = !!check.documentExpressions;
     if (tagStart >= 0) {
@@ -837,7 +853,14 @@ export function completeLocalSource(
         for (const fn of authorFunctions(check.documentExpressions)) {
           if (!fn.name.startsWith(prefix)) continue;
           const range = completionRange(source, start, limit, fn.name);
-          const existing = /^\s*\(/.test(source.slice(range.end, interpolation.innerEnd));
+          const suffix = source.slice(range.end, interpolation.innerEnd);
+          const existing = /^\s*\(/.test(suffix);
+          if (active && !existing && suffix.trim()) continue;
+          if (active && existing) {
+            const expression = fn.name + suffix;
+            const call = scanDocumentCall(expression);
+            if (call?.close !== undefined && expression.slice(call.close + 1).trim()) continue;
+          }
           items.push({
             label: fn.name, kind: 'function', range, detail: fn.signature,
             insertText: fn.name + (existing ? '' : '()'),

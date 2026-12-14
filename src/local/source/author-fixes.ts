@@ -65,7 +65,8 @@ export function localQuickFixForDiagnostic(
     // One missing trailing argument; do not guess a value or invent a capture.
     const name = fn.parameters[arity - 1].name;
     const binding = analysis.bindings.find(item => item.name === name);
-    if (binding?.declarations.length !== 1 || analysis.macros?.some(m => m.range.start <= start && start < m.range.end)
+    if (binding?.declarations.length !== 1 || binding.declaredKind !== 'number'
+      || analysis.macros?.some(m => m.range.start <= start && start < m.range.end)
       || call.args.some(arg => source.slice(arg.start, arg.end) === name)) return;
     const insert = call.args.at(-1)?.end ?? start;
     return { kind: 'insert-argument', range: { start: insert, end: insert }, text: (call.args.length ? ', ' : '') + name };

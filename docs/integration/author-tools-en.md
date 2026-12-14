@@ -57,7 +57,7 @@ Rename updates active binding declarations, expression references and computed p
 
 ## Function signatures and quick fixes
 
-Use the preview's negotiated document contract. A missing argument in this example points at the closing parenthesis. The proposed edit inserts the uniquely declared `rate` binding.
+Use the preview's negotiated document contract. A missing argument in this example points at the closing parenthesis. The proposed edit inserts the uniquely declared `rate` input because its schema specifies `declaredKind: 'number'`. String inputs, unknown types and duplicate declarations do not trigger this suggestion.
 
 ```js
 import {
