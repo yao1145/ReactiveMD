@@ -76,7 +76,7 @@ export function diagnosticPlugin() {
         code = replaceOnce(code, 'accepted: this.accepted,',
           'linearMemoryBytes: this.parser?.api.memory.buffer.byteLength, accepted: this.accepted,');
       }
-      if (file === 'compiler/core/session/compile-session') {
+      if (file === 'compiler/core/session/compile-session' && !code.includes("LocalIncrementalStats['sessionReason']")) {
         const anchor = "const timing: Snapshot['timing'] = {};";
         code = replaceOnce(code, anchor,
           "__p4.rebuild(!snapshot ? 'no-snapshot' : snapshot.key !== key ? 'options' : " +
