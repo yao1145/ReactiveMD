@@ -116,6 +116,24 @@ function expand(expression: string, template: Template, plan: Plan): Expansion {
   return { value, ast, call, offsets };
 }
 
+/** Replay only the declaration substitutions, never a whole Markdown parse. */
+export function documentProjectionReader(contract: AnyLocalDocumentExpressionContract) {
+  const plan = prepare(contract);
+  let calls = 0;
+  let added = 0;
+  return (expression: string, value: string) => {
+    const head = /^([A-Za-z_]\w*)\s*\(/.exec(expression);
+    const template = head && plan.templates.get(head[1]);
+    if (!template) return;
+    if (++calls > 4096 || (added += Math.max(0, value.length - expression.length)) > 256 * 1024) {
+      throw new TypeError('Document call expansion budget exceeded.');
+    }
+    const expected = expand(expression, template, plan);
+    if (expected.value !== value) throw new TypeError('Lowered expression differs from the declaration.');
+    return expected.ast;
+  };
+}
+
 type Locate = (start: number, end: number) => SourceRange;
 
 function locateSource(source: string, expression: string, base: number, node: LocalNode): Locate {

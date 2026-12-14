@@ -110,6 +110,7 @@ const BUILD_SPEC = new Map([
   ['--pdf-margin', { key: 'pdfMargin' }],
   ['--pdf-background', { key: 'pdfBackground' }],
   ['--state-file', { key: 'stateFile' }],
+  ['--document-expressions', { key: 'expressionFile' }],
   ['--component-state-file', { key: 'componentStateFile' }],
   ['--document-id', { key: 'documentId' }],
   ['--random-seed', { key: 'randomSeed' }],
@@ -135,7 +136,7 @@ const LINT_SPEC = new Map([
  * @returns {{
  *   help: boolean, input?: string, output?: string, mode?: 'interactive'|'static',
  *   format?: 'html'|'pdf', projectRoot?: string, pdf?: import('../dist-library/types/pdf.js').LocalPdfOptions,
- *   stateFile?: string, componentStateFile?: string, documentId?: string,
+ *   stateFile?: string, componentStateFile?: string, documentId?: string, expressionFile?: string,
  *   randomSeed?: number, assets?: 'inline'|'omit', assetRoot?: string,
  *   locale?: 'en'|'zh', colorScheme?: 'auto'|'light'|'dark', title?: string,
  *   strict?: boolean
@@ -228,6 +229,7 @@ export function parseBuildArgs(argv) {
     format,
     projectRoot,
     pdf,
+    ...(options.expressionFile === undefined ? {} : { expressionFile: requireText(options.expressionFile, '--document-expressions') }),
     stateFile,
     componentStateFile,
     documentId,

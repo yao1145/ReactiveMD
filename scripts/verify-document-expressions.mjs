@@ -3,15 +3,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { compileLocal, createLocalRuntime, createLocalStateFile, serializeLocalPrecompiled, startLocalCompileWorker } from 'reactive-md';
+import { compileLocal, createLocalRuntime, createLocalStateFile, readLocalPrecompiled, serializeLocalPrecompiled, startLocalCompileWorker } from 'reactive-md';
 import { createLocalExportPlan, createLocalShareableHtml } from 'reactive-md/export';
 import { LocalDocumentView, LocalReactiveDocument } from 'reactive-md/react';
 import { getDefaultLocalConfig, LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL, negotiateLocalDocumentExpressions } from 'reactive-md/sdk';
@@ -65,7 +65,8 @@ async function verifyWorker(backend) {
       assert.equal(message.id, id);
       assert.equal(message.ok, true);
       assert.equal(message.incremental.backend, backend);
-      if (backend === 'v3') assert.equal(message.incremental.route, 'rust-blocks');
+      if (backend === 'v3' && id === 1) assert.equal(message.incremental.route, 'rust-blocks');
+      if (id > 1) assert.equal(message.incremental.sessionReason, 'declarations');
       assert.equal(message.documentExpressionKey, config.documentExpressions.key);
       assert.ok(message.analysis.bindings.some(binding => binding.name === 'price'));
       assert.deepEqual(message.analysis.diagnostics, []);
@@ -76,6 +77,27 @@ async function verifyWorker(backend) {
 }
 
 async function verifyBrowser(markup) {
+  const quote = JSON.parse(readFileSync('tests/fixtures/p4-document-expressions.json', 'utf8'));
+  const declarations = { documentExpressions: negotiateLocalDocumentExpressions(quote.offer) };
+  const discount = compileLocal(quote.source, declarations);
+  const quoteMarkup = render(discount);
+  const saved = await serializeLocalPrecompiled(discount, declarations);
+  assert.deepEqual(await readLocalPrecompiled(saved, quote.source, declarations), { ok: true, result: discount });
+  const dir = mkdtempSync(join(tmpdir(), 'rmd-quote-'));
+  const input = join(dir, 'quote.reactive.md');
+  const contract = join(dir, 'contract.json');
+  const bin = join(dirname(fileURLToPath(import.meta.resolve('reactive-md'))), '../bin/reactive-md.mjs');
+  writeFileSync(input, quote.source);
+  writeFileSync(contract, JSON.stringify(declarations.documentExpressions));
+  for (const mode of ['static', 'interactive']) {
+    const output = join(dir, mode + '.html');
+    const run = spawnSync(process.execPath, [bin, 'build', input, '--document-expressions', contract, '--mode', mode, '-o', output],
+      { encoding: 'utf8', windowsHide: true });
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    const html = readFileSync(output, 'utf8');
+    assert.equal(html.includes('<script'), mode === 'interactive');
+    assert.ok(html.includes('>170</span>'));
+  }
   const { build } = await import('vite');
   const { chromium, firefox, webkit, expect } = await import('@playwright/test');
   async function bundle(entry) {
@@ -97,8 +119,8 @@ async function verifyBrowser(markup) {
     source: headingSource, compilerBackend: 'v3', compileOptions: options,
   }));
   const server = createServer((req, res) => {
-    if (req.url === '/' || req.url === '/headings') {
-      const body = req.url === '/' ? markup : headingMarkup;
+    if (req.url === '/' || req.url === '/headings' || req.url === '/quote') {
+      const body = req.url === '/' ? markup : req.url === '/quote' ? quoteMarkup : headingMarkup;
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end('<!doctype html><meta charset="utf-8"><div id="root">' + body + '</div><script type="module" src="/page.js"></script>');
     } else if (req.url === '/page.js' || req.url === '/worker.js') {
@@ -118,7 +140,8 @@ async function verifyBrowser(markup) {
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-        await page.addInitScript(input => { window.fixture = input; }, { source, options, changed, headingSource });
+        await page.addInitScript(input => { window.fixture = input; }, { source, options, changed, headingSource,
+          quote: { source: quote.source, options: declarations } });
         await page.goto('http://127.0.0.1:' + server.address().port);
         await page.waitForFunction(() => window.ready || window.problem, undefined, { timeout: 12000 });
         assert.equal(await page.evaluate(() => window.problem), undefined);
@@ -140,9 +163,35 @@ async function verifyBrowser(markup) {
         assert.equal(await page.evaluate(() => window.problem), undefined);
         assert.deepEqual(errors, []);
         console.log('PASS', name, '20 same-source contract switches, SSR heading identity and duplicate fragment targets');
+        const exercise = async () => {
+          const totals = page.locator('.local-interpolation');
+          await expect(totals).toHaveText(['170', '170']);
+          const slider = page.getByRole('slider', { name: 'Rate' });
+          for (let i = 0; i < 5; i++) await slider.press('ArrowRight');
+          await expect(totals).toHaveText(['160', '160']);
+          assert.deepEqual(errors, []);
+        };
+        await page.goto('http://127.0.0.1:' + server.address().port + '/quote');
+        await page.waitForFunction(() => window.ready || window.problem, undefined, { timeout: 12000 });
+        assert.equal(await page.evaluate(() => window.problem), undefined);
+        await exercise();
+        const requests = [];
+        page.on('request', req => { if (/^https?:/.test(req.url())) requests.push(req.url()); });
+        await page.context().setOffline(true);
+        await page.goto(pathToFileURL(join(dir, 'static.html')).href);
+        await expect(page.locator('.local-interpolation')).toHaveText(['170', '170']);
+        await page.goto(pathToFileURL(join(dir, 'interactive.html')).href);
+        await expect(page.locator('[data-reactive-md-compile]')).toHaveAttribute('data-reactive-md-compile', 'precompiled');
+        await exercise();
+        assert.deepEqual(requests, []);
+        console.log('PASS', name, 'discount SSR takeover, Worker, CLI static, offline pinned IR and slider 170 → 160');
       } finally { await browser.close(); }
     }
-  } finally { server.close(); }
+  } finally {
+    server.close();
+    for (const file of [input, contract, join(dir, 'static.html'), join(dir, 'interactive.html')]) unlinkSync(file);
+    rmdirSync(dir);
+  }
 }
 
 if (isMainThread) {
@@ -155,16 +204,21 @@ if (isMainThread) {
   const config = getDefaultLocalConfig();
   const state = createLocalStateFile(document, document.initialState);
   assert.ok(createLocalExportPlan({ document, config, target: 'ssr' }).ok);
+  const html = createLocalShareableHtml({ document, config, source, state, mode: 'static', compileOptions: options,
+    staticMarkup: ssr, css: '.local-interpolation { color: inherit; }' });
+  assert.ok(!html.includes('<script') && html.includes('>15</span>'));
   for (const mode of ['static', 'interactive']) {
-    assert.throws(() => createLocalShareableHtml({ document, config, source, state, mode, compileOptions: options,
+    assert.throws(() => createLocalShareableHtml({ document, config, source, state, mode, compileOptions: changed,
       staticMarkup: ssr, css: '.local-interpolation { color: inherit; }' }), /local.extension.document-expressions/);
   }
   await assert.rejects(serializeLocalPrecompiled(compiled), /Document expressions/);
-  console.log('PASS static, offline HTML and precompiled formats reject unportable contracts');
+  const file = await serializeLocalPrecompiled(compiled, options);
+  assert.deepEqual(await readLocalPrecompiled(file, source, options), { ok: true, result: compiled });
+  console.log('PASS static and precompiled output; mismatched declarations rejected for all formats');
   console.log('PASS real CLI, v2/v3 Worker and SSR, source + contract isolation');
   if (process.argv.includes('--browser')) await verifyBrowser(ssr);
 } else {
   const scope = { onmessage: null, postMessage: message => parentPort.postMessage(message) };
-  startLocalCompileWorker(scope, { ...workerData, loadPrecompiled: () => assert.fail('Unexpected artifact access') });
+  startLocalCompileWorker(scope, workerData);
   parentPort.on('message', data => scope.onmessage({ data }));
 }

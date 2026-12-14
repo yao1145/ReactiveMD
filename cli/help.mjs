@@ -66,6 +66,8 @@ Options:
                                    auto-mount payload.
       --state-file <file.json>     Export this validated state as the baseline
                                    instead of the document's initial values.
+      --document-expressions FILE  Negotiated numeric declarations (UTF-8 JSON,
+                                   at most 64 KiB), as for lint.
       --component-state-file <file.json>
                                    Embed a reactive-md-component-state/v1
                                    sidecar for interactive output. Requires
