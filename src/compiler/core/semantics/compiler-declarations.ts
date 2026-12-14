@@ -1,4 +1,5 @@
 import type { CompileState } from './compiler-services';
+import type { DocumentCallPass } from './document-expressions';
 import { semanticBodyKey, semanticTask } from './compiler-services';
 import type { LocalBinding, LocalDynamicConstraints, LocalNode, LocalValue, LocalValueKind } from '../../../local/types';
 import {
@@ -169,7 +170,7 @@ function declarationExpressionOffset(state: CompileState, entry: Entry, expressi
  * bindings are already resolved; the graph walk and type inference live in
  * `computations.ts`.
  */
-export function resolveComputations(state: CompileState, reportForNode?: ReportForNode): void {
+export function resolveComputations(state: CompileState, reportForNode?: ReportForNode, calls?: DocumentCallPass): void {
   const inputs: ComputationInput[] = [];
   const declared = new Map<string, 'computed' | 'const'>();
   const roots = new Set(state.nodes);
@@ -265,11 +266,15 @@ export function resolveComputations(state: CompileState, reportForNode?: ReportF
       state.report('local.expression.empty', 'Interpolation expression cannot be empty.', valueInfo.offset);
       continue;
     }
+    const expressionOffset = declarationExpressionOffset(state, entry, full.start);
+    const lowered = calls?.declaration?.(node, full.expression, expressionOffset);
+    if (lowered === null) continue;
     inputs.push({
       name: rawName,
       kind,
-      source: full.expression,
-      expressionOffset: declarationExpressionOffset(state, entry, full.start),
+      source: lowered?.source ?? full.expression,
+      authoredRange: lowered?.authoredRange,
+      expressionOffset,
       datasetRange: (expression, dependency) => authoredDatasetRange(state.source, { node, name: 'value' }, expression, dependency),
       nodeId: node.id,
       range: { ...node.range },

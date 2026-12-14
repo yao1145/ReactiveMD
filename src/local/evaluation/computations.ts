@@ -35,6 +35,8 @@ export interface ComputationInput {
   source: string;
   /** Absolute source offset of the expression, used for diagnostics. */
   expressionOffset: number;
+  /** Generated arithmetic is internal; project failures to the authored call. */
+  authoredRange?: (offset: number) => SourceRange;
   nodeId: string;
   range: { start: number; end: number };
   /** Map dataset dependencies to the original attribute text for diagnostics. */
@@ -60,10 +62,10 @@ export interface ResolvedComputations {
   constValues: Record<string, LocalValue>;
 }
 
-/** Absolute offset of the first reference to `dependency` in the declaration. */
-function dependencyStart(input: ComputationInput, compiled: LocalExpression | undefined, dependency: string): number {
+function dependencyRange(input: ComputationInput, compiled: LocalExpression | undefined, dependency: string) {
   const offset = compiled ? expressionDependencyOffset(compiled, dependency) : undefined;
-  return input.expressionOffset + (offset ?? Math.max(0, input.source.indexOf(dependency)));
+  const at = offset ?? Math.max(0, input.source.indexOf(dependency));
+  return input.authoredRange?.(at) ?? { start: input.expressionOffset + at, end: undefined };
 }
 
 /** Transform failures keep their registered codes instead of `local.expression.*`. */
@@ -74,11 +76,14 @@ function isTransformExpressionError(error: LocalExpressionError): boolean {
 function expressionError(
   report: ComputationReport,
   error: unknown,
-  base: number,
+  input: ComputationInput,
   code = 'local.expression',
 ): void {
+  const base = input.expressionOffset;
   if (error instanceof LocalExpressionError) {
-    const offset = base + (Number.isFinite(error.offset) ? error.offset : 0);
+    const at = Number.isFinite(error.offset) ? error.offset : 0;
+    const range = input.authoredRange?.(at);
+    const offset = range?.start ?? base + at;
     if (isTransformExpressionError(error)) {
       report(
         error.code,
@@ -93,6 +98,7 @@ function expressionError(
       `${code}.${error.code || 'invalid'}`,
       `Expression error: ${error.message}`,
       offset,
+      range?.end,
     );
     return;
   }
@@ -196,7 +202,7 @@ export function resolveComputationGraph(
     try {
       compiled = cache?.expression(input.source) ?? compileExpression(input.source);
     } catch (error) {
-      expressionError(report, error, input.expressionOffset);
+      expressionError(report, error, input);
       failed.add(name);
       continue;
     }
@@ -213,14 +219,15 @@ export function resolveComputationGraph(
       const dataset = datasetName(dependency);
       const input = byName.get(name)!;
       const compiled = expressions.get(name);
-      const range = dataset !== undefined && compiled ? input.datasetRange?.(compiled, dependency) : undefined;
-      const start = range?.start ?? dependencyStart(input, compiled, dependency);
+      const range = (dataset !== undefined && compiled ? input.datasetRange?.(compiled, dependency) : undefined)
+        ?? dependencyRange(input, compiled, dependency);
+      const start = range.start;
       report(
         dataset === undefined ? 'local.computation.unknown' : 'local.dataset.unknown',
         dataset === undefined ? `Reference to undeclared parameter ${dependency} in computation "${name}".`
           : { key: 'dataset.unknown', params: { name: dataset } },
         start,
-        dataset === undefined ? undefined : range?.end ?? start + dataset.length,
+        dataset === undefined ? range.end : range.end ?? start + dataset.length,
       );
       failed.add(name);
       break;
@@ -237,18 +244,19 @@ export function resolveComputationGraph(
     if (input.kind !== 'const') continue;
     for (const dependency of dependencies.get(name) ?? []) {
       const dependencyKind = present.has(dependency) ? byName.get(dependency)!.kind : null;
+      const range = dependencyRange(input, expressions.get(name), dependency);
       if (Object.hasOwn(controls, dependency)) {
         report(
           'local.computation.const',
           `Constant "${name}" cannot depend on ${externalNames.has(dependency) ? 'external data' : 'control parameter'} "${dependency}".`,
-          dependencyStart(input, expressions.get(name), dependency),
+          range.start, range.end,
         );
         invalidConst.add(name);
       } else if (dependencyKind === 'computed') {
         report(
           'local.computation.const',
           `Constant "${name}" cannot depend on computed value "${dependency}".`,
-          dependencyStart(input, expressions.get(name), dependency),
+          range.start, range.end,
         );
         invalidConst.add(name);
       }
@@ -328,7 +336,7 @@ export function resolveComputationGraph(
       typeEnv[name] = kind;
       incremental?.write('computed-kind', name, kind);
     } catch (error) {
-      expressionError(report, error, input.expressionOffset);
+      expressionError(report, error, input);
       failed.add(name);
     }
   }
@@ -390,10 +398,12 @@ export function resolveComputationGraph(
         continue;
       }
       const normalized = normalizeError(error);
+      const offset = Number.isFinite(normalized.offset) ? normalized.offset : 0;
+      const range = input.authoredRange?.(offset);
       report(
         'local.computation.expression',
         `Constant "${name}" cannot be evaluated: ${normalized.message}`,
-        input.expressionOffset + (Number.isFinite(normalized.offset) ? normalized.offset : 0),
+        range?.start ?? input.expressionOffset + offset, range?.end,
       );
       markFailedConst(name);
     }
