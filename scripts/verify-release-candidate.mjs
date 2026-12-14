@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
+import { verifyMatrixEvidence } from './release-matrix-evidence.mjs';
 
 // Check the exact archive validated by packed-consumer tests before OIDC
 // publication. The manifest binds the archive to the checked-out source commit.
@@ -17,10 +18,11 @@ assert.equal(verification.filename, filename);
 assert.ok(Array.isArray(verification.checks) && verification.checks.length > 0);
 assert.equal(manifest.version, pkg.version);
 assert.equal(manifest.commit, execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim());
-// An archive built from a dirty worktree has no committed source to bind to.
-// Older manifests omit dirty; absence keeps the existing committed-release meaning.
-assert.ok(manifest.dirty === undefined || typeof manifest.dirty === 'boolean', 'release manifest dirty field must be a boolean when present');
-assert.notEqual(manifest.dirty, true, 'release manifest marks its source worktree dirty; publish a committed release asset instead');
+assert.equal(manifest.dirty, false, 'Require a clean committed candidate');
+const compatibility = JSON.parse(await readFile('docs/compatibility/compatibility-manifest.json', 'utf8'));
+verifyMatrixEvidence(verification, manifest.commit, compatibility);
+assert.equal(verification.matrix.refs.ReactiveMD.tree,
+  execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim());
 const archive = await readFile(path.join(directory, filename));
 const sha256 = createHash('sha256').update(archive).digest('hex');
 const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;

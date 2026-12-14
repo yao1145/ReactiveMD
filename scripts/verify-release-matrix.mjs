@@ -1,6 +1,7 @@
 // Trusted committed sources only. --prepare stages new pins in isolated copies;
 // the default acceptance run never re-locks, patches or repins a consumer.
 import assert from 'node:assert/strict';
+import { verifyMatrixEvidence } from './release-matrix-evidence.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -243,5 +244,25 @@ if (!prepare) {
   }
 }
 const result = { mode: prepare ? 'staged-only' : 'verified', refs, tools, installCommand, artifacts, payloads, passed, evidence: out };
+if (!prepare) {
+  // Publish only the exact installed archive. Keep private machine paths and
+  // raw logs in the local evidence directory, outside the upload directory.
+  const { name, version, file, sha256, integrity } = enginePkg;
+  const commit = refs.ReactiveMD.commit;
+  const verification = {
+    name, version, filename: basename(file), sha256, integrity, checks: passed,
+    matrix: { mode: result.mode, refs, installCommand, tools,
+      digests: Object.fromEntries(artifacts.map(item => [item.name, item.sha256])) },
+  };
+  verifyMatrixEvidence(verification, commit, read(join(engine, 'docs/compatibility/compatibility-manifest.json')));
+  const upload = join(out, 'release-package');
+  mkdirSync(upload);
+  copyFileSync(file, join(upload, verification.filename));
+  write(join(upload, 'package-verification.json'), verification);
+  // All source snapshots are the committed Git trees, not working directories.
+  write(join(upload, 'release-manifest.json'), {
+    version, commit, dirty: false, sha256, integrity, node: tools.node, verifiedAt: new Date().toISOString(),
+  });
+}
 write(join(out, 'result.json'), result);
 console.log(result.mode, out);
