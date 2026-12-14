@@ -464,7 +464,7 @@ IIFE 产物，暴露全局 `ReactiveMD`，加载时对 `application/reactive-md+
 
 退出码含义：0 成功，2 用法错误，3 编译/渲染/构建失败，4 I/O 错误，5 资源或安全策略错误。
 
-`build` 支持 `--format html|pdf`、`--mode interactive|static`、`--state-file`、`--component-state-file`、`--document-id`、`--random-seed`、`--assets inline|omit`、`--asset-root`、`--locale`、`--color-scheme`、`--title`、`--strict` 以及 `--pdf-*` 系列。
+`build` 支持 `--format html|pdf`、`--mode interactive|static`、`--document-expressions`、`--state-file`、`--component-state-file`、`--document-id`、`--random-seed`、`--assets inline|omit`、`--asset-root`、`--locale`、`--color-scheme`、`--title`、`--strict` 以及 `--pdf-*` 系列。
 
 ## 编辑器包
 

@@ -464,7 +464,7 @@ Component styles are emitted as CSS files, never injected by the JavaScript entr
 
 Documented exit codes: 0 success, 2 usage, 3 compile/render/build failure, 4 I/O, 5 asset or security policy.
 
-`build` accepts `--format html|pdf`, `--mode interactive|static`, `--state-file`, `--component-state-file`, `--document-id`, `--random-seed`, `--assets inline|omit`, `--asset-root`, `--locale`, `--color-scheme`, `--title`, `--strict` and the `--pdf-*` family.
+`build` accepts `--format html|pdf`, `--mode interactive|static`, `--document-expressions`, `--state-file`, `--component-state-file`, `--document-id`, `--random-seed`, `--assets inline|omit`, `--asset-root`, `--locale`, `--color-scheme`, `--title`, `--strict` and the `--pdf-*` family.
 
 ## Editor package
 
