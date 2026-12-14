@@ -77,11 +77,69 @@ if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
 
 The SDK checks the shape, version and fingerprint. The shared V2/V3 compiler validates every body, even if unused. It lowers this call to `(price + 1) * rate` on a copy of the syntax tree and preserves the source and ranges. The published document carries the protocol and key, not handlers or a declaration table. Runtime, SSR and React use ordinary built-in expressions. Both `price` and `rate` are reactive dependencies; editor references point only at names actually present in the source.
 
-Only complete inline interpolations in strict, final documents are supported. Each function has one numeric parameter, evaluated exactly once before any fallible operation. Bodies and arguments support numbers, variables, arithmetic, remainder and a small list of math calls such as `round`, `min` and `abs`. Declare every other variable as a numeric dependency. Recursion, cross-calls, conditionals, short-circuit operators, arrays, attribute calls, and calls in `const` or `computed` are unsupported. Limits: 8 functions per contract, 8 extra dependencies and 256 body characters per function, 4,096 calls per document and 256 Ki UTF-16 code units of cumulative expansion growth.
+### A discount function with two arguments
 
-An exact source hit also requires the same contract key. Edited documents recompile; Workers exchange full documents and confirm the key. Unconfirmed replies from older Workers are rejected. Streaming, custom embedding policies, precompiled restoration, static and offline exports are unsupported. Standalone handlers cannot register through this protocol.
+Protocol v1 keeps its single `parameter` and whole inline interpolations. For multiple parameters or calls in declarations, select `reactive-md-document-expressions/v2` and replace `parameter` with an ordered `parameters` array. All declarations in one contract use the same shape. An older SDK cannot silently downgrade v2 to v1.
 
-CLI support is lint-only: write `JSON.stringify(documentExpressions)` to a UTF-8 file (at most 64 KiB) and run `reactive-md lint --document-expressions contract.json article.md`. Run `node scripts/verify-document-expressions.mjs --browser` for the CLI, real Workers, SSR hydration and three browser engines.
+The example takes a percentage, not a fraction. At a unit price of 200, moving the slider from 15 to 20 updates both the inline quote and the derived total from 170 to 160.
+
+```ts
+import { compileLocal, createLocalRuntime, readLocalPrecompiled, serializeLocalPrecompiled } from 'reactive-md';
+import { LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2, negotiateLocalDocumentExpressions } from 'reactive-md/sdk';
+
+const documentExpressions = negotiateLocalDocumentExpressions({
+  target: 'document',
+  protocols: [LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2],
+  sdkRange: '^0.7.0',
+  functions: [{
+    name: 'discount', version: '1.0.0',
+    parameters: [{ name: 'price', kind: 'number' }, { name: 'rate', kind: 'number' }],
+    dependencies: [], result: 'number', body: 'price * (1 - rate / 100)',
+  }],
+});
+const options = { documentExpressions };
+const source = [
+  '<number bind="price" label="Price" initial="200">',
+  '<slider bind="rate" label="Rate" min="0" max="100" step="1" initial="15">',
+  '<computed name="total" value="{{ discount(price, rate) }}">',
+  '',
+  'Quote: {{ discount(price, rate) }} / {{ total }}',
+].join('\n');
+const result = compileLocal(source, options);
+if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+const ir = await serializeLocalPrecompiled(result, options);
+const restored = await readLocalPrecompiled(ir, source, options);
+const runtime = createLocalRuntime(restored.ok ? restored.result.document : result.document);
+try {
+  console.log(runtime.evaluate('total')); // 170
+  runtime.setParameter('rate', 20);
+  console.log(runtime.evaluate('total')); // 160
+} finally { runtime.dispose(); }
+```
+
+### Evaluation and diagnostics
+
+Both protocols require strict, final documents and the default embedding policy. A v2 function takes 1–8 numeric parameters. Arguments evaluate once each, left to right, before any fallible operation. The compiler enforces this in the body: `price * (1 - rate / 100)` is valid; `rate - price` changes order, `price * price` repeats a read and `sqrt(price) + rate` can fail before the second argument. Parameters shadow document variables only inside the body. Arguments resolve at the call site. List all other variables in `dependencies`; captures cannot share a name with a parameter.
+
+Use numbers, variables, arithmetic, remainder and the math allowlist (including `round`, `min` and `abs`). The call must occupy an entire inline interpolation or, for v2, the entire value interpolation of `computed` or `const`. Constants may depend on other constants but not controls, external data or computed values. Cross-calls, recursion, conditionals, short-circuit operators, arrays and calls in ordinary attributes are rejected. Limits: 8 functions per contract, 8 captures and 256 body characters per function, 4,096 calls per document and 256 Ki UTF-16 code units of cumulative expansion growth. Both the original and expanded expressions must fit the parser budgets.
+
+Negotiation rejects duplicate parameters. Diagnostics use half-open UTF-16 offsets in the authored source. `local.expression.expression-arity` highlights the closing parenthesis for missing arguments or the first excess argument. Type errors point at the offending argument. Captures have no authored token at the call site, so their errors point at the function name. A dynamic dependency of a constant reports `local.computation.const`; a computation cycle reports `local.computation.cycle`.
+
+### Editing and exporting
+
+A complete result is reusable only when both source and contract identity match. Ordinary edits reuse syntax checkpoints and the dependency graph. A declaration-only edit sends a complete source and contract to the Worker. If other options are unchanged, the session can replay authored syntax and unaffected semantic tasks. Patches require the same document, baseline revision and full options key; the reply must also confirm the contract key. An invalid edit returns full diagnostics. Repair establishes a fresh successful baseline, and the next edit can use patches again.
+
+Precompiled files store lowered built-in expressions, the protocol and the declaration digest. Pass the original contract when reading. The reader checks call projections, dependencies and constant constraints. Load only trusted build artifacts: checksums cannot authenticate a publisher. Recompile from source on a miss; Worker `loadPrecompiled` does this automatically. Static HTML preserves the rendered values. Offline HTML includes serializable declarations and pinned IR. Missing or damaged IR falls back to the source, while malformed declarations report an error. Host callbacks remain local to the registering process.
+
+Save the example's `source` as `quote.reactive.md` and `JSON.stringify(documentExpressions)` as UTF-8 `contract.json` (up to 64 KiB):
+
+```sh
+reactive-md lint --document-expressions contract.json quote.reactive.md
+reactive-md build quote.reactive.md --document-expressions contract.json --mode static -o static.html
+reactive-md build quote.reactive.md --document-expressions contract.json --mode interactive -o offline.html
+```
+
+After building the engine, run `node scripts/verify-document-expressions.mjs --browser` to check the CLI, real Workers, SSR hydration and disconnected interaction. Run `node --expose-gc scripts/verify-p4-document-expressions.mjs 10000 artifacts/p4/expressions-soak.json` to compare every Worker revision with a fresh JS session, including the full result, diagnostics and author analysis.
 
 ## Verification
 
