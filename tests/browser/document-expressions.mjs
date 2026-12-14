@@ -3,7 +3,8 @@ import { hydrateRoot } from 'react-dom/client';
 import { createLocalRuntime, LocalCompileScheduler } from 'reactive-md';
 import { LocalDocumentView, LocalReactiveDocument } from 'reactive-md/react';
 
-const { source, options, changed } = window.fixture;
+const quote = location.pathname === '/quote';
+const { source, options, changed } = quote ? window.fixture.quote : window.fixture;
 const original = document.querySelector('.local-interpolation');
 const problem = error => { window.problem = String(error); };
 
@@ -20,7 +21,7 @@ async function hydrate() {
   });
   try {
     let last;
-    for (const [config, expected] of [[options, 15], [changed, 8], [options, 15]]) {
+    for (const [config, expected] of quote ? [[options, 170]] : [[options, 15], [changed, 8], [options, 15]]) {
       const outcome = await compile(config);
       if (outcome.mode !== 'worker' || !outcome.result.ok || !outcome.analysis?.bindings.length) {
         throw new Error('Worker did not complete document analysis: ' + JSON.stringify(outcome.result.diagnostics));

@@ -41,6 +41,7 @@ Build options:
 | `--format html\|pdf` | File format. Defaults to HTML. |
 | `--project-root <dir>` | Use the minimal preset and discover `plugin/` and `theme/` in a trusted project directory. Requires Vite. |
 | `--state-file <json>` | Use a validated `reactive-md-state/v1` file as the starting and reset baseline. |
+| `--document-expressions <json>` | A [document function contract](expression-extensions-en.md) shared with `lint`, UTF-8 JSON up to 64 KiB. |
 | `--component-state-file <json>` | Embed a validated `reactive-md-component-state/v1` sidecar in interactive HTML. Static output rejects it. |
 | `--document-id <id>` | Stable document identity used to scope component state. Default: the source digest. |
 | `--random-seed <uint32>` | Document-level component random seed. |

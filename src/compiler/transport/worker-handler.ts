@@ -461,7 +461,7 @@ function startCompileContext(
       };
       // A precompiled baseline is just a full response for the patch protocol.
       // The first edit warms the regular session; no private checkpoints persist.
-      const load = !current && sourcePhase === undefined && !snapshot?.documentExpressions ? options.loadPrecompiled : undefined;
+      const load = !current && sourcePhase === undefined ? options.loadPrecompiled : undefined;
       const ready = session.ready;
       if (!load && !ready) {
         complete();

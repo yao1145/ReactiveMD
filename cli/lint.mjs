@@ -1,4 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
+import { readDocumentExpressionContract } from './fs-utils.mjs';
 import { loadCore } from './package.mjs';
 import { expandLintInputs } from './glob.mjs';
 
@@ -134,11 +135,7 @@ export async function runLint(rawArgs, context) {
   let compileOptions;
   if (contractPath) {
     try {
-      const file = await stat(contractPath);
-      if (!file.isFile() || file.size > 65536) throw new TypeError('Invalid contract file');
-      const data = await readFile(contractPath);
-      if (data.length > 65536) throw new TypeError('Invalid contract size');
-      compileOptions = { documentExpressions: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) };
+      compileOptions = { documentExpressions: await readDocumentExpressionContract(contractPath) };
     } catch {
       stderr.write(locale === 'zh' ? '无法读取文档表达式契约（最多 64 KiB 的 UTF-8 JSON 文件）。\n'
         : 'Cannot read document expression contract (expected a UTF-8 JSON file up to 64 KiB).\n');

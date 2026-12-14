@@ -64,6 +64,8 @@ describe('declarative document expression protocol', () => {
     expect(doc.documentExpressions).toEqual({ protocol, key: options.documentExpressions.key });
     expect(doc.dependencies?.[node.id]).toEqual(['price', 'rate']);
     expect(node.value).toBe('(price + 1) * rate');
+    const spaced = compileLocal(source.replace('subtotal(price + 1)', 'subtotal( price + 1 )'), options);
+    expect(spaced.ok && spaced.document.nodes.at(-1)!.children!.at(-1)!.value).toBe('( price + 1 ) * rate');
     expect(JSON.stringify(doc)).not.toContain(signature.body);
     const runtime = createLocalRuntime(doc);
     expect(runtime.evaluate(node.value!)).toBe(15);
@@ -175,7 +177,7 @@ describe('declarative document expression protocol', () => {
     expect(call(replies[1])).toBe(15);
   });
 
-  it('rejects precompile and portable exports, never silently dropping the declared body', async () => {
+  it('requires matching declarations for legacy precompile and portable exports', async () => {
     const result = compileLocal(source, options);
     const plain = compileLocal('# Plain');
     if (!result.ok || !plain.ok) throw new Error('Expected valid fixture');
@@ -183,7 +185,9 @@ describe('declarative document expression protocol', () => {
     await expect(serializeLocalPrecompiled(plain, options)).rejects.toThrow(/Document expressions/);
     const file = await serializeLocalPrecompiled(plain);
     expect(await readLocalPrecompiled(file, '# Plain', options)).toEqual({ ok: false, reason: 'options' });
-    expect(() => portableCompileOptions(options)).toThrow(/Document expressions/);
+    expect(portableCompileOptions(options)).toMatchObject(options);
+    const legacy = await serializeLocalPrecompiled(result, options);
+    expect(await readLocalPrecompiled(legacy, source, options)).toStrictEqual({ ok: true, result });
     expect(() => createShareableHtml({ compiled: result } as Parameters<typeof createShareableHtml>[0])).toThrow(/Document expressions/);
   });
 });

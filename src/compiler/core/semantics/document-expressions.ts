@@ -37,6 +37,7 @@ interface Template {
   /** Per-function identity: an unrelated declaration must not evict this call. */
   key: string;
   parts: string[];
+  legacy: boolean;
 }
 
 interface Plan {
@@ -78,7 +79,7 @@ function prepare(contract: AnyLocalDocumentExpressionContract): Plan {
     for (const ref of names) types[ref] = 'number';
     if (inferAst(ast, types) !== 'number') throw new TypeError(name + ' must produce a number.');
     installed.set(name, { signature: { name, version, parameters: parameters.map(p => p.kind), dependencies, result: 'number' } });
-    templates.set(name, { parts, key: JSON.stringify(fn) });
+    templates.set(name, { parts, key: JSON.stringify(fn), legacy: 'parameter' in fn });
   }
   const plan = { installed, templates };
   plans.set(contract, plan);
@@ -106,7 +107,8 @@ function expand(expression: string, template: Template, plan: Plan): Expansion {
   let value = template.parts[0];
   for (const [index, arg] of ast.args.entries()) {
     numeric(arg);
-    const { start, end } = call.args[index];
+    // v1 retained whitespace between the parentheses in its published value.
+    const { start, end } = template.legacy ? { start: call.open + 1, end: call.close } : call.args[index];
     offsets.push(value.length + 1);
     value += '(' + expression.slice(start, end) + ')' + template.parts[index + 1];
   }
@@ -114,6 +116,24 @@ function expand(expression: string, template: Template, plan: Plan): Expansion {
   try { compileExpression(value); }
   catch { throw new LocalExpressionError('expression-budget', 'Expanded call exceeds the expression limit.', 0); }
   return { value, ast, call, offsets };
+}
+
+/** Replay only the declaration substitutions, never a whole Markdown parse. */
+export function documentProjectionReader(contract: AnyLocalDocumentExpressionContract) {
+  const plan = prepare(contract);
+  let calls = 0;
+  let added = 0;
+  return (expression: string, value: string) => {
+    const head = /^([A-Za-z_]\w*)\s*\(/.exec(expression);
+    const template = head && plan.templates.get(head[1]);
+    if (!template) return;
+    if (++calls > 4096 || (added += Math.max(0, value.length - expression.length)) > 256 * 1024) {
+      throw new TypeError('Document call expansion budget exceeded.');
+    }
+    const expected = expand(expression, template, plan);
+    if (expected.value !== value) throw new TypeError('Lowered expression differs from the declaration.');
+    return expected.ast;
+  };
 }
 
 type Locate = (start: number, end: number) => SourceRange;

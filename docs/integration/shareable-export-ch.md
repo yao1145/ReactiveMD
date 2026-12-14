@@ -39,6 +39,7 @@ reactive-md lint "docs/**/*.reactive.md" --json --strict
 | `--format html\|pdf` | 文件格式，默认 HTML。 |
 | `--project-root <dir>` | 在可信项目目录中装配精简预设，自动发现 `plugin/` 与 `theme/`。需要 Vite。 |
 | `--state-file <json>` | 使用经过校验的 `reactive-md-state/v1` 文件作为打开和重置基线。 |
+| `--document-expressions <json>` | 与 `lint` 共用的[文档函数契约](expression-extensions-ch.md)，UTF-8 JSON，上限 64 KiB。 |
 | `--component-state-file <json>` | 将经过校验的 `reactive-md-component-state/v1` sidecar 写入交互式 HTML；静态导出拒绝该选项。 |
 | `--document-id <id>` | 组件状态的稳定文档身份；默认使用源码摘要。 |
 | `--random-seed <uint32>` | 文档级组件随机种子。 |
