@@ -73,6 +73,19 @@ describe('versioned document calls', () => {
     }
   });
 
+  it('checks a derived signature before a binary operator can blame the wrong operand', () => {
+    const text = '<number bind="price" label="Price" initial="200">\r\n'
+      + '<input bind="rate" label="Rate" initial="15">\r\n'
+      + computed('discount(price, rate)');
+    const start = text.lastIndexOf('rate');
+    for (const backend of ['v2', 'v3'] as const) {
+      const result = compileLocal(text, changed('price - rate'), { backend });
+      expect(result.diagnostics[0]).toMatchObject({
+        code: 'local.expression.expression-type', range: { start, end: start + 4 },
+      });
+    }
+  });
+
   it('resolves consts, rejects dynamic reads and cycles, and keeps body captures out of source ranges', () => {
     const good = compileLocal('<const name="cost" value="{{ 200 }}">\n' + computed('discount(cost, 15)', 'const'), options);
     expect(good.ok && good.document.computations?.total.value).toBe(170);
