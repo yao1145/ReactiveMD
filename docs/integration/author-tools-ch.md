@@ -77,11 +77,13 @@ const documentExpressions = negotiateLocalDocumentExpressions({
   }],
 });
 const source = '<number bind="rate" label="Rate" initial="15">\r\n\r\n🧾 {{ discount(200) }}';
-const analysis = analyzeLocalSource(source, { documentExpressions });
+const analysis = analyzeLocalSource(source, { documentExpressionsV2: documentExpressions });
 const signature = localSignatureAt(analysis, source.indexOf('200'));
 const fix = localQuickFixForDiagnostic(source, analysis, analysis.diagnostics[0]);
 console.log(signature.activeParameter, fix.text); // 0, ", rate"
 ```
+
+默认的 `completeLocalSource` 只返回既有四类补全。需要函数建议时，请用 `completeLocalSource(source, offset, options, { includeFunctions: true })`，并处理 `AuthorCompletionWithFunctions` 新增的 `function` 分支。
 
 `analysis.functions` 列出宿主函数的名称、签名、版本、协议、显式依赖和按源码位置排序的调用点。移动光标时，`localSignatureAt` 返回声明 `declaration`、调用点 `call` 和从 0 开始的当前参数序号 `activeParameter`。光标在函数名上时序号为 `null`，在调用外时整个结果为 `undefined`。调用与参数范围均为原始文本中的 UTF-16 半开区间。补全项的可选字段 `cursorOffset` 表示光标在插入文本 `insertText` 内的位置，可用来将光标放进括号。
 

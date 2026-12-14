@@ -1,6 +1,6 @@
 import { createShareableHtml, type ShareableHtmlOptions } from '../shareable';
 import { compatibleDocumentExpressions } from './document-expressions';
-import { readDocumentExpressionOption } from '../sdk/document-expressions';
+import { declaresExpressions, readDocumentExpressionOption } from '../sdk/document-expressions';
 import { resolveLocalState } from '../local/runtime/state';
 import { readLocalConfig, validateLocalDocumentConfig } from '../assemblies/default-config';
 import { localAssemblyIdentity, localAssemblySeal, localConfigKeyMatches } from '../sdk/assembly';
@@ -86,8 +86,8 @@ export function createLocalExportPlan(options: LocalExportPlanOptions): LocalExp
     protocol: 'reactive-md-extensions/v1', components: [],
   };
   const diagnostics = validateLocalExtensionRequirements(requirements, config);
-  if ((options.document.documentExpressions && options.target !== 'ssr')
-    || (options.compileOptions && Object.hasOwn(options.compileOptions, 'documentExpressions'))) {
+  if (((options.document.documentExpressions || options.document.documentExpressionsV2) && options.target !== 'ssr')
+    || (options.compileOptions && declaresExpressions(options.compileOptions))) {
     let valid = false;
     try {
       const contract = options.compileOptions && readDocumentExpressionOption(options.compileOptions);

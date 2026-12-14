@@ -465,6 +465,47 @@ assert.throws(() => readExportAsset('not-an-asset'), TypeError, 'Unknown export 
 console.log('Packed public compiler, session, scan, authoring, Worker, SDK, React/SSR, export and export-asset boundaries passed.');
 `);
   process.stdout.write(run(process.execPath, ['smoke.mjs'], consumer));
+  writeFileSync(join(consumer, 'packed-worker-patch.mjs'), String.raw`
+import assert from 'node:assert/strict';
+import {
+  applyLocalResultPatch, compileLocal, diffSourceEdit, localCompileOptionsKey,
+  LOCAL_RESULT_PATCH_PROTOCOL, startLocalCompileWorker,
+} from 'reactive-md';
+
+// The compact hint is private. Regardless of the encoding, the exported
+// decoder can consume a real cloned Worker reply and never mutates the base.
+const body = word => [
+  '# Objective', word, '<slider bind="gain" label="Gain" initial="2" min="0" max="100">',
+  'Result {{ gain * 5 }}.', 'See [docs][ref].', '[ref]: /a "First"',
+  ...Array.from({ length: 25 }, (_, i) => '## Run ' + i + '\n\nNote **' + i + '** {{ gain }}'),
+].join('\n\n');
+const source = body('First sample'), next = body('First sampleA');
+for (const compact of [false, true]) {
+  let deliver;
+  const scope = { onmessage: null, postMessage: data => deliver(structuredClone(data)) };
+  const control = startLocalCompileWorker(scope, { backend: 'v3' });
+  const send = payload => new Promise(resolve => {
+    deliver = resolve;
+    scope.onmessage({ data: { protocol: LOCAL_RESULT_PATCH_PROTOCOL, documentId: 'a',
+      includeAuthorAnalysis: true, ...payload } });
+  });
+  try {
+    const first = await send({ id: 1, revision: 1, source });
+    assert.ok(first.result?.ok);
+    const previous = structuredClone(first.result);
+    const second = await send({ id: 2, revision: 2, baseRevision: 1, edit: diffSourceEdit(source, next),
+      targetLength: next.length, optionsKey: localCompileOptionsKey(undefined),
+      ...(compact ? { compactProse: true } : {}),
+    });
+    assert.ok(second.patch?.document);
+    assert.equal(!!second.patch.document.prose, compact);
+    assert.deepEqual(applyLocalResultPatch(first.result, second.patch), structuredClone(compileLocal(next)));
+    assert.deepEqual(first.result, previous);
+  } finally { control.dispose(); }
+}
+console.log('Packed Worker patch decoding passed with both encodings.');
+`);
+  process.stdout.write(run(process.execPath, ['packed-worker-patch.mjs'], consumer));
   // Use fresh processes in both orders: importing one graph must not hide
   // duplicate classes, registries or option identity tables in the other.
   writeFileSync(join(consumer, 'entry-identity.mjs'), String.raw`
@@ -614,6 +655,26 @@ const compiled = compileLocal('# Survey');
 if (compiled.ok) createLocalRuntime(compiled.document, { network }).dispose();
 void networkPlugin;
 `);
+  // Do not widen closed 0.11.0 read contracts through an unrelated patch.
+  writeFileSync(join(consumer, 'legacy-0110.ts'), `
+import type { LocalCompileOptions, LocalDocument, LocalCompilePatchRequest, LocalDocumentPatch } from 'reactive-md';
+type PublicRequestHasNoPrivateHint = 'compactProse' extends keyof LocalCompilePatchRequest ? never : true;
+type PublicReplyHasNoPrivateEnvelope = 'prose' extends keyof LocalDocumentPatch ? never : true;
+export const publicPatch: [PublicRequestHasNoPrivateHint, PublicReplyHasNoPrivateEnvelope] = [true, true];
+import type { AuthorCompletion } from 'reactive-md/authoring';
+import { LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL } from 'reactive-md/sdk';
+export function parameter(options: LocalCompileOptions) {
+  return options.documentExpressions?.functions[0]?.parameter.name;
+}
+export function protocol(doc: LocalDocument) {
+  const protocol: typeof LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL | undefined =
+    doc.documentExpressions?.protocol;
+  return protocol;
+}
+export const kinds: Record<AuthorCompletion['kind'], string> = {
+  tag: 'tag', attribute: 'attribute', binding: 'binding', value: 'value'
+};
+`);
   writeFileSync(join(consumer, 'diagnostics.ts'), `
 import { compileLocal, type Diagnostic } from 'reactive-md';
 import { createDiagnosticReport, type LocalObserver } from 'reactive-md/observability';
@@ -632,7 +693,7 @@ for (const diagnostic of report.diagnostics) {
   void labels[severity];
 }
 `);
-  writeFileSync(join(consumer, 'tsconfig.json'), JSON.stringify({compilerOptions:{target:'ES2022', module:'NodeNext',moduleResolution:'NodeNext',strict:true,noEmit:true,skipLibCheck:false},include:['consumer.ts', 'network.ts', 'diagnostics.ts']}));
+  writeFileSync(join(consumer, 'tsconfig.json'), JSON.stringify({compilerOptions:{target:'ES2022', module:'NodeNext',moduleResolution:'NodeNext',strict:true,noEmit:true,skipLibCheck:false},include:['consumer.ts', 'network.ts', 'diagnostics.ts', 'legacy-0110.ts']}));
   run(process.execPath, [resolve(consumer, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'], consumer);
   console.log('Packed NodeNext declarations passed in an independent consumer.');
 } finally {

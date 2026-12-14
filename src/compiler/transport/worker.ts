@@ -18,7 +18,7 @@ import { createLocalObservabilityDiagnostic } from '../../local/observability';
 import { createLocalTraceId, emitLocalDiagnostic, emitLocalTrace, type LocalObserver, type LocalTraceEvent } from '../../local/observability-core';
 import type { AuthorAnalysis } from '../../local/source/authoring';
 import { validAuthorFunctions } from '../../local/source/author-functions';
-import { readDocumentExpressionOption } from '../../sdk/document-expressions';
+import { matchesDeclarationIdentity, readDocumentExpressionOption } from '../../sdk/document-expressions';
 import { localCodeUnitPrefix } from '../../local/source/source-context';
 import { createLocalCompileSession, type LocalCompileSession } from '../../local/compilation/dispatch';
 import type { CompilerSelection } from '../../local/compilation/backend';
@@ -76,8 +76,6 @@ export interface LocalCompileRequest {
 
 /** An incremental request; only sent once a `patch-v1` worker was confirmed. */
 export interface LocalCompilePatchRequest {
-  /** Accept a checked, contiguous paragraph suffix instead of individual shifts. */
-  compactProse?: true;
   documentId?: string;
   collectPerformance?: boolean;
   traceId?: string;
@@ -455,13 +453,16 @@ function compileFailureDetail(error: unknown): string {
 }
 
 const documentContractFailure = 'The compiler did not confirm the requested document expression contract';
+function workerContractFailure(options?: LocalCompileOptions) {
+  return options?.documentExpressionsV2
+    ? documentContractFailure + ' (v2). Refresh the page and Worker assets together; patch-v1 does not negotiate functions.'
+    : documentContractFailure;
+}
 
 function documentContractMatches(options: LocalCompileOptions | undefined, result: LocalCompileResult): boolean {
   if (!result.ok) return true;
-  const expected = options?.documentExpressions;
-  const actual = result.document?.documentExpressions;
-  return expected === undefined ? actual === undefined
-    : !!expected && actual?.key === expected.key && actual.protocol === expected.protocol;
+  const expected = options?.documentExpressionsV2 ?? options?.documentExpressions;
+  return !!result.document && matchesDeclarationIdentity(result.document, expected);
 }
 
 export function compileFailureDiagnostic(error: unknown): Diagnostic {
@@ -934,10 +935,10 @@ export class LocalCompileScheduler {
     let revision: number | undefined;
 
     if (response.ok) {
-      const expected = job.options?.documentExpressions;
+      const expected = job.options?.documentExpressionsV2 ?? job.options?.documentExpressions;
       if (response.documentExpressionKey !== expected?.key) {
         this.baseline = null;
-        failure = documentContractFailure;
+        failure = workerContractFailure(job.options);
       } else if (isPatchResponse(response)) {
         const patchStarted = now();
         const applied = this.applyResponsePatch(job, response);
@@ -952,7 +953,7 @@ export class LocalCompileScheduler {
           failure = 'The compile worker returned an invalid result';
         } else if (!documentContractMatches(job.options, full.result)) {
           this.baseline = null;
-          failure = documentContractFailure;
+          failure = workerContractFailure(job.options);
         } else {
           result = full.result;
           revision = typeof full.revision === 'number' ? full.revision : undefined;

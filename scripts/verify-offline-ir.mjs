@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, firefox, webkit, expect } from '@playwright/test';
 
@@ -35,6 +35,34 @@ const original = JSON.parse(interactive.match(payloadPattern)[2]);
 const [, ir] = JSON.parse(original.precompiled);
 assert.equal(ir.document.source, source);
 assert.ok(ir.document.bindings.n && ir.document.nodes.length);
+// Use the same actual installed package and standalone runtime as the CLI.
+// The one-shot SDK omits status; an explicit final session includes it.
+const root = dirname(dirname(cli));
+const entry = name => import(pathToFileURL(join(root, 'dist-library', name)).href);
+const api = await entry('reactive-md.js');
+const server = await entry('reactive-md-react-server.js');
+const runtimeScript = readFileSync(join(root, 'dist-standalone/reactive-md-standalone.js'), 'utf8');
+const css = readFileSync(join(root, 'dist-library/reactive-md.css'), 'utf8');
+function finalHtml(kind) {
+  const compileOptions = { sourcePhase: 'final' };
+  const session = api.createLocalCompileSession();
+  try {
+    const compiled = kind === 'single' ? api.compileLocal(source, compileOptions) : session.compile(source, compileOptions);
+    assert.ok(compiled.ok);
+    const { document } = compiled;
+    const runtime = api.createLocalRuntime(document);
+    try {
+      const rendered = server.renderLocalStaticDocument({ document, runtime });
+      assert.ok(rendered.ok);
+      const html = api.createShareableHtml({ title: 'Final', source, compiled, compileOptions, css, runtimeScript,
+        state: api.createLocalStateFile(document, document.initialState), staticMarkup: rendered.markup });
+      const payload = JSON.parse(html.match(payloadPattern)[2]);
+      assert.equal(payload.compileOptions.sourcePhase, 'final');
+      assert.equal(JSON.parse(payload.precompiled)[1].status, kind === 'single' ? undefined : 'valid');
+      return html;
+    } finally { runtime.dispose(); }
+  } finally { session.dispose(); }
+}
 const engine = process.env.PLAYWRIGHT_ENGINE ?? 'chromium';
 const browser = await ({ chromium, firefox, webkit }[engine]).launch({ headless: true });
 try {
@@ -78,6 +106,21 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
     console.log('PASS', engine, 'offline', scenario);
+  }
+  for (const kind of ['single', 'session']) {
+    const path = join(directory, 'final-' + kind + '.html');
+    writeFileSync(path, finalHtml(kind));
+    const page = await browser.newPage({ offline: true });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('request', request => { if (/^https?:/.test(request.url())) errors.push(request.url()); });
+    await page.goto(pathToFileURL(path).href);
+    await expect(page.locator('[data-reactive-md-compile]')).toHaveAttribute('data-reactive-md-compile', 'precompiled');
+    await page.getByRole('slider', { name: 'Seats' }).press('ArrowRight');
+    await expect(page.locator('.local-document')).toContainText('Count: 3');
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log('PASS', engine, 'offline explicit final', kind);
   }
   const page = await browser.newPage({ offline: true, javaScriptEnabled: false });
   await page.goto(pathToFileURL(join(directory, 'static.html')).href);

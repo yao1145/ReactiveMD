@@ -50,7 +50,7 @@ export type LocalHtmlFlag = (typeof LOCAL_HTML_FLAGS)[number];
 export const LOCAL_RECOVERY_STRATEGY_VERSION = '2';
 
 import { readEmbedding } from './embedding';
-import { readDocumentExpressionOption, type AnyLocalDocumentExpressionContract } from '../../sdk/document-expressions';
+import { declaresExpressions, readDocumentExpressionOption, type AnyLocalDocumentExpressionContract } from '../../sdk/document-expressions';
 
 export type LocalOptionCheck =
   | {
@@ -681,7 +681,7 @@ export function readOptionCheck(
   }
 
   let documentExpressions: AnyLocalDocumentExpressionContract | undefined;
-  if (Object.hasOwn(record, 'documentExpressions')) {
+  if (declaresExpressions(record)) {
     try {
       documentExpressions = readDocumentExpressionOption(record);
       if (documentExpressions && (!strict || sourcePhase === 'streaming' || embedding !== readEmbedding(undefined))) {

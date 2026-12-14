@@ -1,6 +1,6 @@
 export { LOCAL_PRECOMPILED_FORMAT, serializeLocalPrecompiled, readLocalPrecompiled, type LocalPrecompiledRead } from '../precompiled';
 export { analyzeLocalSource, completeLocalSource, renameLocalBinding, formatLocalSource } from './source/authoring';
-export type { AuthorToken, AuthorBinding, AuthorAnalysis, AuthorCompletion, AuthorCompletionKind, AuthorMacroDefinition, AuthorRename } from './source/authoring';
+export type { AuthorToken, AuthorBinding, AuthorAnalysis, AuthorCompletion, AuthorCompletionKind, AuthorCompletionWithFunctions, AuthorMacroDefinition, AuthorRename } from './source/authoring';
 export { compileLocal } from './compilation/compiler';
 export { createLocalCompileSession, LocalCompileSession } from './compilation/dispatch';
 export type { CompilerBackend, CompilerSelection, CompilerInvocation, CompilerReport } from './compilation/backend';

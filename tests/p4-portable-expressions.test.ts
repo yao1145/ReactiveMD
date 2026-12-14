@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  compileLocal, createLocalStateFile, createShareableHtml, readLocalPrecompiled, serializeLocalPrecompiled,
+  compileLocal, createLocalCompileSession, createLocalStateFile, createShareableHtml, readLocalPrecompiled, serializeLocalPrecompiled,
   startLocalCompileWorker, type LocalCompileResult, type LocalCompileWorkerScope, type LocalCompileResponse,
 } from '../src';
 import { createLocalExportPlan } from '../src/export';
@@ -10,8 +10,8 @@ import { getDefaultLocalConfig, negotiateLocalDocumentExpressions as negotiate, 
 import quote from './fixtures/p4-document-expressions.json';
 
 const offer = quote.offer as LocalDocumentExpressionOfferV2;
-const options = { documentExpressions: negotiate(offer) };
-const different = { documentExpressions: negotiate({ ...offer, functions: [{ ...offer.functions[0], body: 'price - rate' }] }) };
+const options = { documentExpressionsV2: negotiate(offer) };
+const different = { documentExpressionsV2: negotiate({ ...offer, functions: [{ ...offer.functions[0], body: 'price - rate' }] }) };
 const { source } = quote;
 const result = compileLocal(source, options);
 if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
@@ -26,6 +26,27 @@ function tamper(file: string, mutate: (result: Extract<LocalCompileResult, {ok: 
 }
 
 describe('portable numeric declarations', () => {
+  for (const phase of [undefined, 'final'] as const) {
+    it('seals both one-shot and session function IR: ' + (phase ?? 'implicit'), async () => {
+      const opts = { ...options, ...(phase && { sourcePhase: phase }) };
+      const session = createLocalCompileSession();
+      try {
+        for (const compiled of [compileLocal(source, opts), session.compile(source, opts)]) {
+          if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+          const file = await serializeLocalPrecompiled(compiled, opts);
+          expect(await readLocalPrecompiled(file, source, opts)).toStrictEqual({ ok: true, result: compiled });
+          const html = createShareableHtml({
+            source, compiled, title: 'Quote', css: 'body{}', staticMarkup: '<p>170</p>',
+            compileOptions: opts, runtimeScript: JSON.stringify(OFFLINE_IR_PIN),
+            state: createLocalStateFile(compiled.document, compiled.document.initialState),
+          });
+          expect(html).toContain('"precompiled":');
+          expect(html).not.toContain(OFFLINE_IR_PIN);
+        }
+      } finally { session.dispose(); }
+    });
+  }
+
   it('rejects stale cached values for a numeric constant', async () => {
     const text = '<const name="base" value="{{ 200 }}">\n<const name="quote" value="{{ discount(base, 15) }}">';
     const result = compileLocal(text, options);
@@ -41,9 +62,13 @@ describe('portable numeric declarations', () => {
     expect(await readLocalPrecompiled(file, source, different)).toEqual({ ok: false, reason: 'options' });
     expect(await readLocalPrecompiled(file, source)).toEqual({ ok: false, reason: 'options' });
     for (const bad of [
-      tamper(file, ({ document }) => { delete document.documentExpressions; }),
-      tamper(file, ({ document }) => { document.documentExpressions = { ...document.documentExpressions!, key: 'other' }; }),
-      tamper(file, ({ document }) => { document.documentExpressions = { ...document.documentExpressions!, protocol: 'reactive-md-document-expressions/v1' }; }),
+      tamper(file, ({ document }) => { delete document.documentExpressionsV2; }),
+      tamper(file, ({ document }) => {
+        Object.assign(document, { documentExpressions: document.documentExpressionsV2 });
+        delete document.documentExpressionsV2;
+      }),
+      tamper(file, ({ document }) => { document.documentExpressionsV2 = { ...document.documentExpressionsV2!, key: 'other' }; }),
+      tamper(file, ({ document }) => { Object.assign(document.documentExpressionsV2!, { protocol: 'reactive-md-document-expressions/v1' }); }),
       tamper(file, ({ document }) => { delete document.dependencies; }),
       tamper(file, ({ document }) => { delete document.bindings.rate; }),
       tamper(file, ({ document }) => { document.computations!.total.dependencies.pop(); }),
@@ -67,7 +92,7 @@ describe('portable numeric declarations', () => {
         if (!frame.ok) throw new Error(frame.message);
         expect(frame.result).toStrictEqual(compileLocal(source, config));
         expect(frame.incremental?.route === 'precompiled').toBe(hit);
-        expect(frame.documentExpressionKey).toBe(config.documentExpressions.key);
+        expect(frame.documentExpressionKey).toBe(config.documentExpressionsV2.key);
         expect(frame.analysis?.tokens.length).toBeGreaterThan(0);
       } finally { worker.dispose(); }
     }
@@ -90,7 +115,7 @@ describe('portable numeric declarations', () => {
     expect(() => createShareableHtml({ ...input, mode: 'static', compileOptions: different })).toThrow(/Document expressions/);
     const interactive = createShareableHtml({ ...input, mode: 'interactive', runtimeScript: JSON.stringify(OFFLINE_IR_PIN) });
     expect(interactive).toContain('"precompiled":');
-    expect(interactive).toContain(options.documentExpressions.key);
+    expect(interactive).toContain(options.documentExpressionsV2.key);
     expect(interactive).not.toContain(OFFLINE_IR_PIN);
   });
 });

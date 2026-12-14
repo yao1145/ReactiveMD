@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  analyzeLocalSource, completeLocalSource, localQuickFixForDiagnostic, localSignatureAt,
+  analyzeLocalSource, completeLocalSource as complete, localQuickFixForDiagnostic, localSignatureAt,
   renameLocalBinding, type LocalCompileOptions, type SourceRange,
 } from '../src/authoring';
 import { compileLocal } from '../src/local';
@@ -12,9 +12,16 @@ import {
 import fixture from './fixtures/p4-document-expressions.json';
 
 const offer = fixture.offer as LocalDocumentExpressionOfferV2;
-const options = { documentExpressions: negotiateLocalDocumentExpressions(offer) };
+const options = { documentExpressionsV2: negotiateLocalDocumentExpressions(offer) };
 const controls = fixture.source.slice(0, fixture.source.indexOf('<computed'));
 const part = (source: string) => ({ start, end }: SourceRange) => source.slice(start, end);
+const completeLocalSource = (source: string, offset: number, opts?: LocalCompileOptions) =>
+  complete(source, offset, opts, { includeFunctions: true });
+it('retains the closed public completion set until function support is requested', () => {
+  const text = controls + '{{ dis';
+  expect(complete(text, text.length, options)).not.toContainEqual(expect.objectContaining({ kind: 'function' }));
+  expect(completeLocalSource(text, text.length, options)).toContainEqual(expect.objectContaining({ kind: 'function' }));
+});
 const signature = 'discount(price: number, rate: number): number';
 
 function applyFix(source: string, opts: LocalCompileOptions = options) {
@@ -44,10 +51,10 @@ describe('public author signatures, references and exact edits', () => {
       expect(localSignatureAt(analysis, call.close!)?.activeParameter).toBe(1);
       expect(localSignatureAt(analysis, call.range.end)).toBeUndefined();
     }
-    expect(validAuthorFunctions(structuredClone(analysis.functions!), source, options.documentExpressions)).toBe(true);
+    expect(validAuthorFunctions(structuredClone(analysis.functions!), source, options.documentExpressionsV2)).toBe(true);
     const malformed = structuredClone(analysis.functions!);
     malformed[0].calls[0].commas[0]++;
-    expect(validAuthorFunctions(malformed, source, options.documentExpressions)).toBe(false);
+    expect(validAuthorFunctions(malformed, source, options.documentExpressionsV2)).toBe(false);
     for (const backend of ['v2', 'v3'] as const) {
       const result = compileLocal(source, options, { backend });
       if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
@@ -87,7 +94,7 @@ describe('public author signatures, references and exact edits', () => {
       const help = localSignatureAt(analysis, text.lastIndexOf('ra') + 2);
       expect(help?.activeParameter, text).toBe(1);
       expect(part(text)(help!.call.args[1])).toBe('ra');
-      expect(validAuthorFunctions(analysis.functions!, text, options.documentExpressions)).toBe(true);
+      expect(validAuthorFunctions(analysis.functions!, text, options.documentExpressionsV2)).toBe(true);
     }
   });
 

@@ -668,7 +668,7 @@ function createSession(
               && !previousDocument.recoveries?.length ? previousDocument.document : undefined;
             const themed = editFeatures?.references && theme && prior?.theme === theme
               && prior.source === documentSyntax.source && !prior.capabilities && !prior.extensions
-              && !prior.macroConfigKey && !prior.html && !prior.documentExpressions
+              && !prior.macroConfigKey && !prior.html && !prior.documentExpressions && !prior.documentExpressionsV2
               && !checked.config?.replacements.length && checked.config?.themes.some(item => item.name === theme);
             const patch = editDocumentSyntax(documentSyntax.parsed, documentSyntax.source, text, edit,
               parse, checked.maxSyntaxNodes, themed ? {

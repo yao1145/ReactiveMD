@@ -35,9 +35,9 @@ function installWorker() {
 
 function sequence(fixture, edits) {
   const offer = fixture.offer;
-  const regular = { documentExpressions: negotiate(offer) };
-  const altered = { documentExpressions: negotiate({ ...offer, functions: [{ ...offer.functions[0], body: 'price - rate' }] }) };
-  const captured = { documentExpressions: negotiate({ ...offer, functions: [{
+  const regular = { documentExpressionsV2: negotiate(offer) };
+  const altered = { documentExpressionsV2: negotiate({ ...offer, functions: [{ ...offer.functions[0], body: 'price - rate' }] }) };
+  const captured = { documentExpressionsV2: negotiate({ ...offer, functions: [{
     ...offer.functions[0], dependencies: [{ name: 'extra', kind: 'number' }], body: 'price * (1 - rate / 100) + extra',
   }] }) };
   const prefix = '# Estimate\r\n\r\n<number bind="extra" label="Extra" initial="1">\r\n';

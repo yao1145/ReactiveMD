@@ -27,7 +27,8 @@ async function hydrate() {
         throw new Error('Worker did not complete document analysis: ' + JSON.stringify(outcome.result.diagnostics));
       }
       const doc = outcome.result.document;
-      if (doc.documentExpressions?.key !== config.documentExpressions.key) throw new Error('Stale contract');
+      const field = quote ? 'documentExpressionsV2' : 'documentExpressions';
+      if (doc[field]?.key !== config[field].key) throw new Error('Stale contract');
       const runtime = createLocalRuntime(doc);
       const value = runtime.evaluate(doc.nodes.at(-1).children.at(-1).value);
       if (value !== expected) throw new Error('Unexpected Worker result ' + value);

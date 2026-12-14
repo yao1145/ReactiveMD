@@ -67,9 +67,12 @@ export type LocalDocumentRecordKey =
   | 'dependencies'
   | 'tableShapes';
 
+/** @internal Internal wire optimization, not a public construction contract. */
+export type ProsePatch = LocalResultPatch & {
+  readonly document: { readonly prose: { index: number; leaf: string; ids: readonly string[] } };
+};
+
 export interface LocalDocumentPatch {
-  /** Negotiated plain-text edit and ordered root IDs, starting at the edited paragraph. */
-  readonly prose?: { index: number; leaf: string; ids: readonly string[] };
   readonly source?: LocalSourceEdit;
   readonly removed?: readonly string[];
   readonly values?: Record<string, unknown>;
@@ -678,11 +681,12 @@ function shiftSubtree(node: LocalNode, delta: number, suffix?: SuffixTranslation
 
 // The Worker has already compared every shifted subtree. Reconstruct only
 // the affected roots, without indexing the document or resolving child IDs.
-function applyProsePatch(base: Extract<LocalCompileResult, { ok: true }>, patch: LocalDocumentPatch): LocalCompileResult | null {
+function applyProsePatch(base: Extract<LocalCompileResult, { ok: true }>, patch: LocalDocumentPatch & { prose?: unknown }): LocalCompileResult | null {
   const { source: edit, prose } = patch;
   const before = base.document;
-  if (!edit || !prose || !Array.isArray(prose.ids) || Object.keys(patch).length !== 2
-    || before.macroConfigKey || before.html || before.capabilities || before.documentExpressions) return null;
+  if (!edit || !isRecord(prose) || typeof prose.index !== 'number' || typeof prose.leaf !== 'string'
+    || !Array.isArray(prose.ids) || Object.keys(patch).length !== 2
+    || before.macroConfigKey || before.html || before.capabilities || before.documentExpressions || before.documentExpressionsV2) return null;
   const { index, ids, leaf } = prose;
   if (!Number.isSafeInteger(index) || index < 0 || index >= before.nodes.length
     || ids.length !== before.nodes.length - index) return null;
@@ -717,7 +721,7 @@ export function applySharedLocalResultPatch(base: LocalCompileResult, patch: Loc
     if (base.ok && base.diagnostics.length === 0 && base.recoveries === undefined
       && patch.kind === 'result-patch' && patch.protocol === LOCAL_RESULT_PATCH_PROTOCOL
       && patch.diagnostics === undefined && patch.recoveries === undefined) {
-      if (patch.document.prose !== undefined) return applyProsePatch(base, patch.document);
+      if ('prose' in patch.document) return applyResultPatch(base, patch, true);
       const { source, nodes, roots, values, records, removed } = patch.document;
       if (source && Array.isArray(nodes) && nodes.length
         && roots === undefined && values === undefined && records === undefined && removed === undefined
@@ -808,7 +812,14 @@ function applyResultPatch(base: LocalCompileResult, patch: LocalResultPatch, sha
     if (!base.ok || !isRecord(patch)) return null;
     if (patch.kind !== 'result-patch' || patch.protocol !== LOCAL_RESULT_PATCH_PROTOCOL) return null;
     const documentPatch = patch.document;
-    if (!isRecord(documentPatch) || documentPatch.prose !== undefined) return null;
+    if (!isRecord(documentPatch)) return null;
+    // Accept the internal shape on both receivers. Never fall through to
+    // ordinary patch application if a compact envelope fails validation.
+    if ('prose' in documentPatch) {
+      if (base.diagnostics.length || base.recoveries !== undefined
+        || patch.diagnostics !== undefined || patch.recoveries !== undefined) return null;
+      return applyProsePatch(base, documentPatch);
+    }
     const baseDocument = base.document;
     if (!isRecord(baseDocument)) return null;
 

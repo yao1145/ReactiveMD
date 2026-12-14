@@ -50,7 +50,39 @@ export interface LocalDocumentExpressionContractV2 extends Omit<LocalDocumentExp
 }
 
 export type AnyLocalDocumentExpressionContract = LocalDocumentExpressionContract | LocalDocumentExpressionContractV2;
-export type AnyLocalDocumentExpressionIdentity = Pick<AnyLocalDocumentExpressionContract, 'protocol' | 'key'>;
+export type LocalDocumentExpressionIdentityV2 = Pick<LocalDocumentExpressionContractV2, 'protocol' | 'key'>;
+export type AnyLocalDocumentExpressionIdentity = LocalDocumentExpressionIdentity | LocalDocumentExpressionIdentityV2;
+
+/** Keep the original closed v1 fields readable by 0.11.0 consumers. */
+export function declarationOptions(contract?: AnyLocalDocumentExpressionContract) {
+  if (!contract) return {};
+  return contract.protocol === LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2
+    ? { documentExpressionsV2: contract } : { documentExpressions: contract };
+}
+
+export function declarationIdentity(contract?: AnyLocalDocumentExpressionContract) {
+  if (!contract) return {};
+  const { protocol, key } = contract;
+  return protocol === LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2
+    ? { documentExpressionsV2: { protocol, key } } : { documentExpressions: { protocol, key } };
+}
+
+/** Keep identities in the negotiated slot; accepting a matching key in
+ * the wrong slot would violate the public read contract after transport. */
+export function matchesDeclarationIdentity(
+  value: { documentExpressions?: LocalDocumentExpressionIdentity; documentExpressionsV2?: LocalDocumentExpressionIdentityV2 },
+  expected?: AnyLocalDocumentExpressionIdentity,
+): boolean {
+  const v2 = expected?.protocol === LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2;
+  if ((v2 ? value.documentExpressions : value.documentExpressionsV2) !== undefined) return false;
+  const identity = v2 ? value.documentExpressionsV2 : value.documentExpressions;
+  return expected === undefined ? identity === undefined
+    : !!expected && identity?.key === expected.key && identity.protocol === expected.protocol;
+}
+
+export function declaresExpressions(value: object) {
+  return Object.hasOwn(value, 'documentExpressions') || Object.hasOwn(value, 'documentExpressionsV2');
+}
 
 function invalid(reason: string): never {
   throw new TypeError('Document expressions: ' + reason);
@@ -116,10 +148,18 @@ export function negotiateLocalDocumentExpressions(offer: LocalDocumentExpression
 
 /** Never trust a key supplied by the host or the result of structured cloning. */
 export function readDocumentExpressionOption(options: object): AnyLocalDocumentExpressionContract | undefined {
-  const entry = Object.getOwnPropertyDescriptor(options, 'documentExpressions');
-  if (!entry) return undefined;
-  if (!entry.enumerable || !('value' in entry)) invalid('expected a data property');
-  if (entry.value === undefined) return undefined;
+  const first = Object.getOwnPropertyDescriptor(options, 'documentExpressions');
+  const second = Object.getOwnPropertyDescriptor(options, 'documentExpressionsV2');
+  for (const item of [first, second]) {
+    if (item && (!item.enumerable || !('value' in item))) invalid('expected a data property');
+  }
+  if (first?.value !== undefined && second?.value !== undefined) invalid('use a single document expression protocol');
+  // A pre-release JS host may still send a v2 envelope in the original slot.
+  // Accept only a fully negotiated object; canonical output uses the v2 slot.
+  const entry = second?.value !== undefined ? second : first;
+  if (entry?.value === undefined) return undefined;
+  if (entry === second && Object.getOwnPropertyDescriptor(entry.value ?? {}, 'protocol')?.value
+    !== LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2) invalid('expected the v2 protocol');
   if (canonicalContracts.has(entry.value)) return entry.value;
   const fields = readExpressionFields(entry.value, ['target', 'protocol', 'sdkVersion', 'functions', 'key']);
   if (fields.target !== 'document' || fields.sdkVersion !== LOCAL_SDK_VERSION) invalid('incompatible contract');

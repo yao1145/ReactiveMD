@@ -16,4 +16,4 @@ export const offer = {
     dependencies: [], result: 'number', body: 'price * (1 - rate / 100)',
   }],
 };
-export const options = { documentExpressions: negotiateLocalDocumentExpressions(offer) };
+export const options = { documentExpressionsV2: negotiateLocalDocumentExpressions(offer) };

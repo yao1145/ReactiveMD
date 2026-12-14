@@ -97,7 +97,8 @@ const documentExpressions = negotiateLocalDocumentExpressions({
     dependencies: [], result: 'number', body: 'price * (1 - rate / 100)',
   }],
 });
-const options = { documentExpressions };
+// v1 uses documentExpressions. Do not set both fields.
+const options = { documentExpressionsV2: documentExpressions };
 const source = [
   '<number bind="price" label="Price" initial="200">',
   '<slider bind="rate" label="Rate" min="0" max="100" step="1" initial="15">',
@@ -116,6 +117,8 @@ try {
   console.log(runtime.evaluate('total')); // 160
 } finally { runtime.dispose(); }
 ```
+
+Opt into multiple arguments with `documentExpressionsV2`. Results carry the v2 identity in that field; `documentExpressions` stays v1-only. A separate Worker advertising `patch-v1` only negotiates transport, not functions. Deploy content-hashed page and Worker assets together. If the peer does not confirm the declaration, the scheduler reports `local.worker.compile` with refresh guidance rather than guessing v1 semantics.
 
 ### Evaluation and diagnostics
 

@@ -329,10 +329,11 @@ body.reactive-md-export {
 export function createShareableHtml(options: ShareableHtmlOptions): string {
   const compileOptions = normalizeCompileOptions(options.compileOptions);
   const supplied = options.compiled;
-  const projection = supplied ?? (compileOptions?.documentExpressions && compileLocal(options.source, compileOptions));
-  if (compileOptions?.documentExpressions || (supplied?.ok && supplied.document.documentExpressions)) {
+  const declarations = compileOptions?.documentExpressionsV2 ?? compileOptions?.documentExpressions;
+  const projection = supplied ?? (declarations && compileLocal(options.source, compileOptions));
+  if (declarations || (supplied?.ok && (supplied.document.documentExpressions || supplied.document.documentExpressionsV2))) {
     if (!projection?.ok || projection.document.source !== options.source
-      || !compatibleDocumentExpressions(projection.document, compileOptions?.documentExpressions, getLocalComponentRegistry(compileOptions?.config))) {
+      || !compatibleDocumentExpressions(projection.document, declarations, getLocalComponentRegistry(compileOptions?.config))) {
       throw new TypeError('Document expressions require a matching compiled source, declaration contract and dependencies.');
     }
   }
@@ -433,7 +434,7 @@ export function createShareableHtml(options: ShareableHtmlOptions): string {
   const policy = envelopePolicy(interactive, optionCheck.html);
 
   let script = options.runtimeScript ?? '';
-  if (interactive && script.includes(OFFLINE_IR_PIN)) {
+  if (interactive && options.compileOptions?.sourcePhase !== 'streaming' && script.includes(OFFLINE_IR_PIN)) {
     const compiled = projection ?? compileLocal(options.source, payload.compileOptions);
     const sealed = sealOfflineIr(compiled, options.source, payload.compileOptions);
     if (sealed) {

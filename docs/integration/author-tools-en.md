@@ -77,11 +77,13 @@ const documentExpressions = negotiateLocalDocumentExpressions({
   }],
 });
 const source = '<number bind="rate" label="Rate" initial="15">\r\n\r\n🧾 {{ discount(200) }}';
-const analysis = analyzeLocalSource(source, { documentExpressions });
+const analysis = analyzeLocalSource(source, { documentExpressionsV2: documentExpressions });
 const signature = localSignatureAt(analysis, source.indexOf('200'));
 const fix = localQuickFixForDiagnostic(source, analysis, analysis.diagnostics[0]);
 console.log(signature.activeParameter, fix.text); // 0, ", rate"
 ```
+
+The default `completeLocalSource` retains its four original completion kinds. To include calls, use `completeLocalSource(source, offset, options, { includeFunctions: true })` and handle the extra `function` case in `AuthorCompletionWithFunctions`.
 
 `analysis.functions` contains host names, signatures, versions, protocols, explicit dependencies and sorted call sites. Query `localSignatureAt` while the caret moves: the result has `declaration`, `call` and a zero-based `activeParameter` (null on the name). It returns `undefined` outside a call. Call and argument ranges are half-open UTF-16 spans in the original text. Use the optional `cursorOffset` inside a completion's `insertText` to position the caret between parentheses.
 

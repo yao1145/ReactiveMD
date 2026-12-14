@@ -3,7 +3,7 @@ import { compileLocal, createLocalCompileSession, createLocalRuntime, LocalCompi
   type LocalCompileOptions, type LocalCompileResult } from '../src';
 import { analyzeResult } from '../src/compiler/transport/worker-job';
 import type { LocalCompileWorkerResponse, LocalCompileWorkerScope } from '../src/compiler/transport/worker';
-import { FakeWorker } from './fixtures/compile-worker';
+import { FakeWorker, negotiatedResponse, okResult } from './fixtures/compile-worker';
 import {
   LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL, LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2,
   negotiateLocalDocumentExpressions as negotiate, type LocalDocumentExpressionOfferV2,
@@ -12,17 +12,57 @@ import fixture from './fixtures/p4-document-expressions.json';
 
 const offer = fixture.offer as LocalDocumentExpressionOfferV2;
 const discount = offer.functions[0];
-const options = { documentExpressions: negotiate(offer) };
+const options = { documentExpressionsV2: negotiate(offer) };
 const source = fixture.source;
 const computed = (expression: string, kind = 'computed') =>
   '<' + kind + ' name="total" value="{{ ' + expression + ' }}">';
 const controls = source.slice(0, source.indexOf('<computed'));
-const changed = (body: string) => ({ documentExpressions: negotiate({ ...offer, functions: [{ ...discount, body }] }) });
+const changed = (body: string) => ({ documentExpressionsV2: negotiate({ ...offer, functions: [{ ...discount, body }] }) });
 
 describe('versioned document calls', () => {
+  it('keeps the v1 slot closed and rejects mixed or mislabelled declarations', () => {
+    const result = compileLocal(source, options);
+    if (!result.ok) throw new Error('fixture');
+    expect(result.document.documentExpressions).toBeUndefined();
+    expect(result.document.documentExpressionsV2).toEqual({
+      key: options.documentExpressionsV2.key, protocol: LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2,
+    });
+    const v1 = negotiate({ ...offer, protocols: [LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL], functions: [{
+      name: 'double', version: '1.0.0', parameter: { name: 'amount', kind: 'number' },
+      dependencies: [], result: 'number', body: 'amount * 2',
+    }] });
+    for (const value of [{ ...options, documentExpressions: v1 }, { documentExpressionsV2: v1 }]) {
+      const invalid = compileLocal('Plain', value as LocalCompileOptions);
+      expect(invalid.ok).toBe(false);
+      expect(invalid.diagnostics[0].code).toBe('local.options.invalid');
+    }
+    // Accept the early JavaScript-only P4 option but never leak a v2
+    // identity into a v1 document field.
+    const early = Object.fromEntries([['documentExpressions', options.documentExpressionsV2]]);
+    expect(compileLocal(source, early)).toStrictEqual(result);
+  });
+
+  it('never treats patch-v1 as v2 function support, or reuses an unconfirmed baseline', () => {
+    const worker = new FakeWorker();
+    const replies: LocalCompileResult[] = [];
+    const scheduler = new LocalCompileScheduler({ createWorker: () => worker, onResult: r => replies.push(r.result) });
+    try {
+      scheduler.schedule(source, options, undefined, undefined, { immediate: true });
+      worker.receive(negotiatedResponse(worker.messages[0], okResult(source)));
+      expect(replies[0]).toMatchObject({ ok: false, diagnostics: [{ code: 'local.worker.compile' }] });
+      expect(replies[0].diagnostics[0].message).toContain('Refresh the page and Worker assets together');
+      scheduler.schedule(source + '!', options, undefined, undefined, { immediate: true });
+      expect(worker.messages).toHaveLength(2);
+      const response = negotiatedResponse(worker.messages[1], compileLocal(source + '!', options));
+      if (!response.ok) throw new Error('unexpected fixture error');
+      worker.receive({ ...response, documentExpressionKey: options.documentExpressionsV2.key });
+      expect(replies[1]).toStrictEqual(compileLocal(source + '!', options));
+    } finally { scheduler.dispose(); }
+  });
+
   it('preserves the original wire contract and rejects ambiguous declarations', () => {
-    expect(options.documentExpressions.protocol).toBe(LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2);
-    expect(options.documentExpressions.functions[0].parameters.map(p => p.name)).toEqual(['price', 'rate']);
+    expect(options.documentExpressionsV2.protocol).toBe(LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2);
+    expect(options.documentExpressionsV2.functions[0].parameters.map(p => p.name)).toEqual(['price', 'rate']);
     expect(() => negotiate({ ...offer, protocols: [LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL] })).toThrow(/protocol/);
     for (const parameters of [[], [discount.parameters[0], discount.parameters[0]], Array(9).fill(discount.parameters[0])]) {
       expect(() => negotiate({ ...offer, functions: [{ ...discount, parameters }] })).toThrow();
@@ -96,7 +136,7 @@ describe('versioned document calls', () => {
     });
     const cycle = computed('discount(price, 15)') + '\n<computed name="price" value="{{ total }}">';
     expect(compileLocal(cycle, options).diagnostics[0].code).toBe('local.computation.cycle');
-    const captures = { documentExpressions: negotiate({ ...offer, functions: [{
+    const captures = { documentExpressionsV2: negotiate({ ...offer, functions: [{
       ...discount, parameters: [discount.parameters[0]], dependencies: [discount.parameters[1]],
     }] }) };
     for (const text of ['{{ discount(200) }}', computed('discount(200)')]) {
@@ -187,7 +227,7 @@ describe.each(['v2', 'v3'] as const)('declaration-aware %s sessions', backend =>
         scope.onmessage!({ data: request });
         const frame = frames.pop()!;
         expect(frame.ok).toBe(true);
-        if (i === 1) expect(frame).toMatchObject({ patch: { kind: 'result-patch' }, documentExpressionKey: options.documentExpressions.key });
+        if (i === 1) expect(frame).toMatchObject({ patch: { kind: 'result-patch' }, documentExpressionKey: options.documentExpressionsV2.key });
         if (i === 2) expect(frame).toMatchObject({ incremental: { sessionReason: 'declarations', compiledCharacters: 0 } });
         const cold = compileLocal(text, config, { backend });
         if (frame.ok) expect(frame.analysis).toStrictEqual(analyzeResult(text, config, cold));

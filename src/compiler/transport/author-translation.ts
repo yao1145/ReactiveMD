@@ -1,7 +1,7 @@
 import type { AuthorAnalysis } from '../../local/source/authoring';
 import { samePresentationRevision } from '../../local/compilation/presentation-revision';
 import type { LocalCompileResult, LocalDocument, LocalNode, SourceRange } from '../../local/types';
-import type { LocalResultPatch, LocalSourceEdit } from './compile-patch';
+import type { LocalResultPatch, LocalSourceEdit, ProsePatch } from './compile-patch';
 
 // Keep a single bounded, private mapping in a Worker document context. The
 // public response remains complete; nothing changes on the wire or in hosts.
@@ -75,9 +75,10 @@ export function translateAuthorAnalysis(
   return change && copyAnalysis(seed, change.span, change.delta);
 }
 
+// Emit only for a scheduler that can retain the presentation proof.
 export function compactProsePatch(
   base: LocalCompileResult, result: LocalCompileResult, patch: LocalResultPatch, edit: LocalSourceEdit,
-): LocalResultPatch | undefined {
+): ProsePatch | undefined {
   if (!base.ok || !result.ok || !patch.document.nodes || patch.document.nodes.length < 10) return;
   const change = proseChange(base, result, patch, edit);
   if (!change) return;

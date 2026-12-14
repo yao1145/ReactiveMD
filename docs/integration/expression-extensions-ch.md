@@ -97,7 +97,8 @@ const documentExpressions = negotiateLocalDocumentExpressions({
     dependencies: [], result: 'number', body: 'price * (1 - rate / 100)',
   }],
 });
-const options = { documentExpressions };
+// v1 使用 documentExpressions。两者互斥。
+const options = { documentExpressionsV2: documentExpressions };
 const source = [
   '<number bind="price" label="Price" initial="200">',
   '<slider bind="rate" label="Rate" min="0" max="100" step="1" initial="15">',
@@ -116,6 +117,8 @@ try {
   console.log(runtime.evaluate('total')); // 160
 } finally { runtime.dispose(); }
 ```
+
+使用 `documentExpressionsV2` 显式选择多参数调用。编译结果在同名字段上携带 v2 身份，原 `documentExpressions` 只用于 v1。独立 Worker 的 `patch-v1` 只协商增量传输，不代表函数支持。页面和 Worker 请用内容哈希同时更新。旧 Worker 未确认声明时，调度器将返回 `local.worker.compile` 并提示刷新，不会按 v1 猜算。
 
 ### 求值与诊断
 

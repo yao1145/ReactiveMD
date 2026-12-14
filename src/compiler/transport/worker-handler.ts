@@ -1,3 +1,4 @@
+import { withFinalStatus } from '../core/session/source-phase';
 import { readLocalPrecompiled } from '../../precompiled';
 import { cacheAuthorAnalysis, translateAuthorAnalysis, compactProsePatch } from './author-translation';
 import type { AuthorAnalysis } from '../../local/source/authoring';
@@ -374,12 +375,13 @@ function startCompileContext(
             incremental,
             ...(state.sourcePhase === undefined ? {} : { sourcePhase: state.sourcePhase }),
           };
-      if (state.options?.documentExpressions) response.documentExpressionKey = state.options.documentExpressions.key;
+      const declarations = state.options?.documentExpressionsV2 ?? state.options?.documentExpressions;
+      if (declarations) response.documentExpressionKey = declarations.key;
       if (includeAnalysis && response.ok) {
         const started = now();
         response.analysis = analyzeResult(state.source, state.options, state.result);
         if (negotiated && metrics.backend === 'v3' && !metrics.fallbackReason && metrics.route !== 'precompiled'
-          && !state.options?.documentExpressions && !state.deep && state.sourcePhase !== 'streaming') {
+          && !declarations && !state.deep && state.sourcePhase !== 'streaming') {
           state.analysis = cacheAuthorAnalysis(state.result, response.analysis);
         }
         response.metrics = { ...response.metrics, analysisMs: safeDuration(now() - started) };
@@ -431,10 +433,11 @@ function startCompileContext(
       const complete = (restored?: LocalCompileResult, precompiledMs = 0): void => {
         const started = now();
         try {
-          const sameDeclarationBase = session.supportsDocumentExpressionUpdates && current?.options?.documentExpressions
-            && snapshot?.documentExpressions && current.optionsKey !== optionsKey
-            && localWorkerOptionsKey({ ...current.options, documentExpressions: undefined })
-              === localWorkerOptionsKey({ ...snapshot, documentExpressions: undefined });
+          const sameDeclarationBase = session.supportsDocumentExpressionUpdates
+            && (current?.options?.documentExpressions || current?.options?.documentExpressionsV2)
+            && (snapshot?.documentExpressions || snapshot?.documentExpressionsV2) && current.optionsKey !== optionsKey
+            && localWorkerOptionsKey({ ...current.options, documentExpressions: undefined, documentExpressionsV2: undefined })
+              === localWorkerOptionsKey({ ...snapshot, documentExpressions: undefined, documentExpressionsV2: undefined });
           if (current !== null && (current.documentId !== full.documentId || (current.optionsKey !== optionsKey && !sameDeclarationBase))) {
             // The compiler's public option key does not yet include every budget
             // field; drop a cache built under different permissions or limits.
@@ -468,7 +471,7 @@ function startCompileContext(
       };
       // A precompiled baseline is just a full response for the patch protocol.
       // The first edit warms the regular session; no private checkpoints persist.
-      const load = !current && sourcePhase === undefined ? options.loadPrecompiled : undefined;
+      const load = !current && sourcePhase !== 'streaming' ? options.loadPrecompiled : undefined;
       const ready = session.ready;
       if (!load && !ready) {
         complete();
@@ -482,7 +485,7 @@ function startCompileContext(
             const file = await load?.(full.documentId, full.source, controller.signal);
             if (file && !controller.signal.aborted) {
               const read = await readLocalPrecompiled(file, full.source, snapshot);
-              if (read.ok) restored = read.result;
+              if (read.ok) restored = withFinalStatus(read.result, sourcePhase);
             }
           } catch {
             // The original source remains authoritative when an asset is unavailable.
@@ -510,7 +513,8 @@ function startCompileContext(
 
     if (request.protocol !== LOCAL_RESULT_PATCH_PROTOCOL) return;
     cancelPreparation();
-    const patchRequest = request as LocalCompilePatchRequest;
+    // Only our sharing-aware scheduler requests this optional encoding.
+    const patchRequest = request as LocalCompilePatchRequest & { compactProse?: true };
     const state = current;
     const retry = (message: string, code: string): void => {
       postRetryableFailure(target, patchRequest, message, code, state?.revision);
@@ -519,7 +523,8 @@ function startCompileContext(
       retry('No complete compile is available to patch', 'stale-base');
       return;
     }
-    if (state.options?.documentExpressions && patchRequest.optionsKey !== state.optionsKey) {
+    const declarations = state.options?.documentExpressionsV2 ?? state.options?.documentExpressions;
+    if (declarations && patchRequest.optionsKey !== state.optionsKey) {
       retry('Document expressions require the exact baseline options signature', 'options-mismatch');
       return;
     }
@@ -629,7 +634,7 @@ function startCompileContext(
       try {
         const response: LocalCompilePatchResponse = {
           id: patchRequest.id,
-          ...(state.options?.documentExpressions && { documentExpressionKey: state.options.documentExpressions.key }),
+          ...(declarations && { documentExpressionKey: declarations.key }),
           ...(state.documentId === undefined ? {} : { documentId: state.documentId }),
           ...(patchRequest.traceId === undefined ? {} : { traceId: patchRequest.traceId, requestId: patchRequest.requestId, sourceRevision: patchRequest.sourceRevision }),
           ok: true,
@@ -642,7 +647,7 @@ function startCompileContext(
           ...(state.sourcePhase === undefined ? {} : { sourcePhase: state.sourcePhase }),
           metrics,
         };
-        const eligible = metrics.backend === 'v3' && !metrics.fallbackReason && !state.options?.documentExpressions
+        const eligible = metrics.backend === 'v3' && !metrics.fallbackReason && !declarations
           && state.documentId === patchRequest.documentId && state.optionsKey === patchRequest.optionsKey;
         if (patchRequest.includeAuthorAnalysis === true) {
           const started = now();

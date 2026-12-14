@@ -74,11 +74,14 @@ describe('worker-owned author spans', () => {
         const reply = send({ documentId: 'A', baseRevision: revision, revision: ++revision,
           edit: diffSourceEdit(source, next), compactProse: true, optionsKey: localWorkerOptionsKey(undefined) });
         if (!reply.ok || !('patch' in reply)) throw new Error('expected patch');
-        const wire = structuredClone(reply.patch);
+        const wire = structuredClone(reply.patch) as import('../src/compiler/transport/compile-patch').ProsePatch;
         expect(wire.document.prose?.ids.length).toBeGreaterThan(10);
         const damaged = structuredClone(wire);
         damaged.document.prose!.ids = ['wrong'];
         expect(applySharedLocalResultPatch(current, damaged)).toBeNull();
+        expect(applyLocalResultPatch(current, damaged)).toBeNull();
+        expect(applyLocalResultPatch(current, { ...wire, diagnostics: [] })).toBeNull();
+        expect(applyLocalResultPatch(current, wire)).toStrictEqual(compileLocal(next));
         const applied = applySharedLocalResultPatch(current, wire);
         if (!applied?.ok) throw new Error('expected valid patch');
         expect(applied).toStrictEqual(compileLocal(next));

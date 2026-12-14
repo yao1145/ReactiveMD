@@ -8,7 +8,7 @@ import { orderComputations } from '../local/evaluation/computations';
 import { decodedAttribute, readTagAt } from '../local/source/authoring-syntax';
 import { walkLocalNodes } from '../local/source/source-context';
 import type { LocalDocument, LocalValueKind } from '../local/types';
-import type { AnyLocalDocumentExpressionContract } from '../sdk/document-expressions';
+import { matchesDeclarationIdentity, type AnyLocalDocumentExpressionContract } from '../sdk/document-expressions';
 import type { LocalComponentDefinition } from '../sdk/types';
 
 function equalReads(a: readonly string[] | null | undefined, b: readonly string[] | null): boolean {
@@ -23,9 +23,9 @@ function equalReads(a: readonly string[] | null | undefined, b: readonly string[
 export function compatibleDocumentExpressions(
   doc: LocalDocument, contract?: AnyLocalDocumentExpressionContract, installed?: readonly LocalComponentDefinition[],
 ): boolean {
-  const identity = doc.documentExpressions;
-  if (identity === undefined && contract === undefined) return true;
-  if (!contract || !identity || identity.protocol !== contract.protocol || identity.key !== contract.key || !doc.dependencies) return false;
+  if (!matchesDeclarationIdentity(doc, contract)) return false;
+  if (contract === undefined) return true;
+  if (!doc.dependencies) return false;
   try {
     const replay = documentProjectionReader(contract);
     const computed = doc.computations ?? {};

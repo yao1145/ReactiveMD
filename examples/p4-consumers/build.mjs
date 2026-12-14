@@ -28,6 +28,6 @@ try {
   runtime.dispose();
 }
 await writeFile('dist/quote.reactive.md', source);
-if (options.documentExpressions) {
-  await writeFile('dist/declarations.json', JSON.stringify(options.documentExpressions));
+if (options.documentExpressionsV2) {
+  await writeFile('dist/declarations.json', JSON.stringify(options.documentExpressionsV2));
 }

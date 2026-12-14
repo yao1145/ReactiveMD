@@ -75,7 +75,9 @@ export interface AuthorAnalysis {
   theme?: string;
 }
 
-export type AuthorCompletionKind = 'tag' | 'attribute' | 'binding' | 'value' | 'function';
+export type AuthorCompletionKind = 'tag' | 'attribute' | 'binding' | 'value';
+/** New completion kinds require an explicit opt-in to preserve exhaustive maps. */
+export type AuthorCompletionWithFunctions = AuthorCompletion | (Omit<AuthorCompletion, 'kind'> & { kind: 'function' });
 
 export interface AuthorCompletion {
   label: string;
@@ -792,10 +794,15 @@ function macroUseCompletions(source: string, offset: number, prefix: TagPrefix,
  * a suggestion never duplicates letters. Inactive regions yield no results.
  */
 export function completeLocalSource(
+  source: string, offset: number, options: LocalCompileOptions | undefined, settings: { includeFunctions: true },
+): AuthorCompletionWithFunctions[];
+export function completeLocalSource(source: string, offset: number, options?: LocalCompileOptions): AuthorCompletion[];
+export function completeLocalSource(
   source: string,
   offset: number,
   options?: LocalCompileOptions,
-): AuthorCompletion[] {
+  settings?: { includeFunctions: true },
+): AuthorCompletionWithFunctions[] {
   if (typeof source !== 'string' || !Number.isFinite(offset)) return [];
   const check = readLocalCompileOptions(options);
   if (!check.ok) return [];
@@ -844,8 +851,8 @@ export function completeLocalSource(
         }
       }
     }
-    const items = bindingCompletions(source, limit, interpolation, bindings);
-    if (allowFunction && check.documentExpressions) {
+    const items: AuthorCompletionWithFunctions[] = bindingCompletions(source, limit, interpolation, bindings);
+    if (settings?.includeFunctions && allowFunction && check.documentExpressions) {
       let start = limit;
       while (start > interpolation.innerStart && isIdentifierPart(source[start - 1])) start--;
       const prefix = source.slice(start, limit);

@@ -78,7 +78,7 @@ async function verifyWorker(backend) {
 
 async function verifyBrowser(markup) {
   const quote = JSON.parse(readFileSync('tests/fixtures/p4-document-expressions.json', 'utf8'));
-  const declarations = { documentExpressions: negotiateLocalDocumentExpressions(quote.offer) };
+  const declarations = { documentExpressionsV2: negotiateLocalDocumentExpressions(quote.offer) };
   const discount = compileLocal(quote.source, declarations);
   const quoteMarkup = render(discount);
   const saved = await serializeLocalPrecompiled(discount, declarations);
@@ -88,7 +88,7 @@ async function verifyBrowser(markup) {
   const contract = join(dir, 'contract.json');
   const bin = join(dirname(fileURLToPath(import.meta.resolve('reactive-md'))), '../bin/reactive-md.mjs');
   writeFileSync(input, quote.source);
-  writeFileSync(contract, JSON.stringify(declarations.documentExpressions));
+  writeFileSync(contract, JSON.stringify(declarations.documentExpressionsV2));
   for (const mode of ['static', 'interactive']) {
     const output = join(dir, mode + '.html');
     const run = spawnSync(process.execPath, [bin, 'build', input, '--document-expressions', contract, '--mode', mode, '-o', output],

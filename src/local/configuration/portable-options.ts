@@ -1,3 +1,4 @@
+import { declarationOptions } from '../../sdk/document-expressions';
 import { readLocalCompileOptions } from '../../assemblies/default-options';
 import type { LocalCompileOptions } from '../types';
 import { readLocalConfig } from '../../assemblies/default-config';
@@ -8,8 +9,8 @@ export function portableCompileOptions(input?: LocalCompileOptions): LocalCompil
   const check = readLocalCompileOptions(input);
   if (!check.ok) throw new TypeError(`Invalid portable compile options: ${check.message}`);
   const output: LocalCompileOptions = {
-    ...(check.documentExpressions && { documentExpressions: check.documentExpressions }),
-    ...(check.documentExpressions && input.sourcePhase === 'final' && { sourcePhase: 'final' as const }),
+    ...declarationOptions(check.documentExpressions),
+    ...(check.sourcePhase === 'final' && { sourcePhase: 'final' as const }),
     enableCss: check.html.enableCss,
     enableJavaScript: check.html.enableJavaScript,
     enableExtendedHtml: check.html.enableExtendedHtml,

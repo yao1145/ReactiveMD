@@ -121,9 +121,12 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
     const adjusted = effective === 'final' && optionPhase === 'streaming'
       ? { ...options, sourcePhase: 'final' as const }
       : options;
-    if (isStreaming && adjusted && Object.hasOwn(adjusted, 'documentExpressions')) {
-      const descriptor = Object.getOwnPropertyDescriptor(adjusted, 'documentExpressions');
-      if (descriptor && (!('value' in descriptor) || descriptor.value !== undefined)) {
+    if (isStreaming && adjusted) {
+      const active = ['documentExpressions', 'documentExpressionsV2'].some(field => {
+        const desc = Object.getOwnPropertyDescriptor(adjusted, field);
+        return desc && (!('value' in desc) || desc.value !== undefined);
+      });
+      if (active) {
         return { ok: false, status: 'failed', diagnostics: [{
           code: 'local.options.invalid', phase: 'host', severity: 'error', recoverable: false,
           range: { start: 0, end: 0 }, line: 1, column: 1,
@@ -140,8 +143,8 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
     let snapshot = cacheable ? (isStreaming ? this.streaming : this.final) : undefined;
     let sessionReason: LocalIncrementalStats['sessionReason'];
     if (!snapshot || snapshot.key !== key || snapshot.observer !== observer) {
-      const declarationBase = cacheable && adjusted?.documentExpressions
-        ? localCompileOptionsKey({ ...adjusted, documentExpressions: undefined }) : undefined;
+      const declarationBase = cacheable && (adjusted?.documentExpressions || adjusted?.documentExpressionsV2)
+        ? localCompileOptionsKey({ ...adjusted, documentExpressions: undefined, documentExpressionsV2: undefined }) : undefined;
       const replay = declarationBase && snapshot && snapshot.declarationBase === declarationBase
         && snapshot.source === source && snapshot.parserSource === undefined && snapshot.observer === observer
         ? snapshot.parser.withDocumentExpressions?.(adjusted!) : undefined;
@@ -185,7 +188,7 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
         this.recordEdit?.(snapshot.source, source, edit);
         // Presentation patches rewrite publication data. Document calls retain
         // authored syntax separately and re-lower through the semantic graph.
-        const patch = this.editPresentation && !isStreaming && !observer && previous && !adjusted?.documentExpressions
+        const patch = this.editPresentation && !isStreaming && !observer && previous && !adjusted?.documentExpressions && !adjusted?.documentExpressionsV2
           && adjusted?.strict !== false && adjusted?.limits === undefined
           && adjusted?.embedding === undefined && adjusted?.hostComponents === undefined
           ? this.editPresentation(previous, source, edit, snapshot.blocks, collectPerformance) : undefined;

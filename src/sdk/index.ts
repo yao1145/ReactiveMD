@@ -16,7 +16,7 @@ export {
 export {
   LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL, LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2, negotiateLocalDocumentExpressions,
   type LocalDocumentExpressionContractV2, type LocalDocumentExpressionFunctionV2, type LocalDocumentExpressionOfferV2,
-  type AnyLocalDocumentExpressionContract, type AnyLocalDocumentExpressionIdentity,
+  type AnyLocalDocumentExpressionContract, type AnyLocalDocumentExpressionIdentity, type LocalDocumentExpressionIdentityV2,
   type LocalDocumentExpressionContract, type LocalDocumentExpressionFunction,
   type LocalDocumentExpressionIdentity, type LocalDocumentExpressionOffer,
 } from './document-expressions';

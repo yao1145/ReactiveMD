@@ -1,3 +1,4 @@
+import { declarationIdentity } from '../../../sdk/document-expressions';
 import type { ParsedLocal } from '../syntax/document-parser';
 import { lowerDocumentExpressions } from './document-expressions';
 import type { CheckpointNodeFacts } from '../syntax/syntax';
@@ -502,9 +503,7 @@ function compileParsedLocal(
       ? { componentConfigKey: compilerComponentConfigKey(optionCheck) } : {}),
     syntaxVersion: LOCAL_SYNTAX_VERSION,
     ...(macroConfigKey ? { macroConfigKey } : {}),
-    ...(optionCheck.documentExpressions ? { documentExpressions: {
-      protocol: optionCheck.documentExpressions.protocol, key: optionCheck.documentExpressions.key,
-    } } : {}),
+    ...declarationIdentity(optionCheck.documentExpressions),
     ...(parsed.versionDeclaration ? { versionDeclaration: parsed.versionDeclaration } : {}),
     nodes,
     usedComponents: usedComponentNames ? Object.freeze([...usedComponentNames]) : collectUsedComponents(nodes),

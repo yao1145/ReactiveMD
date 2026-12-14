@@ -26,6 +26,7 @@ export type {
   AuthorBinding,
   AuthorCompletion,
   AuthorCompletionKind,
+  AuthorCompletionWithFunctions,
   AuthorMacroDefinition,
   AuthorRename,
   AuthorToken,

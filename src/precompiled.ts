@@ -1,3 +1,4 @@
+import { declaresExpressions } from './sdk/document-expressions';
 import { sha256Utf16 } from './contracts/sha256-utf16';
 import { localComponentConfigKey } from './assemblies/default-config';
 import { getLocalComponentRegistry } from './assemblies/default-registry';
@@ -60,8 +61,11 @@ async function identity(source: string, options?: LocalCompileOptions) {
 function compatible(result: Success, options?: LocalCompileOptions): boolean {
   const doc = result.document;
   const parsed = readLocalCompileOptions(options);
-  if (!parsed.ok || result.status === 'partial'
-    || (result.status !== undefined) !== (options?.sourcePhase === 'final')) return false;
+  // compileLocal keeps its legacy status-less shape, even for explicit final.
+  // A phase-aware session can additionally report a valid or recovered result.
+  if (!parsed.ok || parsed.sourcePhase === 'streaming') return false;
+  if (result.status !== undefined && (parsed.sourcePhase !== 'final'
+    || (result.status !== 'valid' && result.status !== 'recovered'))) return false;
   const policy = doc.capabilities?.policy ?? doc.html;
   if (policy && (policy.enableJavaScript !== parsed.html.enableJavaScript
     || policy.enableExtendedHtml !== parsed.html.enableExtendedHtml || policy.enableCss !== parsed.html.enableCss)) return false;
@@ -78,7 +82,7 @@ function compatible(result: Success, options?: LocalCompileOptions): boolean {
 /** Write the successful final result with the exact options used to produce it. */
 export async function serializeLocalPrecompiled(result: Success, options?: LocalCompileOptions): Promise<string> {
   if (!result.ok || !compatible(result, options)) {
-    if ((options && Object.hasOwn(options, 'documentExpressions')) || (result.ok && result.document.documentExpressions)) {
+    if ((options && declaresExpressions(options)) || (result.ok && (result.document.documentExpressions || result.document.documentExpressionsV2))) {
       throw new TypeError('Document expressions require matching final IR, dependencies and declaration options.');
     }
     throw new TypeError('Expected compatible final IR');
@@ -99,7 +103,7 @@ export async function serializeLocalPrecompiled(result: Success, options?: Local
  */
 export async function readLocalPrecompiled(file: string, source: string, options?: LocalCompileOptions): Promise<LocalPrecompiledRead> {
   try {
-    if (options && Object.hasOwn(options, 'documentExpressions') && !readLocalCompileOptions(options).ok) {
+    if (options && declaresExpressions(options) && !readLocalCompileOptions(options).ok) {
       return { ok: false, reason: 'options' };
     }
     const split = file.indexOf('\n');
