@@ -11,6 +11,7 @@ export { isEditableTarget, useKeys } from './useKeys';
 export type { LocalKeyBindings, LocalKeyOptions } from './useKeys';
 export { useComponentState } from './useComponentState';
 export type {
+  LocalComponentStateEvent,
   UseComponentStateOptions,
   UseComponentStateResult,
 } from './useComponentState';
