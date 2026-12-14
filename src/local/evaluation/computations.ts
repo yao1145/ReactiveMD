@@ -37,6 +37,12 @@ export interface ComputationInput {
   expressionOffset: number;
   /** Generated arithmetic is internal; project failures to the authored call. */
   authoredRange?: (offset: number) => SourceRange;
+  /** Validate the authored arguments before relying on the lowered arithmetic. */
+  documentCall?: {
+    key: string;
+    infer(env: Record<string, LocalValueKind>): LocalValueKind;
+    report(error: unknown): void;
+  };
   nodeId: string;
   range: { start: number; end: number };
   /** Map dataset dependencies to the original attribute text for diagnostics. */
@@ -323,9 +329,11 @@ export function resolveComputationGraph(
     }
     const compiled = expressions.get(name)!;
     try {
-      const infer = () => cache ? cache.infer(compiled, typeEnv) : compiled.inferType(typeEnv);
+      const infer = () => input.documentCall ? input.documentCall.infer(typeEnv)
+        : cache ? cache.infer(compiled, typeEnv) : compiled.inferType(typeEnv);
       const kind = input.value !== undefined ? 'array' : incremental
-        ? incremental.run('computation-type:' + name, [input.source, ...compiled.dependencies.map(dependency => present.has(dependency))], report, () => {
+        ? incremental.run('computation-type:' + name, [input.source, input.documentCall?.key,
+          ...compiled.dependencies.map(dependency => present.has(dependency))], report, () => {
           for (const dependency of compiled.dependencies) {
             incremental.read(present.has(dependency) ? 'computed-kind' : 'declared-input-kind', dependency);
           }
@@ -336,7 +344,8 @@ export function resolveComputationGraph(
       typeEnv[name] = kind;
       incremental?.write('computed-kind', name, kind);
     } catch (error) {
-      expressionError(report, error, input);
+      if (input.documentCall) input.documentCall.report(error);
+      else expressionError(report, error, input);
       failed.add(name);
     }
   }
