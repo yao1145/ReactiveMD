@@ -2,6 +2,8 @@
 
 **English** · [中文](extension-sdk-ch.md)
 
+Local P4 candidate: [Check a stateful plugin with the discount selector](p4-plugins-en.md) covers prop inference, migrations, lifecycle events and independent installation.
+
 The extension SDK has shipped since `reactive-md@0.8.0` for public extensions and unified default components; `0.10.1` keeps it at the same `0.7.0` contract. Install the current published package; use a source-built tarball only when testing unreleased changes.
 
 ```sh
