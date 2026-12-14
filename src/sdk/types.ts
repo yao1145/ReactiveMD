@@ -59,6 +59,32 @@ export interface LocalComponentProp extends Readonly<Omit<KernelPropSchema, 'enu
   readonly description?: LocalComponentText;
 }
 
+/** Preserve the parts the manifest validator does not normalize away. */
+export type LocalDeclaredComponent<P extends LocalComponentDefinition['props']> =
+  Omit<LocalComponentDefinition, 'props'> & {
+    readonly props: {
+      readonly [K in keyof P]: LocalComponentProp & Pick<P[K], 'kind' | 'enum' | 'allowPositiveNumber'>;
+    };
+  };
+
+type DeclaredScalar<T extends LocalComponentProp> =
+  T extends { kind: 'number' } ? number :
+  T extends { kind: 'boolean' } ? boolean :
+  T extends { kind: 'enum'; enum: readonly (infer V extends string)[] }
+    ? T extends { allowPositiveNumber: true } ? string : V :
+  T extends { kind: 'string' | 'enum' } ? string : string | number | boolean;
+
+/**
+ * React keeps a failed dynamic prop as null and reports a diagnostic. Even
+ * required and defaulted props can therefore be null. Choice controls can
+ * also resolve their options from a list instead of a text literal.
+ */
+export type LocalComponentPropsOf<D extends LocalComponentDefinition> = {
+  readonly [K in keyof D['props']]: DeclaredScalar<D['props'][K]> | null
+    | ('options' extends K ? readonly string[] : never)
+    | (string extends K ? readonly number[] : never);
+};
+
 /** A constraint that is either a fixed literal or a reference to a numeric prop. */
 export type LocalComponentBindingConstraint = KernelBindingConstraint;
 export type LocalComponentBindingConstraints = Readonly<NonNullable<KernelBindingSchema['constraints']>>;

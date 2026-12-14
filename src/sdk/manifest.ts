@@ -23,6 +23,7 @@ import {
   type LocalComponentCapabilities,
   type LocalComponentChildren,
   type LocalComponentDefinition,
+  type LocalDeclaredComponent,
   type LocalComponentDependency,
   type LocalComponentForm,
   type LocalComponentInitialRule,
@@ -1226,7 +1227,12 @@ export function readLocalComponentManifest(value: unknown): LocalComponentDefini
   return frozen;
 }
 
-/** `defineLocalComponent` validates, clones and freezes a manifest. */
+/** Preserve the broad signature for heterogeneous registries and old helper functions. */
+export function defineLocalComponent(input: LocalComponentDefinition): LocalComponentDefinition;
+/** Opt in with `defineLocalComponent<typeof props>` for typed React renderers. */
+export function defineLocalComponent<const P extends LocalComponentDefinition['props']>(
+  input: LocalComponentDefinition & { readonly props: P },
+): LocalDeclaredComponent<P>;
 export function defineLocalComponent(input: LocalComponentDefinition): LocalComponentDefinition {
   return readLocalComponentManifest(input);
 }

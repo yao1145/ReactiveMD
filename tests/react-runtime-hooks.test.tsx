@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest';
 import { compileLocal } from '../src/local/compilation/compiler';
 import { createLocalRuntime } from '../src/local/runtime/runtime';
 import { LocalDocumentView } from '../src/react/rendering/document/LocalDocumentView';
@@ -13,6 +13,7 @@ import {
   classifySwipe,
   isEditableTarget,
   useComponentState,
+  type UseComponentStateOptions,
   type UseComponentStateResult,
 } from '../src/react/runtime';
 import { LOCAL_COMPONENT_STATE_DOCUMENT_FORMAT, LOCAL_COMPONENT_STATE_FORMAT } from '../src/runtime-services';
@@ -58,7 +59,7 @@ describe('useComponentState', () => {
 
   function mount(
     initial: unknown,
-    options?: { version?: number },
+    options?: Partial<UseComponentStateOptions<GameState>>,
   ): { result: UseComponentStateResult<GameState>; runtime: ReturnType<typeof createLocalRuntime> } {
     let captured: UseComponentStateResult<GameState> | null = null;
     const Probe = defineReactComponent(definition(), {
@@ -67,6 +68,7 @@ describe('useComponentState', () => {
           initial: () => ({ score: 0 }),
           validate: isGameState,
           version: options?.version ?? 1,
+          ...options,
         });
         return <span>{captured.value.score}</span>;
       },
@@ -133,5 +135,51 @@ describe('useComponentState', () => {
     expect(shape.result.loaded).toBe(false);
     expect(shape.result.value).toEqual({ score: 0 });
     expect(shape.result.error).toMatch(/shape/);
+  });
+
+  it('only migrates older matching state, validates the result and never writes during SSR', () => {
+    const key = 'doc:doc:state:demo';
+    const onLifecycle = vi.fn();
+    const migrate = vi.fn((data: unknown, from: number) =>
+      from === 1 && typeof data === 'number' ? { score: data } : undefined);
+    const migrated = mount(sidecar(key, 8), { version: 2, migrate, onLifecycle });
+    expect(migrated.result).toMatchObject({ loaded: true, error: null, value: { score: 8 } });
+    expect(onLifecycle).not.toHaveBeenCalled();
+    expect(migrated.runtime.services!.state.snapshot().records[key]).toMatchObject({ stateVersion: 1, data: 8 });
+    expect(migrated.result.save().record).toMatchObject({ stateVersion: 2, data: { score: 8 } });
+    expect(mount(sidecar(key, 2, 3), { version: 2, migrate }).result.error).toMatch(/version/);
+    expect(migrate).toHaveBeenCalledTimes(1);
+    expect(mount(sidecar(key, 2), { version: 2, migrate: () => undefined }).result.error).toMatch(/version/);
+    expect(mount(sidecar(key, 2), { version: 2, migrate: () => ({ score: 'bad' } as unknown as GameState) }).result.error).toMatch(/shape/);
+    expect(mount(sidecar(key, 2), { version: 2, migrate: () => { throw new Error('secret'); } }).result.error)
+      .toBe('The component could not migrate the saved state.');
+    expect(mount(sidecar(key, 2), { validate: (_data: unknown): _data is GameState => {
+      throw new Error('bad');
+    } }).result.loaded).toBe(false);
+  });
+
+  it('infers validated scalar props without narrowing the dynamic failure value', () => {
+    const props = {
+      title: { kind: 'string' }, count: { kind: 'number', default: 1 }, locked: { kind: 'boolean' },
+      tone: { kind: 'enum', enum: ['quiet', 'bold'] },
+      width: { kind: 'enum', enum: ['auto'], allowPositiveNumber: true },
+    } as const;
+    const manifest = defineLocalComponent<typeof props>({ ...definition(), props });
+    const component = defineReactComponent(manifest, {
+      render: context => {
+        expectTypeOf(context.props.title).toEqualTypeOf<string | null>();
+        expectTypeOf(context.props.count).toEqualTypeOf<number | null>();
+        expectTypeOf(context.props.locked).toEqualTypeOf<boolean | null>();
+        expectTypeOf(context.props.tone).toEqualTypeOf<'quiet' | 'bold' | null>();
+        expectTypeOf(context.props.width).toEqualTypeOf<string | null>();
+        return null;
+      },
+      renderStatic: context => {
+        expectTypeOf(context.props.count).toEqualTypeOf<number | null>();
+        return null;
+      },
+    });
+    expect(component.definition).toEqual(defineLocalComponent({ ...definition(), props }));
+    expect(structuredClone(manifest)).toEqual(manifest);
   });
 });
