@@ -2,6 +2,8 @@
 
 **English** · [中文](README-ch.md)
 
+For the 0.11.0 engine and 0.4.0 Editor, start with [one quote in four hosts](../../docs/integration/p4-consumers-en.md).
+
 These directories use the package's public entry points and can be copied outside the repository. The commands below start from the current directory.
 
 Most examples below target `reactive-md@0.6.0`. Copy the desired example directory outside the repository, then install its pinned version from npm. React and Vite are installed from the example's own dependencies where needed.
