@@ -1,3 +1,4 @@
+import { referenceFixture, referenceRevisions } from './p4/reference-fixture.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -33,41 +34,6 @@ try {
 // node scripts/benchmark-compiler-v3-edits.mjs 21 --references [mixed.md]
 // Keep the original replay intact. Distinguish a destination edit from
 // invalidating the winning definition, which can affect every use at once.
-const definition = '[source]: https://example.com "Source"';
-function referenceFixture() {
-  const groups = Array.from({ length: 26 }, (_, i) => [
-    '## Experiment ' + i,
-    'A **local** document combines observations and reusable interactive controls. '.repeat(5),
-    '<slider bind="gain' + i + '" label="Gain" initial="2" min="0" max="100">',
-    'Signal {{ gain' + i + ' * 5 }}.',
-    'A [cross reference][source] remains valid when defined after the whole document.',
-  ].join('\n\n'));
-  return [...groups, definition].join('\n\n');
-}
-
-function referenceRevisions(source) {
-  assert.ok(source.includes(definition), 'Expected the [source] definition in the mixed fixture');
-  const url = '[source]: https://alternate.com "Changed"';
-  const duplicate = '[Source]: https://second.org "Other"';
-  const cases = [
-    ['open', definition], ['url', url], ['invalid', url + '-new'], ['repair', url],
-    ['duplicate-add', url + '\n\n' + duplicate],
-    ['winner-invalid', url + '-new\n\n' + duplicate],
-    ['winner-repair', url + '\n\n' + duplicate],
-    ['swap', duplicate + '\n\n' + url],
-    ['rename-second', duplicate + '\n\n' + url.replace('[source]', '[other]')],
-    ['remove-second', url], ['rename-label', url.replace('[source]', '[renamed]')],
-    ['repair-label', definition],
-    ['append', definition + '\n\n## Extra\n\nFirst\n\nSecond\n\nThird'],
-    ['reorder', definition + '\n\n## Extra\n\nSecond\n\nFirst\n\nThird'],
-    ['delete', definition + '\n\n## Extra\n\nFirst\n\nThird'],
-  ];
-  const rows = cases.map(([kind, line]) => ({ kind, source: source.replace(definition, line) }));
-  rows.push({ kind: 'cached', source: rows.at(-1).source });
-  return rows;
-}
-
-
 function revisions(source) {
   const rows = [{ kind: 'open', source }];
   function change(kind, from, to) {
@@ -110,6 +76,7 @@ function measure(create, rows, reference, samples) {
   const started = performance.now();
   const session = create();
   try {
+    let previous;
     for (const [i, row] of rows.entries()) {
       const before = i ? performance.now() : started;
       const result = session.compileShared(row.source, options, 'final', Boolean(reference));
@@ -120,7 +87,10 @@ function measure(create, rows, reference, samples) {
           const { mode, compiledCharacters, reusedBlocks, semanticTasks, stages } = session.stats;
           const { reusedRecords, transferredCodeUnits } = session.stats.wasm;
           row.work = { mode, route: session.stats.route, compiledCharacters, reusedBlocks, reusedRecords, transferredCodeUnits, stages,
+            deltaCodeUnits: transferredCodeUnits - (previous?.transferredCodeUnits ?? 0),
+            deltaRecords: reusedRecords - (previous?.reusedRecords ?? 0),
             evaluated: semanticTasks?.evaluated, reused: semanticTasks?.reused };
+          previous = session.stats.wasm;
         }
       }
       if (samples) {
