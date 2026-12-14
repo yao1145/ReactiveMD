@@ -1,4 +1,6 @@
 import { createShareableHtml, type ShareableHtmlOptions } from '../shareable';
+import { compatibleDocumentExpressions } from './document-expressions';
+import { readDocumentExpressionOption } from '../sdk/document-expressions';
 import { resolveLocalState } from '../local/runtime/state';
 import { readLocalConfig, validateLocalDocumentConfig } from '../assemblies/default-config';
 import { localAssemblyIdentity, localAssemblySeal, localConfigKeyMatches } from '../sdk/assembly';
@@ -48,6 +50,8 @@ export interface LocalExportPlan {
 }
 
 export interface LocalExportPlanOptions {
+  /** The same data-only function declarations used for compilation. */
+  readonly compileOptions?: ShareableHtmlOptions['compileOptions'];
   readonly document: LocalDocument;
   readonly config: LocalConfig;
   readonly target: LocalExportTarget;
@@ -82,9 +86,15 @@ export function createLocalExportPlan(options: LocalExportPlanOptions): LocalExp
     protocol: 'reactive-md-extensions/v1', components: [],
   };
   const diagnostics = validateLocalExtensionRequirements(requirements, config);
-  if (options.document.documentExpressions && options.target !== 'ssr') {
-    diagnostics.push(extensionDiagnostic('local.extension.document-expressions',
-      'Document expressions are not supported by static or offline export.'));
+  if ((options.document.documentExpressions && options.target !== 'ssr')
+    || (options.compileOptions && Object.hasOwn(options.compileOptions, 'documentExpressions'))) {
+    let valid = false;
+    try {
+      const contract = options.compileOptions && readDocumentExpressionOption(options.compileOptions);
+      valid = compatibleDocumentExpressions(options.document, contract, getLocalComponentRegistry(config));
+    } catch { /* report invalid envelopes without executing user code */ }
+    if (!valid) diagnostics.push(extensionDiagnostic('local.extension.document-expressions',
+      'Document expressions require a matching declaration contract and lowering dependencies.'));
   }
   diagnostics.push(...validateLocalDocumentConfig(options.document, config));
   diagnostics.push(...validateLocalComponentContracts({

@@ -6,6 +6,7 @@ import {
   assertDistinctPaths,
   assertOutputDirectory,
   atomicWriteFile,
+  readDocumentExpressionContract,
   readTextFile,
 } from './fs-utils.mjs';
 import {
@@ -104,9 +105,20 @@ export async function runBuild(options, context) {
     'createShareableHtml',
   ]);
 
+  let compileOptions = project?.host.compileOptions;
+  if (options.expressionFile !== undefined) {
+    const file = path.resolve(options.expressionFile);
+    await assertDistinctPaths(file, outputPath);
+    try {
+      compileOptions = { ...compileOptions, documentExpressions: await readDocumentExpressionContract(file) };
+    } catch (error) {
+      throw new CliError('Cannot read document expression contract (expected a UTF-8 JSON file up to 64 KiB).',
+        EXIT.IO, { cause: error });
+    }
+  }
   let compiled;
   try {
-    compiled = core.compileLocal(source, project?.host.compileOptions);
+    compiled = core.compileLocal(source, compileOptions);
   } catch (error) {
     throw new CliError(
       `The compiler failed on "${fileLabel}": ${errorText(error)}`,
@@ -315,7 +327,7 @@ export async function runBuild(options, context) {
     const props = {
       document: baseline.document,
       runtime,
-      capabilityGrants: project?.host.compileOptions,
+      capabilityGrants: compileOptions,
       mode: options.mode,
       locale: options.locale,
       colorScheme: options.colorScheme,
@@ -363,7 +375,7 @@ export async function runBuild(options, context) {
       title,
       source: baseline.document.source,
       compiled,
-      compileOptions: project?.host.compileOptions,
+      compileOptions,
       state: stateFile,
       staticMarkup,
       css,

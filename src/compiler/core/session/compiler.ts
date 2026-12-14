@@ -42,6 +42,8 @@ export interface RevisionResult {
 }
 
 export interface RevisionSession {
+  /** Reuse only authored syntax and dependency-tracked semantics. */
+  withDocumentExpressions?(options: LocalCompileOptions): RevisionSession;
   /** Read the retained caches only for opt-in performance instrumentation. */
   cacheStats(): { parse?: LocalParseSession['stats']; semantic?: LocalSemanticCache['stats'] };
   advancePresentation?(text: string, leaf: LocalNode): boolean;
@@ -53,6 +55,13 @@ interface DocumentSyntax {
   source: string;
   parsed: ParsedLocal;
   pending?: { replacement: LocalNode; edit: SourceEdit; delta: number };
+}
+
+interface DeclarationReplay {
+  graph?: SemanticGraph;
+  semantic?: LocalSemanticCache;
+  revision?: SyntaxRevision;
+  parsed?: ParsedLocal;
 }
 
 // A run of presentation edits in one paragraph shifts the same suffix.
@@ -154,6 +163,7 @@ function createSession(
   shared = false,
   preview?: LocalSourcePhase,
   mark?: (stage: string) => void,
+  replay?: DeclarationReplay,
 ): RevisionSession {
   const projection = frontend.projection;
   const checked = input === undefined
@@ -174,15 +184,18 @@ function createSession(
     : undefined;
   const invalidSource = typeof initial === 'string' ? undefined : { value: initial };
   let source = SourceText.from(invalidSource ? '' : initial);
-  let revision: SyntaxRevision | undefined;
+  let revision = replay?.revision;
+  let authored = replay?.parsed;
   let documentResult: RevisionResult | undefined;
   let documentEditWork: number | undefined;
   let documentSyntax: DocumentSyntax | undefined;
   let lastGood: { syntax: DocumentSyntax; result: RevisionResult; work: number } | undefined;
   let documentParser: LocalParseSession | undefined;
   let documentPublisher: DocumentNodePublisher | undefined;
-  let retainedSemantics: LocalSemanticCache | undefined;
-  const graph = retain && options?.embedding === undefined ? new SemanticGraph() : undefined;
+  let retainedSemantics = replay?.semantic;
+  const graph = replay?.graph ?? (retain && options?.embedding === undefined ? new SemanticGraph() : undefined);
+  // Do not retain the previous session's parse after the first revision.
+  replay = undefined;
   let retainedProse: ProseSnapshot | undefined;
   let retainedControls: Extract<LocalCompileResult, { ok: true }> | undefined;
   let retainedNested: typeof retainedControls;
@@ -436,7 +449,7 @@ function createSession(
       mark?.('staticProjectionMs');
       return { supported: true, result, work: { ...work, semantics: 'static' } };
     }
-    if (before && previous && edit) {
+    if (!checked.documentExpressions && before && previous && edit) {
       const reused = reuseAfterProseEdit(before, text, previous, revision, edit);
       if (reused) {
         retainedProse = reused;
@@ -557,7 +570,21 @@ function createSession(
       ...(documentParser && { parse: documentParser.stats }),
       ...(retainedSemantics && { semantic: retainedSemantics.stats }),
     }),
-    compile: profile => run(undefined, undefined, undefined, undefined, undefined, profile),
+    withDocumentExpressions: checked.ok && checked.documentExpressions && shared && !recovering
+      ? next => createSession(frontend, source.toString(), next, true, true, preview, mark, {
+        graph, semantic: retainedSemantics,
+        revision: documentResult ? undefined : revision,
+        parsed: documentSyntax && !documentSyntax.pending && documentSyntax.source === source.toString()
+          ? documentSyntax.parsed : undefined,
+      }) : undefined,
+    compile: profile => {
+      if (!authored) return run(undefined, undefined, undefined, undefined, undefined, profile);
+      const tree = authored;
+      authored = undefined;
+      const pass = compileDocument(!!profile, undefined, tree);
+      return { ...pass, work: { ...pass.work, parsedSpans: 0, reusedSpans: tree.nodes.length,
+        scannedCodeUnits: 0, reparsedFrom: 0, reparsedTo: 0 } };
+    },
     advancePresentation: projection && ((text, leaf) => {
       if (!revision || documentResult) return false;
       const updated = projection.advance(revision, leaf, text.length - source.length);
@@ -570,6 +597,7 @@ function createSession(
       return true;
     }),
     edit(from, to, insert, profile, publication) {
+      authored = undefined;
       if (invalidSource) throw new TypeError('Document source must be a string.');
       const updated = source.replace(from, to, insert);
       if (updated === source) return run(undefined, undefined, undefined, undefined, undefined, profile);
@@ -619,7 +647,7 @@ function createSession(
           if (documentSyntax && pendingRoot && (edit.from <= pendingRoot.range.start || edit.to >= pendingRoot.range.end)) {
             documentSyntax = materializeSyntax(documentSyntax);
           }
-          const updated = previousDocument?.ok && !previousDocument.diagnostics.length
+          const updated = !checked.documentExpressions && previousDocument?.ok && !previousDocument.diagnostics.length
             && editDocumentBlock(previousDocument, text, edit, parse, canReuseControls,
               documentSyntax?.pending ? undefined : documentSyntax?.parsed);
           if (updated && previousDocument?.ok) {

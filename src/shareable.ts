@@ -3,6 +3,8 @@ import { OFFLINE_IR_PIN, sealOfflineIr } from './precompiled';
 import { compileLocal } from './local/compilation/compiler';
 import { readLocalCompileOptions } from './assemblies/default-options';
 import { portableCompileOptions } from './local/configuration/portable-options';
+import { compatibleDocumentExpressions } from './export/document-expressions';
+import { getLocalComponentRegistry } from './assemblies/default-registry';
 import type { LocalExtensionRequirements } from './sdk/types';
 import { validateLocalExtensionRequirements } from './export/requirements';
 import { validateLocalRestorationRequirements, type LocalRestorationRequirements } from './export/restoration';
@@ -325,8 +327,14 @@ body.reactive-md-export {
  * runtime code are trusted build artifacts; all metadata and JSON are escaped.
  */
 export function createShareableHtml(options: ShareableHtmlOptions): string {
-  if (options.compiled?.ok && options.compiled.document.documentExpressions) {
-    throw new TypeError('Document expressions are not supported by the HTML export format.');
+  const compileOptions = normalizeCompileOptions(options.compileOptions);
+  const supplied = options.compiled;
+  const projection = supplied ?? (compileOptions?.documentExpressions && compileLocal(options.source, compileOptions));
+  if (compileOptions?.documentExpressions || (supplied?.ok && supplied.document.documentExpressions)) {
+    if (!projection?.ok || projection.document.source !== options.source
+      || !compatibleDocumentExpressions(projection.document, compileOptions?.documentExpressions, getLocalComponentRegistry(compileOptions?.config))) {
+      throw new TypeError('Document expressions require a matching compiled source, declaration contract and dependencies.');
+    }
   }
   const targetId = options.targetId ?? 'reactive-md-document';
   if (!TARGET_ID.test(targetId)) {
@@ -355,7 +363,6 @@ export function createShareableHtml(options: ShareableHtmlOptions): string {
     macroState = parsed.file;
   }
 
-  const compileOptions = normalizeCompileOptions(options.compileOptions);
   const extensionErrors = validateLocalExtensionRequirements(options.extensions, compileOptions?.config);
   extensionErrors.push(...validateLocalRestorationRequirements(options.restoration, {
     config: compileOptions?.config, source: options.source, resources: options.resources,
@@ -427,7 +434,7 @@ export function createShareableHtml(options: ShareableHtmlOptions): string {
 
   let script = options.runtimeScript ?? '';
   if (interactive && script.includes(OFFLINE_IR_PIN)) {
-    const compiled = options.compiled ?? compileLocal(options.source, payload.compileOptions);
+    const compiled = projection ?? compileLocal(options.source, payload.compileOptions);
     const sealed = sealOfflineIr(compiled, options.source, payload.compileOptions);
     if (sealed) {
       payload.precompiled = sealed.file;

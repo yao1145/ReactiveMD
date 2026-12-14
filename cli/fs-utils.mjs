@@ -1,7 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CliError, EXIT, fsFailure, usageError } from './errors.mjs';
+
+/** Both lint and build accept the same bounded, data-only negotiated contract. */
+export async function readDocumentExpressionContract(filePath) {
+  const file = await open(filePath, 'r');
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > 65536) throw new TypeError('Invalid contract file');
+    const buffer = Buffer.alloc(65537);
+    let size = 0;
+    while (size < buffer.length) {
+      const { bytesRead } = await file.read(buffer, size, buffer.length - size);
+      if (!bytesRead) break;
+      size += bytesRead;
+    }
+    if (size > 65536) throw new TypeError('Invalid contract size');
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, size)));
+  } finally { await file.close(); }
+}
 
 /**
  * Read an input file as UTF-8. The caller controls the exit code because

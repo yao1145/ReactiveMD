@@ -14,6 +14,8 @@ export interface LocalIncrementalStats {
   reusedBlocks: number;
   compiledCharacters: number;
   fallbackReason?: string;
+  /** Reason for opening or reconfiguring a revision session, when tracked. */
+  sessionReason?: 'initial' | 'declarations' | 'options' | 'invalid-options' | 'observer';
   /** Block-index construction attempts during a call when tracked by the session. */
   cacheBuilds?: number;
   sharedNodes?: number;
@@ -29,6 +31,8 @@ export interface LocalIncrementalStats {
  * Kept free of transport imports so narrow session declarations stay clean.
  */
 export interface LocalWorkerCompileSession {
+  /** Accept declaration-only option changes without clearing authored syntax. */
+  readonly supportsDocumentExpressionUpdates?: boolean;
   compile(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase): LocalCompileResult;
   /** Compiler-owned persistent result; internal callers treat it as read-only. */
   compileShared?(source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase, collectPerformance?: boolean): LocalCompileResult;

@@ -3,6 +3,7 @@ import { localComponentConfigKey } from './assemblies/default-config';
 import { getLocalComponentRegistry } from './assemblies/default-registry';
 import { readLocalCompileOptions } from './assemblies/default-options';
 import { validateLocalComponentContracts } from './export/requirements';
+import { compatibleDocumentExpressions } from './export/document-expressions';
 import { LOCAL_ENGINE_VERSION } from './sdk/version';
 import { LOCAL_SYNTAX_VERSION, type LocalCompileOptions, type LocalCompileResult } from './local/types';
 import { localWorkerOptionsKey } from './compiler/transport/worker-job';
@@ -58,7 +59,6 @@ async function identity(source: string, options?: LocalCompileOptions) {
 
 function compatible(result: Success, options?: LocalCompileOptions): boolean {
   const doc = result.document;
-  if (doc.documentExpressions || options?.documentExpressions !== undefined) return false;
   const parsed = readLocalCompileOptions(options);
   if (!parsed.ok || result.status === 'partial'
     || (result.status !== undefined) !== (options?.sourcePhase === 'final')) return false;
@@ -68,18 +68,19 @@ function compatible(result: Success, options?: LocalCompileOptions): boolean {
   if (doc.syntax !== 'local' || doc.syntaxVersion !== LOCAL_SYNTAX_VERSION
     || !Array.isArray(doc.nodes) || !doc.bindings || !doc.initialState || !Array.isArray(result.diagnostics)
     || (doc.componentConfigKey !== undefined && doc.componentConfigKey !== localComponentConfigKey(options?.config))) return false;
-  return validateLocalComponentContracts({
-    document: doc, installed: getLocalComponentRegistry(options?.config),
+  const installed = getLocalComponentRegistry(options?.config);
+  return compatibleDocumentExpressions(doc, parsed.documentExpressions, installed) && validateLocalComponentContracts({
+    document: doc, installed,
     externalNames: new Set(options?.config?.components.map(item => item.name)),
   }).length === 0;
 }
 
 /** Write the successful final result with the exact options used to produce it. */
 export async function serializeLocalPrecompiled(result: Success, options?: LocalCompileOptions): Promise<string> {
-  if (options?.documentExpressions !== undefined || (result.ok && result.document.documentExpressions)) {
-    throw new TypeError('Document expressions are not supported by the precompiled format.');
-  }
   if (!result.ok || !compatible(result, options)) {
+    if ((options && Object.hasOwn(options, 'documentExpressions')) || (result.ok && result.document.documentExpressions)) {
+      throw new TypeError('Document expressions require matching final IR, dependencies and declaration options.');
+    }
     throw new TypeError('Expected compatible final IR');
   }
   const payload = JSON.stringify(result, encode);
@@ -98,7 +99,9 @@ export async function serializeLocalPrecompiled(result: Success, options?: Local
  */
 export async function readLocalPrecompiled(file: string, source: string, options?: LocalCompileOptions): Promise<LocalPrecompiledRead> {
   try {
-    if (options?.documentExpressions !== undefined) return { ok: false, reason: 'options' };
+    if (options && Object.hasOwn(options, 'documentExpressions') && !readLocalCompileOptions(options).ok) {
+      return { ok: false, reason: 'options' };
+    }
     const split = file.indexOf('\n');
     if (file.length > MAX_CHARS || split <= 0 || split > 2048) return { ok: false, reason: 'corrupt' };
     const header = JSON.parse(file.slice(0, split));

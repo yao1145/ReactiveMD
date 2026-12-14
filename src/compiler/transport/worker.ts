@@ -146,6 +146,8 @@ export interface LocalCompileMetrics {
 }
 
 export interface LocalCompilePatchResponse {
+  /** Same declaration identity as the full baseline. */
+  documentExpressionKey?: string;
   documentId?: string;
   traceId?: string;
   requestId?: number;
@@ -686,7 +688,7 @@ export class LocalCompileScheduler {
     const { traceId, sourceRevision } = job;
     const startedAt = now();
     const baseline = this.baseline;
-    const usePatch = job.sourcePhase === 'final' && !job.options?.documentExpressions
+    const usePatch = job.sourcePhase === 'final'
       && this.patchState === 'enabled'
       && baseline !== null
       && baseline.documentId === job.documentId
@@ -928,7 +930,7 @@ export class LocalCompileScheduler {
 
     if (response.ok) {
       const expected = job.options?.documentExpressions;
-      if (expected && (isPatchResponse(response) || response.documentExpressionKey !== expected.key)) {
+      if (response.documentExpressionKey !== expected?.key) {
         this.baseline = null;
         failure = documentContractFailure;
       } else if (isPatchResponse(response)) {
@@ -1100,7 +1102,7 @@ export class LocalCompileScheduler {
     if (applied === null) return null;
     // The applied source must be exactly the queued source; anything else is
     // a misaligned edit and must not enter the revision chain.
-    if (!applied.ok || applied.document.source !== job.source) return null;
+    if (!applied.ok || applied.document.source !== job.source || !documentContractMatches(job.options, applied)) return null;
     // Patch frames carry document data only. An explicit final consumer expects
     // the status a complete final compile would have returned; a legacy job
     // must not inherit the baseline's phase status.
