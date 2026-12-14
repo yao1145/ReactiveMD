@@ -1,0 +1,23 @@
+{
+  "name": "reactive-md-quote-examples",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "build": "node build.mjs && npm run export",
+    "export": "reactive-md build dist/quote.reactive.md --mode static -o dist/static.html && reactive-md build dist/quote.reactive.md -o dist/offline.html",
+    "preview": "vite preview --host 127.0.0.1 --base /guides/quote/",
+    "test": "node verify.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "reactive-md": "0.11.0",
+    "reactive-md-editor": "0.4.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "vite": "8.3.5"
+  }
+}
