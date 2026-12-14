@@ -58,6 +58,8 @@ export interface DiscoveredPlugin {
 }
 
 export interface DirectoryDiscovery {
+  /** Label a discovered path relative to its canonical project, never the process cwd. */
+  readonly projectPath: (file: string) => string;
   readonly themes: readonly DiscoveredTheme[];
   readonly plugins: readonly DiscoveredPlugin[];
   readonly files: readonly string[];
@@ -409,6 +411,9 @@ export async function discoverDirectories(
 
   const sortedAssets = [...assets.values()].sort((left, right) => compareCodeUnits(left.path, right.path));
   return Object.freeze({
+    // Keep the original paths for module resolution and watching. Only the
+    // diagnostic names embedded in a registration cross the host boundary.
+    projectPath: (file: string) => posixRelative(projectRoot, file) || '.',
     themes: Object.freeze(themes),
     plugins: Object.freeze(plugins),
     files: Object.freeze(sortedUnique(files)),

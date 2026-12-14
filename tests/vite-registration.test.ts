@@ -3,6 +3,8 @@ import {
   assertUniqueRegistration,
   classifyLocalEntryPackage,
   createDirectoryRegistration,
+  discoveredThemes,
+  discoveryMetadata,
   mergeDiscoveredAssets,
   readLocalReactPackage,
 } from '../src/vite/registration';
@@ -35,9 +37,10 @@ const presetPackage = {
 
 function discovery() {
   return {
+    projectPath: (file: string) => file.slice('/root/'.length),
     themes: [{ file: '/root/theme/paper/theme.css', theme: themePackage }],
     plugins: [
-      { file: '/root/plugin/a/index.ts', resources: [{ id: 'directory-plugin/a.css', css: '.a { color: blue; }' }] },
+      { file: '/root/plugin/a/index.ts', resources: [{ id: 'directory-plugin/a.css', css: '.a { background: url("https://static.example/root/card.png"); }' }] },
       { file: '/root/plugin/b/index.ts', resources: [] },
     ],
     files: ['/root/theme/paper/theme.css', '/root/plugin/a/index.ts'],
@@ -136,6 +139,32 @@ describe('directory registration source', () => {
     expect(registration.code).not.toContain('node:fs');
     expect(registration.code).not.toContain("from 'node:");
     expect(registration.files).toEqual(['/root/theme/paper/theme.css', '/root/plugin/a/index.ts']);
+  });
+
+  it('keeps the normal host and refresh payload absolute, with portable labels only in exports', () => {
+    const snapshot = discovery();
+    const { code, files, forExport } = createDirectoryRegistration(snapshot, 'project-marker');
+    expect(code).toContain('file: "/root/plugin/a/index.ts"');
+    expect(code).toContain('dataset.reactiveMdHost = "project-marker"');
+    expect(discoveryMetadata(snapshot).plugins[0].file).toBe('/root/plugin/a/index.ts');
+    expect(discoveredThemes(snapshot)[0].file).toBe('/root/theme/paper/theme.css');
+    expect(code).toContain('export let discovery = ' + JSON.stringify(discoveryMetadata(snapshot)));
+    const standalone = forExport();
+    expect(standalone).toContain('import * as __rmdPlugin0 from "/root/plugin/a/index.ts";');
+    expect(standalone).toContain('dataset.reactiveMdHost = "export"');
+    const body = standalone.split('\n').filter(line => !line.startsWith('import ')).join('\n');
+    expect(files).toEqual(['/root/theme/paper/theme.css', '/root/plugin/a/index.ts']);
+    expect(body).not.toContain('/root/plugin/');
+    expect(body).not.toContain('/root/theme/');
+    expect(body).toContain('https://static.example/root/card.png');
+    expect(body).toContain('file: "plugin/a/index.ts"');
+    expect(body).toContain('file: "plugin/b/index.ts"');
+    expect(body).toContain('"file":"theme/paper/theme.css"');
+    expect(body).toContain('"directories":["theme","theme/paper","plugin","plugin/a"]');
+    expect(() => assertUniqueRegistration([
+      { file: 'nested/plugins/a/index.ts', id: 'local.a', name: 'card' },
+      { file: 'nested/plugins/b/index.ts', id: 'local.b', name: 'card' },
+    ], [])).toThrow(/nested\/plugins\/a\/index\.ts.*nested\/plugins\/b\/index\.ts/);
   });
 
   it('emits preset routing and the default preset switch', () => {

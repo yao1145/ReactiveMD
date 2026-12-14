@@ -172,7 +172,7 @@ async function buildNodeHost(root: string, source: HostBuildSource, watch?: (fil
         return null;
       },
       load(id) {
-        if (registration && id === RESOLVED(REGISTRATION)) return registration.code;
+        if (registration && id === RESOLVED(REGISTRATION)) return registration.forExport();
         if (id !== '\0rmd-node-host') return null;
         const entry = registration ? REGISTRATION : normalize(source.entry ?? '');
         return `import {host} from ${JSON.stringify(entry)};

@@ -46,4 +46,6 @@ node scripts/verify-p4-consumers.mjs --engine path/engine.tgz --editor path/edit
 
 `--selector` 在预览首页增加[插件编辑页](../../examples/p4-consumers/extras/selector/main.jsx)。编辑报价，选择 **20%**，再对比上次优惠。点击 **Save source** 下载草稿。该文件只保存源码，不含读者的临时操作。把它放到脚本输出项目的 `dist/selector.reactive.md`，运行 `npm run export:selector`。CLI 从 `selector/plugin/` 发现预设，生成 `dist/selector-static.html` 和 `dist/selector-interactive.html`。缺少预设时，编译器会报告标签未注册。测试为每种浏览器输入独立标记，重新下载和导出，断网核对编辑内容与计算值。
 
+离线文件中的插件和主题诊断使用相对项目根目录的路径，保留子目录并统一用 `/` 分隔。应用、热更新、模块加载和文件监听仍使用实际路径。验收会把同一份草稿和插件放到另一个含中文和空格的目录重新导出，逐字节比较两份静态和交互 HTML，检查其中没有打包机的项目路径，再断网验证新目录中的报价。
+
 [验收脚本](../../scripts/verify-p4-consumers.mjs)会输出新建项目的目录。发布版核对 npm 包的 SHA-256，并原样使用已提交的锁文件。候选版将两个包复制为带内容摘要的文件，在新项目生成独立锁文件，再严格安装。两条路径都检查锁文件、安装树完整性、实例唯一性和公开入口的字节。查看目录中的 `consumer-result.json` 和各步日志。`--install-only` 和 `--browser chromium` 分别只检查安装或单个浏览器。Playwright WebKit 与真机 Safari 单独记录。
