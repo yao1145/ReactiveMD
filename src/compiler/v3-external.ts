@@ -37,6 +37,7 @@ function deferredSession(module: Promise<WebAssembly.Module | null>): LocalWorke
     get ready() { return selected ? undefined : ready; },
     get stats() { return selected!.stats; },
     compile: (...args) => selected!.compile(...args),
+    supportsDocumentExpressionUpdates: true,
     compileShared: (...args) => selected!.compileShared(...args),
     clear: () => selected?.clear(),
     dispose() {

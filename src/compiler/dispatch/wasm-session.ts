@@ -49,6 +49,7 @@ export function createCompilerV3SessionWithModule(module: WebAssembly.Module | n
     }
   };
   return {
+    supportsDocumentExpressionUpdates: true,
     compile: (...args) => run('compile', args),
     compileShared: (...args) => run('compileShared', args),
     get stats(): CompilerV3Stats {

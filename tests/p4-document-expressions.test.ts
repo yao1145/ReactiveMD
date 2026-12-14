@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { compileLocal, createLocalRuntime } from '../src';
+import { compileLocal, createLocalCompileSession, createLocalRuntime, LocalCompileScheduler, startLocalCompileWorker,
+  type LocalCompileOptions, type LocalCompileResult } from '../src';
+import { analyzeResult } from '../src/compiler/transport/worker-job';
+import type { LocalCompileWorkerResponse, LocalCompileWorkerScope } from '../src/compiler/transport/worker';
+import { FakeWorker } from './fixtures/compile-worker';
 import {
   LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL, LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2,
   negotiateLocalDocumentExpressions as negotiate, type LocalDocumentExpressionOfferV2,
@@ -88,5 +92,95 @@ describe('versioned document calls', () => {
       const { start, end } = result.diagnostics[0].range;
       expect(text.slice(start, end)).toBe('discount');
     }
+  });
+});
+
+const long = ['# Quote', 'Notes 🧾', source, ...Array.from({ length: 24 }, (_, i) => 'Detail ' + i)].join('\r\n\r\n');
+
+function edits() {
+  const list: [string, LocalCompileOptions | undefined][] = [[long, options]];
+  const other = changed('price * (100 - rate) / 100');
+  let seed = 0x504401;
+  for (let i = 0; i < 24; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    let text = long.replace('Notes', 'Notes ' + i).replace('initial="15"', 'initial="' + (seed % 50) + '"');
+    if (i % 6 === 2) text = text.replace('price, rate', 'price');
+    if (i % 6 === 3) text = text.replace('price, rate', 'price, missing');
+    if (i % 6 === 4) text = text.replace('bind="rate"', 'bind="other"');
+    if (i % 6 === 5) text = text.replace('price, rate', 'price, total');
+    list.push([text, options], [text, other], [text, undefined], [text, options], [long, options]);
+  }
+  return list;
+}
+
+describe.each(['v2', 'v3'] as const)('declaration-aware %s sessions', backend => {
+  it('reuses unaffected syntax and semantics on source edits and declaration changes', () => {
+    const session = createLocalCompileSession({ backend });
+    try {
+      const revised = long.replace('Notes', 'Terms');
+      for (const [i, [text, config]] of ([
+        [long, options], [revised, options], [revised, changed('price * (100 - rate) / 100')],
+        [revised, options], [revised.replace('initial="15"', 'initial="20"'), options],
+      ] as const).entries()) {
+        const result = session.compile(text, config);
+        expect(result).toStrictEqual(compileLocal(text, config, { backend }));
+        expect(result.ok).toBe(true);
+        if (i > 0) {
+          expect(session.stats.reusedBlocks, JSON.stringify(session.stats)).toBeGreaterThan(0);
+          expect(session.stats.semanticTasks?.reused, JSON.stringify(session.stats)).toBeGreaterThan(0);
+        }
+        if (i === 2 || i === 3) expect(session.stats).toMatchObject({
+          mode: 'incremental', compiledCharacters: 0, sessionReason: 'declarations',
+        });
+      }
+    } finally { session.dispose(); }
+  });
+
+  it('agrees with cold IR, diagnostics and author analysis after repair, removal and restoration', () => {
+    const session = createLocalCompileSession({ backend });
+    try {
+      for (const [text, config] of edits()) {
+        const result = session.compile(text, config);
+        const cold = compileLocal(text, config, { backend });
+        expect(result).toStrictEqual(cold);
+        expect(analyzeResult(text, config, result)).toStrictEqual(analyzeResult(text, config, cold));
+      }
+    } finally { session.dispose(); }
+  }, 30000);
+
+  it('negotiates patches only under the exact declaration key and clears stale document baselines', () => {
+    const worker = new FakeWorker();
+    const replies: LocalCompileResult[] = [];
+    const frames: LocalCompileWorkerResponse[] = [];
+    const scope: LocalCompileWorkerScope = {
+      onmessage: null, postMessage(message) { frames.push(structuredClone(message)); },
+    };
+    const control = startLocalCompileWorker(scope, { backend, maxDocuments: 1 });
+    const scheduler = new LocalCompileScheduler({ createWorker: () => worker, onResult: reply => replies.push(reply.result) });
+    try {
+      const next = long.replace('Notes', 'Other notes');
+      for (const [i, [documentId, text, config]] of ([
+        ['a', long, options], ['a', next, options], ['a', next, changed('price - rate')],
+        ['a', next.replace('price, rate', 'price'), options], ['b', '# Other', undefined], ['a', long, options],
+      ] as const).entries()) {
+        scheduler.schedule(text, config, undefined, undefined, { immediate: true, documentId });
+        const request = structuredClone(worker.requests.at(-1)!);
+        expect('edit' in request).toBe(i === 1);
+        if (i === 1) {
+          scope.onmessage!({ data: { ...request, optionsKey: 'different' } });
+          expect(frames.pop()).toMatchObject({ ok: false, retryFull: true });
+        }
+        request.includeAuthorAnalysis = true;
+        scope.onmessage!({ data: request });
+        const frame = frames.pop()!;
+        expect(frame.ok).toBe(true);
+        if (i === 1) expect(frame).toMatchObject({ patch: { kind: 'result-patch' }, documentExpressionKey: options.documentExpressions.key });
+        if (i === 2) expect(frame).toMatchObject({ incremental: { sessionReason: 'declarations', compiledCharacters: 0 } });
+        const cold = compileLocal(text, config, { backend });
+        if (frame.ok) expect(frame.analysis).toStrictEqual(analyzeResult(text, config, cold));
+        worker.receive(frame);
+        expect(replies[i]).toStrictEqual(cold);
+      }
+    } finally { control.dispose(); scheduler.dispose(); }
   });
 });
