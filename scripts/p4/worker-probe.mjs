@@ -105,6 +105,7 @@ export function context(target, session) {
         backend: stats?.backend, route, fallbackReason: stats?.fallbackReason ?? response.code,
         fallbackDeltas,
         mode: compiled ? stats?.mode : undefined,
+        rebuild: compiled ? stats?.sessionReason ?? trace.rebuild : undefined,
         scannedCodeUnits: compiled ? stats?.compiledCharacters : undefined,
         reusedBlocks: compiled ? stats?.reusedBlocks : undefined,
         semanticTasks: compiled ? stats?.semanticTasks : undefined,
