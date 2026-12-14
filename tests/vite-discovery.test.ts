@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { discoverDirectories } from '../src/vite/discovery';
+import { createDirectoryRegistration, discoveryMetadata } from '../src/vite/registration';
 
 let base: string;
 
@@ -54,6 +55,33 @@ describe('discoverDirectories', () => {
       join(root, 'styles/theme'),
     ].sort());
     expect(discovery.files).toEqual([]);
+  });
+
+  it('emits identical diagnostics in two roots without changing the paths Vite resolves', async () => {
+    const registrations = [];
+    for (const root of [await project('one'), await project('两处 报价')]) {
+      const pluginDir = join('extensions', 'nested plugins');
+      const one = await write(root, join(pluginDir, 'one', 'index.ts'));
+      const two = await write(root, join(pluginDir, 'two', 'index.ts'));
+      const sheet = await write(root, 'theme/paper/theme.css', '[data-rmd-theme="paper"]{color:red}');
+      const snapshot = await discoverDirectories(root, { pluginDir });
+      const metadata = discoveryMetadata(snapshot, snapshot.projectPath);
+      expect(snapshot.files).toEqual(expect.arrayContaining([one, two, sheet]));
+      expect(metadata.plugins.map(p => p.file)).toEqual([
+        'extensions/nested plugins/one/index.ts', 'extensions/nested plugins/two/index.ts',
+      ]);
+      expect(metadata.files).toContain('extensions/nested plugins/one/component.css');
+      expect(metadata.directories).toContain('extensions/nested plugins/two');
+      expect(metadata.themes[0].file).toBe('theme/paper/theme.css');
+      const { code, files, forExport } = createDirectoryRegistration(snapshot, root);
+      expect(files).toContain(one.replaceAll('\\', '/'));
+      expect(code).toContain('from ' + JSON.stringify(two.replaceAll('\\', '/')));
+      expect(code).toContain(JSON.stringify(one.replaceAll('\\', '/')));
+      const body = forExport().split('\n').filter(line => !line.startsWith('import ')).join('\n');
+      expect(body).not.toContain(root.replaceAll('\\', '/'));
+      registrations.push(body);
+    }
+    expect(registrations[0]).toBe(registrations[1]);
   });
 
   it('discovers a minimal theme, scopes and freezes it, and records watch candidates', async () => {

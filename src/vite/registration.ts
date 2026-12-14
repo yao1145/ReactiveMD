@@ -31,6 +31,8 @@ export interface DiscoveryMetadata {
 
 export interface DirectoryRegistrationSource {
   readonly code: string;
+  /** The same snapshot with portable diagnostic labels for standalone output. */
+  readonly forExport: () => string;
   /** Absolute dependency paths that development and build watchers need. */
   readonly files: readonly string[];
 }
@@ -254,17 +256,17 @@ export function assertUniqueRegistration(
 }
 
 /** Serialize discovery facts without functions or derived config. */
-export function discoveryMetadata(discovery: DirectoryDiscovery): DiscoveryMetadata {
+export function discoveryMetadata(discovery: DirectoryDiscovery, label = normalize): DiscoveryMetadata {
   return {
-    files: Object.freeze(discovery.files.map(normalize)),
-    directories: Object.freeze(discovery.directories.map(normalize)),
+    files: Object.freeze(discovery.files.map(label)),
+    directories: Object.freeze(discovery.directories.map(label)),
     themes: Object.freeze(discovery.themes.map((item) => Object.freeze({
-      file: normalize(item.file),
+      file: label(item.file),
       id: item.theme.id,
       name: item.theme.name,
     }))),
     plugins: Object.freeze(discovery.plugins.map((item) => Object.freeze({
-      file: normalize(item.file),
+      file: label(item.file),
       resources: Object.freeze(item.resources.map((resource) => resource.id)),
     }))),
     assets: Object.freeze(discovery.assets.map((asset) => Object.freeze({
@@ -298,26 +300,36 @@ export function createDirectoryRegistration(
   styleId: string,
   options: DirectoryRegistrationOptions = {},
 ): DirectoryRegistrationSource {
+  return Object.freeze({
+    code: registrationCode(discovery, styleId, options, normalize),
+    // The normal page/HMR uses absolute diagnostic names and a host-specific
+    // style marker. A standalone file owns its own document and can move.
+    forExport: () => registrationCode(discovery, 'export', options, discovery.projectPath),
+    files: Object.freeze(discovery.files.map(normalize)),
+  });
+}
+
+function registrationCode(
+  discovery: DirectoryDiscovery,
+  styleId: string,
+  options: DirectoryRegistrationOptions,
+  label: (file: string) => string,
+): string {
   const installDefaultPreset = options.defaultPreset === undefined || options.defaultPreset === true;
   const minimal = options.defaultPreset === 'minimal';
-  const themes = discovery.themes.map((item) => Object.freeze({
-    file: normalize(item.file),
-    theme: item.theme,
-  }));
-  const plugins = discovery.plugins.map((item) => Object.freeze({
-    file: normalize(item.file),
-    resources: item.resources,
-  }));
-  const imports = plugins
-    .map((item, index) => `import * as __rmdPlugin${index} from ${JSON.stringify(item.file)};`)
+  const themes = discoveredThemes(discovery, label);
+  // Vite resolves the actual import; the strings in the table survive bundling
+  // for duplicate-entry errors. Keep their subdirectories but not the build root.
+  const imports = discovery.plugins
+    .map((item, index) => `import * as __rmdPlugin${index} from ${JSON.stringify(normalize(item.file))};`)
     .join('\n');
-  const pluginTable = plugins
-    .map((item, index) => `  { file: ${JSON.stringify(item.file)}, namespace: __rmdPlugin${index}, resources: ${JSON.stringify(item.resources)} }`)
+  const pluginTable = discovery.plugins
+    .map((item, index) => `  { file: ${JSON.stringify(label(item.file))}, namespace: __rmdPlugin${index}, resources: ${JSON.stringify(item.resources)} }`)
     .join(',\n');
-  const metadata = discoveryMetadata(discovery);
+  const metadata = discoveryMetadata(discovery, label);
   const readerSource = classifyLocalEntryPackage.toString().replace(/^export\s+/, '');
   const ownerSource = assertUniqueRegistration.toString().replace(/^export\s+/, '');
-  const code = `${imports}
+  return `${imports}
 import { createReactHost } from "${minimal ? 'reactive-md/react/minimal' : 'reactive-md/react'}";
 ${minimal ? 'import { minimalReactPresetPackage } from "reactive-md/presets/minimal/react";' : ''}
 
@@ -412,10 +424,6 @@ if (import.meta.hot) {
   });
 }
 `;
-  return Object.freeze({
-    code,
-    files: Object.freeze(discovery.files.map(normalize)),
-  });
 }
 
 /**
@@ -451,12 +459,12 @@ export function mergeDiscoveredAssets(
 }
 
 /** Theme entries from one snapshot, for the development refresh payload. */
-export function discoveredThemes(discovery: DirectoryDiscovery): readonly {
+export function discoveredThemes(discovery: DirectoryDiscovery, label = normalize): readonly {
   readonly file: string;
   readonly theme: LocalThemePackage;
 }[] {
   return Object.freeze(discovery.themes.map((item) => Object.freeze({
-    file: normalize(item.file),
+    file: label(item.file),
     theme: item.theme,
   })));
 }
