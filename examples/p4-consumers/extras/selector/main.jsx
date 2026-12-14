@@ -22,10 +22,12 @@ function App() {
   }
   return <>
     <button onClick={download}>Save source</button>
-    <ReactiveMarkdownEditor documentKey="selector" ariaLabel="Source" value={draft}
-      onChange={setDraft} compileOptions={compileOptions} />
+    {/* Author analysis can expand the editor between pointerdown and pointerup.
+        Keep the live controls above that variable-height panel. */}
     <LocalReactiveDocument source={draft} documentId="selector" compileOptions={compileOptions}
       reactConfig={host.reactConfig} stableComponentKeys />
+    <ReactiveMarkdownEditor documentKey="selector" ariaLabel="Source" value={draft}
+      onChange={setDraft} compileOptions={compileOptions} />
   </>;
 }
 

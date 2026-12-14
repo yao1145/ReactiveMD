@@ -84,11 +84,15 @@ export async function checkSelector(browser, url, checkPage, checkQuote) {
   await checkPage(browser, 'edit and download a plugin document', {}, async page => {
     await page.goto(url + 'selector/');
     await checkQuote(page);
+    const rate = page.getByRole('button', { name: '20%', exact: true });
+    const documentTop = () => rate.evaluate(button => button.getBoundingClientRect().top + window.scrollY);
+    const before = await documentTop();
     await page.locator('.cm-content[contenteditable=true]').click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type(' ' + marker);
     await expect(page.locator('article')).toContainText(marker);
     await exercise(page, checkQuote);
+    assert.ok(Math.abs(await documentTop() - before) <= 1, 'Editing must not move the rate button under the pointer');
     const saving = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Save source' }).click();
     await (await saving).saveAs(sourceFile);
