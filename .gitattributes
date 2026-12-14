@@ -1,2 +1,4 @@
 # Historical source digests must survive Windows checkouts unchanged.
 examples/conformance/history/** text eol=lf
+# The Demo pins this private preset by tarball digest on every platform.
+examples/p4-discount-selector/** text eol=lf
