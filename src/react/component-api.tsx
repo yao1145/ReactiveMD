@@ -26,6 +26,7 @@ import { localComponentDigest } from '../sdk/manifest';
 import { resolveLocalComponentProp } from '../sdk/props';
 import type {
   LocalComponentDefinition,
+  LocalComponentPropsOf,
   LocalComponentRequirement,
 } from '../sdk/types';
 import type { LocalExtensionRequirements } from '../sdk/types';
@@ -1487,11 +1488,24 @@ function requireDefinition(definition: unknown): LocalComponentDefinition {
  * Bind a React implementation to a validated manifest. The digest is captured
  * here and rechecked when the config is assembled.
  */
+export function defineReactComponent<const D extends LocalComponentDefinition>(
+  definition: D,
+  implementation: {
+    render: ComponentType<LocalComponentContext & { readonly props: LocalComponentPropsOf<D> }>;
+    renderStatic?: ComponentType<LocalComponentContext & { readonly props: LocalComponentPropsOf<D> }>;
+  },
+): LocalReactComponent;
 export function defineReactComponent(
   definition: LocalComponentDefinition,
   implementation: LocalReactComponentImplementation,
+): LocalReactComponent;
+export function defineReactComponent(
+  definition: LocalComponentDefinition,
+  supplied: unknown,
 ): LocalReactComponent {
   const manifest = requireDefinition(definition);
+  // The host rechecks the manifest digest and resolves its props before render.
+  const implementation = supplied as LocalReactComponentImplementation;
   if (!implementation || typeof implementation !== 'object') {
     throw new TypeError('defineReactComponent requires an implementation object.');
   }

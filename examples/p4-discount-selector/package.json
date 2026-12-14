@@ -1,0 +1,41 @@
+{
+  "name": "reactive-md-discount-selector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stateful whole-percentage discount selector and host-independent ReactiveMD preset.",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md",
+    "README-ch.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/preset.d.ts",
+      "import": "./dist/preset.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run build && reactive-md check .",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "reactive-md": "0.11.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}
