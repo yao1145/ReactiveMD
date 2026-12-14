@@ -26,6 +26,8 @@ import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
 import { HTML_TABLE_NAMES } from '../html/html-table-names';
 import { htmlTagEnd } from '../html/html-policy';
 import { parseLocal } from '../parsing/parser';
+import { authorFunctions, recordAuthorCall, type AuthorFunction } from './author-functions';
+import { LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2 } from '../../sdk/document-expressions';
 
 /**
  * DOM-free authoring services for the local interaction syntax.
@@ -63,12 +65,14 @@ export interface AuthorAnalysis {
   tokens: AuthorToken[];
   bindings: AuthorBinding[];
   diagnostics: Diagnostic[];
+  /** Host-declared signatures and their source calls. Absent with no contract. */
+  functions?: readonly AuthorFunction[];
   macros?: readonly AuthorMacroDefinition[];
   /** Explicit source theme, when present. */
   theme?: string;
 }
 
-export type AuthorCompletionKind = 'tag' | 'attribute' | 'binding' | 'value';
+export type AuthorCompletionKind = 'tag' | 'attribute' | 'binding' | 'value' | 'function';
 
 export interface AuthorCompletion {
   label: string;
@@ -76,6 +80,8 @@ export interface AuthorCompletion {
   range: SourceRange;
   kind: AuthorCompletionKind;
   detail?: string;
+  /** UTF-16 position within insertText, e.g. between call parentheses. */
+  cursorOffset?: number;
 }
 
 export interface AuthorRename {
@@ -156,16 +162,6 @@ function validAuthoringOptions(options: LocalCompileOptions | undefined): boolea
   return readLocalCompileOptions(options).ok;
 }
 
-/**
- * Validated host schemas, including any instance-level config lowered by the
- * option layer. Authoring must use the same list as the compiler so a tag it
- * completes actually compiles.
- */
-function authoringHostComponents(options: LocalCompileOptions | undefined): readonly LocalComponentSchema[] {
-  const check = readLocalCompileOptions(options);
-  return check.ok ? [...check.schemaByName.values()] : [];
-}
-
 interface AnalysisData {
   tokens: AuthorToken[];
   bindings: AuthorBinding[];
@@ -222,7 +218,7 @@ function authoringProps(name: string, hostComponents: readonly LocalComponentSch
 }
 
 function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: readonly LocalComponentSchema[],
-  metadata?: Pick<LocalDocument, 'computations' | 'themeRange'>): AnalysisData {
+  metadata?: Pick<LocalDocument, 'computations' | 'themeRange'>, functions?: AuthorFunction[]): AnalysisData {
   // Rendering removes declarations from nodes. Their source ranges let author
   // tools recover the original tags without parsing the document again.
   const recovered: LocalNode[] = [];
@@ -279,6 +275,16 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
       const segments = (prop && !prop.static) || (macroUse && !mappedOutput && attribute.name !== 'macro')
         ? rawInterpolations(decoded.text, 0, decoded.text.length)
         : [];
+      if (functions?.[0]?.protocol === LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2
+        && (node.name === 'computed' || node.name === 'const') && attribute.name === 'value') {
+        const open = decoded.text.search(/\S/);
+        if (open >= 0 && decoded.text.startsWith('{{', open)) {
+          const end = segments[0]?.innerEnd ?? decoded.text.length;
+          if (!segments.length || !decoded.text.slice(segments[0].end).trim()) {
+            recordAuthorCall(functions, decoded.text, open + 2, end, decoded.offsets);
+          }
+        }
+      }
       if (segments.length > 0) {
         const rowScope = component?.rules?.some(rule => rule.kind === 'scoped-expressions'
           && rule.scope === 'row' && rule.attributes.includes(attribute.name)
@@ -325,6 +331,7 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
         const start = node.range.start + 2;
         const end = Math.max(start, node.range.end - 2);
         const raw = source.slice(start, end);
+        if (functions) recordAuthorCall(functions, source, start, end);
         const tablePipes = raw.includes('\\|') && raw.trim().replace(/\\\|/g, '|') === node.value;
         for (const reference of expressionIdentifiers(source, start, end, tablePipes)) recordReference(reference);
       } else if (node.type === 'math' || node.type === 'inlineMath') {
@@ -376,18 +383,16 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
     ordered.push(token);
   }
 
+  const byName = new Map<string, Map<string, SourceRange>>();
+  for (const { name, range } of references) {
+    if (!declarations.has(name)) continue;
+    let ranges = byName.get(name);
+    if (!ranges) byName.set(name, ranges = new Map());
+    ranges.set(range.start + ':' + range.end, sortedRange(range));
+  }
   const bindings: AuthorBinding[] = [];
   for (const [name, ranges] of declarations) {
-    const ownReferences: SourceRange[] = [];
-    const seenReferences = new Set<string>();
-    for (const reference of references) {
-      if (reference.name !== name) continue;
-      const key = `${reference.range.start}:${reference.range.end}`;
-      if (!seenReferences.has(key)) {
-        seenReferences.add(key);
-        ownReferences.push(sortedRange(reference.range));
-      }
-    }
+    const ownReferences = [...(byName.get(name)?.values() ?? [])];
     ownReferences.sort((a, b) => a.start - b.start || a.end - b.end);
     ranges.sort((a, b) => a.start - b.start || a.end - b.end);
     bindings.push({ name, declarations: ranges, references: ownReferences });
@@ -407,16 +412,31 @@ export function analyzeLocalSource(source: string, options?: LocalCompileOptions
   if (typeof source !== 'string') {
     return { tokens: [], bindings: [], diagnostics: [] };
   }
-  if (!validAuthoringOptions(options)) {
+  const check = readLocalCompileOptions(options);
+  if (!check.ok) {
     return { tokens: [], bindings: [], diagnostics: settings.diagnostics === false ? [] : compileDiagnostics(source, options) };
   }
   const supplied = settings.document?.source === source ? settings.document : undefined;
   const document = supplied && !supplied.versionDeclaration?.features?.includes('macros') ? supplied : parseLocal(source, options);
-  const data = buildAnalysisData(source, document.nodes, authoringHostComponents(options), document);
+  const functions = check.documentExpressions && authorFunctions(check.documentExpressions);
+  const data = buildAnalysisData(source, document.nodes, [...check.schemaByName.values()], document, functions);
+  if (functions) {
+    // Parse recovery reports only active openings. A raw search here would
+    // accidentally turn fenced code, opaque containers or prose into calls.
+    for (const diagnostic of 'diagnostics' in document ? document.diagnostics : []) {
+      if (diagnostic.code !== 'local.interpolation') continue;
+      const { start, end } = diagnostic.range;
+      if (!source.startsWith('{{', start)) continue;
+      const line = source.indexOf('\n', start);
+      recordAuthorCall(functions, source, start + 2, line < 0 ? end : Math.min(end, line));
+    }
+    for (const fn of functions) fn.calls.sort((a, b) => a.range.start - b.range.start);
+  }
   const macros = macroDefinitions(source, document.nodes);
   return {
     tokens: data.tokens,
     bindings: data.bindings,
+    ...(functions ? { functions } : {}),
     diagnostics: settings.diagnostics === false ? [] : compileDiagnostics(source, options),
     ...(macros.length ? { macros } : {}),
     ...(document.themeRange && document.theme ? { theme: document.theme } : {}),
@@ -792,14 +812,41 @@ export function completeLocalSource(
   const interpolation = interpolationContext(source, limit);
   if (interpolation) {
     const tagStart = findOpeningTagStart(source, limit, parsed.nodes);
+    let allowFunction = !!check.documentExpressions;
     if (tagStart >= 0) {
       const prefix = readTagPrefix(source, tagStart, limit);
       if (prefix?.inValue && prefix.currentAttribute) {
         const prop = authoringProps(prefix.name, hostComponents)?.[prefix.currentAttribute.name];
         if (prop?.static || (!prop && ['css', 'action-id'].includes(prefix.currentAttribute.name))) return [];
+        const valueStart = prefix.currentAttribute.valueRange?.start;
+        allowFunction = check.documentExpressions?.protocol === LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2
+          && (prefix.name === 'const' || prefix.name === 'computed') && prefix.currentAttribute.name === 'value'
+          && valueStart !== undefined && !source.slice(valueStart, interpolation.start).trim();
+        if (valueStart !== undefined && source.slice(valueStart, limit).includes('&')) {
+          const decoded = decodedAttribute(source, { start: interpolation.innerStart, end: limit });
+          if (insideExpressionString(decoded.text, 0, decoded.text.length)) return [];
+        }
       }
     }
-    return bindingCompletions(source, limit, interpolation, bindings);
+    const items = bindingCompletions(source, limit, interpolation, bindings);
+    if (allowFunction && check.documentExpressions) {
+      let start = limit;
+      while (start > interpolation.innerStart && isIdentifierPart(source[start - 1])) start--;
+      const prefix = source.slice(start, limit);
+      if (start >= interpolation.innerStart && !source.slice(interpolation.innerStart, start).trim()) {
+        for (const fn of authorFunctions(check.documentExpressions)) {
+          if (!fn.name.startsWith(prefix)) continue;
+          const range = completionRange(source, start, limit, fn.name);
+          const existing = /^\s*\(/.test(source.slice(range.end, interpolation.innerEnd));
+          items.push({
+            label: fn.name, kind: 'function', range, detail: fn.signature,
+            insertText: fn.name + (existing ? '' : '()'),
+            ...(existing ? {} : { cursorOffset: fn.name.length + 1 }),
+          });
+        }
+      }
+    }
+    return items;
   }
 
   const tagStart = findOpeningTagStart(source, limit, parsed.nodes);
@@ -873,19 +920,23 @@ export function renameLocalBinding(
   if (typeof source !== 'string' || typeof oldName !== 'string' || typeof newName !== 'string') {
     throw new Error('Rename requires string arguments.');
   }
-  if (!validAuthoringOptions(options)) {
+  const check = readLocalCompileOptions(options);
+  if (!check.ok) {
     throw new Error('Bindings cannot be renamed with invalid compile options.');
   }
   if (!validBindingName(newName)) {
     throw new Error(`"${newName}" is not a valid binding name. Use [A-Za-z_][A-Za-z0-9_]* and avoid reserved names.`);
   }
   const parsed = parseLocal(source, options);
-  const data = buildAnalysisData(source, parsed.nodes, authoringHostComponents(options));
+  const data = buildAnalysisData(source, parsed.nodes, [...check.schemaByName.values()]);
   const binding = data.bindings.find((item) => item.name === oldName);
   if (!binding || binding.declarations.length === 0) {
     throw new Error(`Binding "${oldName}" is not declared in this document.`);
   }
   if (oldName === newName) return { source, edits: [] };
+  if (check.documentExpressions?.functions.some(fn => fn.dependencies.some(dep => dep.name === oldName || dep.name === newName))) {
+    throw new Error('A host function captures this binding. Update the host declaration before renaming it.');
+  }
   if (data.bindings.some((item) => item.name === newName)) {
     throw new Error(`Binding "${newName}" already exists.`);
   }
