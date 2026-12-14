@@ -126,6 +126,9 @@ describe('useComponentState', () => {
   });
 
   it('falls back when the saved version or shape is invalid', () => {
+    // An invalid version must not cause repeated render-time identity changes.
+    const invalid = mount(undefined, { version: NaN });
+    expect(invalid.result.save().ok).toBe(false);
     const version = mount(sidecar('doc:doc:state:demo', { score: 9 }, 2));
     expect(version.result.loaded).toBe(false);
     expect(version.result.value).toEqual({ score: 0 });
