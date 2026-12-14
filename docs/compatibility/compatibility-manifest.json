@@ -22,14 +22,14 @@
       "engine": {
         "package": "reactive-md",
         "version": "0.11.0",
-        "tarball": "vendor/reactive-md-0.11.0-338716b2661a.tgz",
-        "sha256": "338716b2661ade9f5bb1d2a84ca3ac9087112bf40ff566b8b105a83be6d70043"
+        "tarball": "vendor/reactive-md-0.11.0-ef39967c6246.tgz",
+        "sha256": "ef39967c6246c23787b7c81625fa66147450e2095518fc99726080b100663b6d"
       },
       "editor": {
         "package": "reactive-md-editor",
         "version": "0.4.0",
-        "tarball": "vendor/reactive-md-editor-0.4.0-6a25ef77fb6f.tgz",
-        "sha256": "6a25ef77fb6f6a93fdf1368e4088c9754f36bc1d1b67e7aa20e9c9e050372fd0"
+        "tarball": "vendor/reactive-md-editor-0.4.0-d523d4b10bdf.tgz",
+        "sha256": "d523d4b10bdfb4812d46fe09e5eb856936c492d000a23cc1300f313ea940a257"
       }
     }
   },
@@ -40,7 +40,7 @@
     "theme": "reactive-md-theme-1"
   },
   "verified": {
-    "date": "2026-12-13",
+    "date": "2026-12-14",
     "node": "22.19.0",
     "browsers": [
       "Playwright Chromium",
