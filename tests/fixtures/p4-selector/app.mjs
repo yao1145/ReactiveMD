@@ -16,6 +16,7 @@ const events = [];
 const resources = { mounts: 0, cleanups: 0, timers: 0, subscriptions: 0 };
 const errors = [];
 const implementation = createDiscountSelector(event => {
+  if (!Object.isFrozen(event)) errors.push('Lifecycle event must be immutable');
   events.push(event);
   if (events.length > 80) events.shift();
 });
@@ -146,8 +147,61 @@ function versionSwitch() {
   const record = latestHandle.load();
   return { saved, migrated, stale, after, data: record.data, version: record.stateVersion };
 }
+
+// Optional sustained run. Keep a single root, mounted component, document
+// key and host registry. Alternate an upgrade and a clean reset to v1.
+let loop;
+function schemaBatch(length) {
+  if (!loop) {
+    const root = createRoot(document.createElement('div'));
+    let state;
+    let steps = 0;
+    let migrations = 0;
+    function Schema({ version }) {
+      state = useComponentState(latestContext, {
+        version, initial: () => 0, validate: Number.isInteger,
+        migrate: (number, from) => from === 1 ? number + 1 : undefined,
+        onLifecycle: event => { if (event.kind === 'migrated') migrations++; },
+      });
+      return null;
+    }
+    const mount = version => flushSync(() => root.render(createElement(Schema, { version })));
+    latestHandle.clear();
+    mount(1);
+    flushSync(() => state.save(18));
+    loop = {
+      batch(count) {
+        for (let i = 0; i < count; i++) {
+          const previous = state;
+          const version = ++steps % 2 ? 2 : 1;
+          if (version === 1) latestHandle.clear();
+          mount(version);
+          if (state.value !== (version === 2 ? 19 : 0)) throw new Error('Wrong schema at ' + steps);
+          if (previous.save(99).diagnostics[0]?.code !== 'local.runtime.state.stale-handle') {
+            throw new Error('Expired schema wrote through at ' + steps);
+          }
+          flushSync(() => state.save(version === 2 ? 19 : 18));
+          previous.clear();
+          const record = latestHandle.load();
+          if (record?.stateVersion !== version || record.data !== (version === 2 ? 19 : 18)) {
+            throw new Error('Inconsistent saved state at ' + steps);
+          }
+        }
+        return { steps, migrations };
+      },
+      finish() {
+        root.unmount();
+        if (state.save(0).ok) throw new Error('Unmounted writer was not revoked');
+        latestHandle.clear();
+      },
+    };
+  }
+  if (length > 0) return loop.batch(length);
+  loop.finish();
+  loop = undefined;
+}
 window.pluginTest = {
-  edit, unload, change, attempt, versionSwitch,
+  edit, unload, change, attempt, versionSwitch, schemaBatch,
   capture: () => { previousHandle = latestHandle; },
   inspect: () => ({
     events, errors, resources, schedulerJobs: (runtime?.services ?? hostServices)?.scheduler.size ?? 0,

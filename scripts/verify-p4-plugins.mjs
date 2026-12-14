@@ -11,11 +11,15 @@ import { build, preview } from 'vite';
 // Run with two packed tarballs. The Vite tools come from this checkout; the
 // Node, SSR, app and Worker imports resolve only from an independent npm tree.
 const [engine, selector, output = 'artifacts/p4-plugins'] = process.argv.slice(2);
+const soak = Number(process.env.RMD_SELECTOR_EDITS ?? 0);
+assert.ok(Number.isSafeInteger(soak) && soak >= 0 && soak % 2 === 0, 'RMD_SELECTOR_EDITS must be even');
+if (soak) assert.equal(typeof globalThis.gc, 'function', 'Long rename soak requires node --expose-gc');
 assert.ok(engine && selector, 'node scripts/verify-p4-plugins.mjs ENGINE.tgz SELECTOR.tgz [output]');
 const directory = mkdtempSync(join(tmpdir(), 'reactive-md-selector-'));
 mkdirSync(output, { recursive: true });
 const write = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
+const integrity = file => 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64');
 const report = {
   engineSha256: digest(engine), selectorSha256: digest(selector), node: process.version,
   started: new Date().toISOString(), browsers: [], status: 'running',
@@ -156,6 +160,24 @@ async function browserCheck(browserType, url, fixtures, oracle, strictMode) {
     assert.deepEqual(await visit(page, 'versionSwitch'), {
       saved: true, migrated: 19, stale: false, after: false, data: 19, version: 2,
     });
+    if (soak && !strictMode && browserType.name() === 'chromium') {
+      const cdp = await page.context().newCDPSession(page);
+      summary.schemaChecks = [];
+      const batchSize = Math.min(500, soak / 2);
+      for (let edit = 0; edit < soak;) {
+        const length = Math.min(batchSize, soak - edit);
+        const row = await visit(page, 'schemaBatch', length);
+        edit += length;
+        assert.equal(row.steps, edit);
+        assert.equal(row.migrations, Math.ceil(edit / 2));
+        await cdp.send('HeapProfiler.collectGarbage');
+        const { usedSize: heapUsed } = await cdp.send('Runtime.getHeapUsage');
+        summary.schemaChecks.push({ ...row, edit, heapUsed });
+        persist();
+      }
+      await visit(page, 'schemaBatch', 0);
+      await cdp.detach();
+    }
     await visit(page, 'capture');
     await visit(page, 'unload');
     assert.equal((await inspect()).schedulerJobs, 0);
@@ -192,6 +214,16 @@ try {
   npm('ci', ...flags);
   npm('ls', '--all');
   report.lockSha256 = digest(join(directory, 'package-lock.json'));
+  const { packages } = JSON.parse(readFileSync(join(directory, 'package-lock.json'), 'utf8'));
+  report.installed = {};
+  for (const [name, file] of [['reactive-md', engine], ['reactive-md-discount-selector', selector]]) {
+    const entry = packages['node_modules/' + name];
+    const manifest = JSON.parse(readFileSync(join(directory, 'node_modules', name, 'package.json'), 'utf8'));
+    assert.equal(entry.integrity, integrity(file));
+    assert.equal(entry.version, manifest.version);
+    assert.equal(manifest.name, name);
+    report.installed[name] = { version: entry.version, peers: manifest.peerDependencies, integrity: entry.integrity };
+  }
   cpSync('tests/fixtures/p4-selector', directory, { recursive: true });
   copyFileSync('tests/fixtures/p4-nested-selector.mjs', join(directory, 'trace.mjs'));
   const { check, oracle } = await import(pathToFileURL(join(directory, 'check.mjs')));
@@ -199,6 +231,10 @@ try {
   const { markup, ...results } = check();
   report.nodeChecks = results;
   persist();
+  if (soak) {
+    const { verifyLongRename } = await import(pathToFileURL(join(directory, 'long-rename.mjs')));
+    await verifyLongRename(soak, progress => { report.longRename = progress; persist(); });
+  }
   writeFileSync(join(directory, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"></head><body>'
     + '<main id="app">' + markup + '</main><script type="module" src="/app.mjs"></script></body></html>');
   const engines = { chromium, firefox, webkit };
