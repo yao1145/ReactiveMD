@@ -419,12 +419,16 @@ function startCompileContext(
       // Key the snapshot that is actually compiled and returned to analysis;
       // the scheduler keys the same copied object on its side.
       const optionsKey = localWorkerOptionsKey(snapshot);
-      const negotiated = full.protocol === LOCAL_RESULT_PATCH_PROTOCOL && !snapshot?.documentExpressions;
+      const negotiated = full.protocol === LOCAL_RESULT_PATCH_PROTOCOL;
       const revision = full.documentId === undefined ? resolveRevision(full.revision) : full.revision!;
       const complete = (restored?: LocalCompileResult, precompiledMs = 0): void => {
         const started = now();
         try {
-          if (current !== null && (current.optionsKey !== optionsKey || current.documentId !== full.documentId)) {
+          const sameDeclarationBase = session.supportsDocumentExpressionUpdates && current?.options?.documentExpressions
+            && snapshot?.documentExpressions && current.optionsKey !== optionsKey
+            && localWorkerOptionsKey({ ...current.options, documentExpressions: undefined })
+              === localWorkerOptionsKey({ ...snapshot, documentExpressions: undefined });
+          if (current !== null && (current.documentId !== full.documentId || (current.optionsKey !== optionsKey && !sameDeclarationBase))) {
             // The compiler's public option key does not yet include every budget
             // field; drop a cache built under different permissions or limits.
             try {
@@ -508,8 +512,8 @@ function startCompileContext(
       retry('No complete compile is available to patch', 'stale-base');
       return;
     }
-    if (state.options?.documentExpressions) {
-      retry('Document expressions require a complete source and contract', 'document-expressions-full-only');
+    if (state.options?.documentExpressions && patchRequest.optionsKey !== state.optionsKey) {
+      retry('Document expressions require the exact baseline options signature', 'options-mismatch');
       return;
     }
     if ((state.sourcePhase ?? 'final') !== 'final') {
@@ -618,6 +622,7 @@ function startCompileContext(
       try {
         const response: LocalCompilePatchResponse = {
           id: patchRequest.id,
+          ...(state.options?.documentExpressions && { documentExpressionKey: state.options.documentExpressions.key }),
           ...(state.documentId === undefined ? {} : { documentId: state.documentId }),
           ...(patchRequest.traceId === undefined ? {} : { traceId: patchRequest.traceId, requestId: patchRequest.requestId, sourceRevision: patchRequest.sourceRevision }),
           ok: true,

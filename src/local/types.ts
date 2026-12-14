@@ -253,7 +253,7 @@ export interface LocalDocument {
   /** Identity of the macro expansion configuration, carried through transport and exports. */
   macroConfigKey?: string;
   /** Declared numeric calls have been lowered. No handlers or definitions are embedded. */
-  documentExpressions?: import('../sdk/document-expressions').LocalDocumentExpressionIdentity;
+  documentExpressions?: import('../sdk/document-expressions').AnyLocalDocumentExpressionIdentity;
   /** Effective syntax revision; absent on older hand-built runtime documents. */
   syntaxVersion?: 'local-draft-4';
   /**
@@ -440,7 +440,7 @@ export interface LocalFallbackInfo {
 
 export interface LocalCompileOptions extends LocalHtmlOptions {
   /** Opt-in, data-only unary numeric functions for strict final inline expressions. */
-  readonly documentExpressions?: import('../sdk/document-expressions').LocalDocumentExpressionContract;
+  readonly documentExpressions?: import('../sdk/document-expressions').AnyLocalDocumentExpressionContract;
   readonly embedding?: LocalEmbeddingOptions;
   /** Optional host observer for direct compiler calls. */
   readonly observer?: import('./observability').LocalObserver;

@@ -10,6 +10,8 @@ import { createSharedRevisionSession, type CompilerFrontend, type RevisionResult
 interface Snapshot {
   readonly parser: RevisionSession;
   readonly key: string;
+  /** Compile identity excluding the opt-in declaration contract. */
+  readonly declarationBase?: string;
   readonly observer: LocalCompileOptions['observer'];
   readonly timing: { mark?: (stage: string) => void };
   source: string;
@@ -73,6 +75,7 @@ function stageTiming() {
 
 /** One checkpoint compile session per document, with separate streaming and final revisions. */
 export abstract class SharedCompileSession implements LocalWorkerCompileSession {
+  readonly supportsDocumentExpressionUpdates = true;
   /** Forward verified UTF-16 deltas even when the presentation path skips parsing. */
   protected recordEdit?: (before: string, after: string, edit: ReturnType<typeof sourceChange>) => void;
   protected editPresentation?: (
@@ -135,14 +138,19 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
     const key = cacheable ? localCompileOptionsKey(adjusted) : '';
     const observer = adjusted?.observer;
     let snapshot = cacheable ? (isStreaming ? this.streaming : this.final) : undefined;
-    // A generated expression is not a source edit. Reuse an exact hit, but
-    // never replay presentation edits into a lowered document.
-    if (!snapshot || snapshot.key !== key || snapshot.observer !== observer
-      || (snapshot.source !== source && adjusted?.documentExpressions !== undefined)) {
-      const timing: Snapshot['timing'] = {};
+    let sessionReason: LocalIncrementalStats['sessionReason'];
+    if (!snapshot || snapshot.key !== key || snapshot.observer !== observer) {
+      const declarationBase = cacheable && adjusted?.documentExpressions
+        ? localCompileOptionsKey({ ...adjusted, documentExpressions: undefined }) : undefined;
+      const replay = declarationBase && snapshot && snapshot.declarationBase === declarationBase
+        && snapshot.source === source && snapshot.parserSource === undefined && snapshot.observer === observer
+        ? snapshot.parser.withDocumentExpressions?.(adjusted!) : undefined;
+      sessionReason = !cacheable ? 'invalid-options' : !snapshot ? 'initial' : replay ? 'declarations'
+        : snapshot.observer !== observer ? 'observer' : 'options';
+      const timing: Snapshot['timing'] = replay ? snapshot!.timing : {};
       snapshot = {
-        source, key, observer, blocks: 0, timing,
-        parser: createSharedRevisionSession(this.frontend, source, adjusted, effective ?? 'final', stage => timing.mark?.(stage)),
+        source, key, observer, blocks: 0, timing, declarationBase,
+        parser: replay ?? createSharedRevisionSession(this.frontend, source, adjusted, effective ?? 'final', stage => timing.mark?.(stage)),
       };
     } else if (snapshot.lastValid?.source === source) {
       // Undoing a transient error can restore the immutable publication
@@ -175,7 +183,9 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
       else {
         const edit = sourceChange(snapshot.source, source);
         this.recordEdit?.(snapshot.source, source, edit);
-        const patch = this.editPresentation && !isStreaming && !observer && previous
+        // Presentation patches rewrite publication data. Document calls retain
+        // authored syntax separately and re-lower through the semantic graph.
+        const patch = this.editPresentation && !isStreaming && !observer && previous && !adjusted?.documentExpressions
           && adjusted?.strict !== false && adjusted?.limits === undefined
           && adjusted?.embedding === undefined && adjusted?.hostComponents === undefined
           ? this.editPresentation(previous, source, edit, snapshot.blocks, collectPerformance) : undefined;
@@ -211,13 +221,14 @@ export abstract class SharedCompileSession implements LocalWorkerCompileSession 
     snapshot.blocks = parsedSpans + reusedSpans;
     if (compiled.result.ok) snapshot.lastValid = { source, result: compiled.result, blocks: snapshot.blocks };
     this.lastStats = {
-      mode: isStreaming ? 'streaming' : parsedSpans === 0 && scannedCodeUnits === 0
+      mode: isStreaming ? 'streaming' : sessionReason !== 'declarations' && parsedSpans === 0 && scannedCodeUnits === 0
         ? 'cached' : reusedSpans > 0 ? 'incremental' : 'full',
       totalBlocks: snapshot.blocks,
       compiledBlocks: parsedSpans,
       reusedBlocks: isStreaming ? 0 : reusedSpans,
       compiledCharacters: scannedCodeUnits,
       ...(semanticTasks && { semanticTasks }),
+      ...(sessionReason && (collectPerformance || snapshot.declarationBase) && { sessionReason }),
       ...(timing ? {
         ...snapshot.parser.cacheStats(),
         stages: { ...timing.stages, ...compiled.work.documentTimings, totalMs: clock() - started },

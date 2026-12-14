@@ -410,7 +410,7 @@ function compileParsedLocal(
   mark?.('bindingsMs');
 
   resolveExternals(state);
-  resolveComputations(state, reportForNode);
+  resolveComputations(state, reportForNode, checkCalls);
   if (rejected?.size) return;
   mark?.('computationsMs');
   collectDynamicConstraints(state);
@@ -425,7 +425,7 @@ function compileParsedLocal(
   }
 
   if (checkCalls) {
-    checkCalls();
+    checkCalls.check();
     if (diagnostics.some(item => item.severity === 'error')) {
       diagnostics.sort((a, b) => a.range.start - b.range.start || a.range.end - b.range.end);
       return withRecoveries({ ok: false, diagnostics }, recoveries);

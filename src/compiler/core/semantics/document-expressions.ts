@@ -1,143 +1,243 @@
-import type { LocalDocumentExpressionContract } from '../../../sdk/document-expressions';
+import type { AnyLocalDocumentExpressionContract } from '../../../sdk/document-expressions';
+import { LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2 } from '../../../sdk/document-expressions';
 import { compileExpression, LocalExpressionError } from '../../../local/evaluation/expression/compile';
+import { scanDocumentCall, type DocumentCallSpan } from '../../../local/evaluation/expression/document-call';
 import type { InstalledExpressionFunction } from '../../../local/evaluation/expression/extensions';
 import { inferAst } from '../../../local/evaluation/expression/inference';
 import { Parser, type Ast } from '../../../local/evaluation/expression/syntax';
 import { MAX_EXPRESSION_LENGTH } from '../../../local/evaluation/expression/values';
+import type { LocalNode, SourceRange } from '../../../local/types';
+import { decodedAttribute, readTagAt } from '../../../local/source/authoring-syntax';
 import { replaceEmbeddingNodes } from './compiler-embedding';
-import type { CompileState } from './compiler-services';
-import { expressionEnv } from './compiler-values';
+import { semanticTask, type CompileState } from './compiler-services';
+import { expressionEnv, fullInterpolation } from './compiler-values';
 
-// Keep this list explicit: accepting a new built-in must never implicitly make
-// a callback, array transform, conditional or short-circuit operator available.
+// A new built-in must never implicitly enable callbacks or lazy evaluation.
 const math = new Set([
   'abs', 'sqrt', 'floor', 'ceil', 'round', 'min', 'max', 'pow', 'sin', 'cos', 'tan',
   'asin', 'acos', 'atan', 'exp', 'log', 'clamp',
 ]);
 
-function numeric(node: Ast): void {
-  switch (node.kind) {
-    case 'literal': if (typeof node.value === 'number') return; break;
-    case 'reference': return;
-    case 'unary': if (node.operator !== '!') return numeric(node.operand); break;
-    case 'binary':
-      if (['+', '-', '*', '/', '%'].includes(node.operator)) {
-        numeric(node.left);
-        return numeric(node.right);
-      }
-      break;
-    case 'call': if (math.has(node.name)) return node.args.forEach(numeric); break;
+/** Postorder is evaluation order for eager numeric expressions. */
+function numeric(node: Ast, visit?: (node: Ast) => void): void {
+  if (node.kind === 'literal' && typeof node.value === 'number') return;
+  if (node.kind === 'unary' && node.operator !== '!') numeric(node.operand, visit);
+  else if (node.kind === 'binary' && ['+', '-', '*', '/', '%'].includes(node.operator)) {
+    numeric(node.left, visit);
+    numeric(node.right, visit);
+  } else if (node.kind === 'call' && math.has(node.name)) {
+    for (const arg of node.args) numeric(arg, visit);
+  } else if (node.kind !== 'reference') {
+    throw new LocalExpressionError('expression-type', 'Only eager numeric arguments and pure math calls are supported.', node.start);
   }
-  throw new LocalExpressionError('expression-type', 'Only eager numeric arguments and pure math calls are supported.', node.start);
+  visit?.(node);
 }
 
-/** No fallible operation may execute before the sole argument. */
-function argumentFirst(node: Ast, offset: number): boolean {
-  switch (node.kind) {
-    case 'reference': return node.start === offset;
-    case 'unary': return argumentFirst(node.operand, offset);
-    case 'binary': return argumentFirst(node.left, offset)
-      || (node.left.kind === 'literal' && argumentFirst(node.right, offset));
-    case 'call':
-      for (const item of node.args) if (item.kind !== 'literal') return argumentFirst(item, offset);
-  }
-  return false;
+interface Template {
+  /** Per-function identity: an unrelated declaration must not evict this call. */
+  key: string;
+  parts: string[];
 }
 
-function prepare(contract: LocalDocumentExpressionContract) {
+interface Plan {
+  installed: Map<string, InstalledExpressionFunction>;
+  templates: Map<string, Template>;
+}
+
+const plans = new WeakMap<AnyLocalDocumentExpressionContract, Plan>();
+
+function prepare(contract: AnyLocalDocumentExpressionContract): Plan {
+  const prior = plans.get(contract);
+  if (prior) return prior;
   const installed = new Map<string, InstalledExpressionFunction>();
-  const templates = new Map<string, { before: string; after: string }>();
+  const templates = new Map<string, Template>();
   for (const fn of contract.functions) {
-    const { name, version, parameter, dependencies, body } = fn;
-    const offsets: number[] = [];
-    // No installed functions: recursion and cross-calls fail during binding.
-    const parser = new Parser(body, (ref, offset) => { if (ref === parameter.name) offsets.push(offset); });
+    const { name, version, dependencies, body } = fn;
+    const parameters = 'parameter' in fn ? [fn.parameter] : fn.parameters;
+    const names = new Set(parameters.map(p => p.name));
+    // No installed functions: direct and indirect recursion fail even in
+    // otherwise unused declarations. No interpretation of a host callback.
+    const parser = new Parser(body);
     const ast = parser.parse();
-    numeric(ast);
-    if (offsets.length !== 1 || !argumentFirst(ast, offsets[0])) {
-      throw new TypeError(name + ' must evaluate its parameter once, before any fallible operation.');
-    }
-    const names = new Set([parameter.name, ...dependencies.map(dep => dep.name)]);
+    const parts: string[] = [];
+    let cursor = 0;
+    numeric(ast, node => {
+      if (node.kind === 'reference' && names.has(node.name) && parameters[parts.length]?.name === node.name) {
+        parts.push(body.slice(cursor, node.start));
+        cursor = node.start + node.name.length;
+      } else if (parts.length < parameters.length || (node.kind === 'reference' && names.has(node.name))) {
+        throw new TypeError(name + ' must evaluate each parameter once, in order, before any fallible operation.');
+      }
+    });
+    parts.push(body.slice(cursor));
+    for (const dep of dependencies) names.add(dep.name);
     if (names.size !== parser.dependencies.length || parser.dependencies.some(ref => !names.has(ref))) {
       throw new TypeError(name + ' body must use exactly its declared inputs.');
     }
     const types: Record<string, 'number'> = Object.create(null);
     for (const ref of names) types[ref] = 'number';
     if (inferAst(ast, types) !== 'number') throw new TypeError(name + ' must produce a number.');
-    installed.set(name, { signature: { name, version, parameters: ['number'], dependencies, result: 'number' } });
-    templates.set(name, { before: body.slice(0, offsets[0]), after: body.slice(offsets[0] + parameter.name.length) });
+    installed.set(name, { signature: { name, version, parameters: parameters.map(p => p.kind), dependencies, result: 'number' } });
+    templates.set(name, { parts, key: JSON.stringify(fn) });
   }
-  return { installed, templates };
+  const plan = { installed, templates };
+  plans.set(contract, plan);
+  return plan;
 }
 
-function report(state: CompileState, error: unknown, base: number): void {
+interface Expansion {
+  value: string;
+  ast: Ast;
+  call: DocumentCallSpan;
+  /** Offset of each authored argument in the lowered expression. */
+  offsets: number[];
+}
+
+function expand(expression: string, template: Template, plan: Plan): Expansion {
+  if (expression.length > MAX_EXPRESSION_LENGTH) {
+    throw new LocalExpressionError('expression-budget', 'Document call exceeds the expression limit.', 0);
+  }
+  const ast = new Parser(expression, undefined, plan.installed).parse();
+  const call = scanDocumentCall(expression)!;
+  if (ast.kind !== 'extension' || call.close !== expression.length - 1) {
+    throw new LocalExpressionError('expression-type', 'Use a single document call as the whole expression.', 0);
+  }
+  const offsets: number[] = [];
+  let value = template.parts[0];
+  for (const [index, arg] of ast.args.entries()) {
+    numeric(arg);
+    const { start, end } = call.args[index];
+    offsets.push(value.length + 1);
+    value += '(' + expression.slice(start, end) + ')' + template.parts[index + 1];
+  }
+  // Reparse without extensions to enforce aggregate AST/length/depth budgets.
+  try { compileExpression(value); }
+  catch { throw new LocalExpressionError('expression-budget', 'Expanded call exceeds the expression limit.', 0); }
+  return { value, ast, call, offsets };
+}
+
+type Locate = (start: number, end: number) => SourceRange;
+
+function locateSource(source: string, expression: string, base: number, node: LocalNode): Locate {
+  if (node.type === 'component' && !source.startsWith(expression, base)) {
+    const value = readTagAt(source, node.range.start)?.attrs.find(item => item.name === 'value')?.valueRange;
+    if (value) {
+      const decoded = decodedAttribute(source, value);
+      const full = fullInterpolation(decoded.text);
+      if (full?.expression === expression) {
+        return (start, end) => ({ start: decoded.offsets[full.start + start], end: decoded.offsets[full.start + end] });
+      }
+    }
+  }
+  return (start, end) => ({ start: base + start, end: base + end });
+}
+
+function report(state: CompileState, error: unknown, expression: string, locate: Locate, arity: number): void {
   const code = error instanceof LocalExpressionError ? error.code : 'invalid';
   const offset = error instanceof LocalExpressionError ? error.offset : 0;
   const detail = error instanceof Error ? error.message : 'Invalid document call';
-  state.report('local.expression.' + code, 'Expression error: ' + detail, base + offset, undefined,
-    { key: 'local.expression.error', params: { code, detail, near: state.source.slice(base, base + 32) } });
+  const call = expression.length <= MAX_EXPRESSION_LENGTH ? scanDocumentCall(expression) : undefined;
+  let range = { start: offset, end: offset + 1 };
+  if (call && code === 'expression-arity' && offset === 0 && call.close !== undefined) {
+    range = call.args[arity] ?? { start: call.close, end: call.close + 1 };
+  } else if (call && code === 'expression-type') {
+    range = call.args.find(arg => arg.start <= offset && arg.end > offset) ?? { start: 0, end: call.nameEnd };
+  } else if (code === 'expression-unknown-name' || code === 'expression-unknown-function') {
+    range.end = offset + (/^[a-zA-Z_]\w*/.exec(expression.slice(offset))?.[0].length ?? 1);
+  }
+  const { start, end } = locate(range.start, range.end);
+  state.report('local.expression.' + code, 'Expression error: ' + detail, start, end,
+    { key: 'local.expression.error', params: { code, detail, near: expression.slice(0, 32) } });
+}
+
+export interface DocumentCallPass {
+  check(): void;
+  declaration?(node: LocalNode, expression: string, base: number): {
+    source: string;
+    authoredRange(offset: number): SourceRange;
+  } | null | undefined;
 }
 
 /**
- * Lower only complete, parsed inline calls on a copy of the node path. The
- * source, authored ranges, Markdown literals and retained parse are untouched.
- * Every downstream reader (dependency analysis, headings, SSR, React and
- * runtime) sees the same regular built-in expression. No executable extension
- * registry needs to be installed or cloned into the published document.
+ * Lower calls on a copy of the node path. Keep authored syntax, ranges and
+ * parser checkpoints immutable. The runtime sees only ordinary expressions.
+ * Position-free graph products can survive a move; ranges and aggregate
+ * expansion budgets are always recomputed for the current revision.
  */
-export function lowerDocumentExpressions(state: CompileState, contract: LocalDocumentExpressionContract): (() => void) | undefined {
-  let plan: ReturnType<typeof prepare>;
+export function lowerDocumentExpressions(state: CompileState, contract: AnyLocalDocumentExpressionContract): DocumentCallPass | undefined {
+  let plan: Plan;
   try { plan = prepare(contract); }
   catch (error) {
     const detail = error instanceof Error ? error.message : 'Invalid declaration';
     state.report('local.options.invalid', { key: 'local.options.invalid.document-expressions', params: { detail } }, 0, 0);
-    return undefined;
+    return;
   }
-  const calls: { ast: Ast; base: number }[] = [];
-  let failed = false;
+  const calls: { expansion: Expansion; expression: string; node: LocalNode; locate: Locate; template: Template }[] = [];
   let added = 0;
-  state.nodes = replaceEmbeddingNodes(state.nodes, node => {
-    if (failed || node.type !== 'interpolation' || !node.value) return;
-    const expression = node.value.trim();
+  let failed = false;
+  function lower(node: LocalNode, expression: string, base: number) {
     const head = /^([A-Za-z_]\w*)\s*\(/.exec(expression);
-    if (!head) return;
-    const template = plan.templates.get(head[1]);
+    const template = head && plan.templates.get(head[1]);
     if (!template) return;
-    const raw = state.source.slice(node.range.start + 2, node.range.end - 2);
-    const base = node.range.start + 2 + Math.max(0, raw.indexOf(expression));
+    if (failed) return null;
+    const locate = locateSource(state.source, expression, base, node);
     try {
-      if (expression.length > MAX_EXPRESSION_LENGTH) {
-        throw new LocalExpressionError('expression-budget', 'Document call exceeds the expression limit.', 0);
-      }
-      const ast = new Parser(expression, undefined, plan.installed).parse();
-      if (ast.kind !== 'extension') {
-        throw new LocalExpressionError('expression-type', 'Use a single document call as the whole interpolation.', 0);
-      }
-      numeric(ast.args[0]);
-      const argument = expression.slice(head[0].length, -1);
-      const value = template.before + '(' + argument + ')' + template.after;
-      added += Math.max(0, value.length - expression.length);
+      const expansion = semanticTask(state, 'document-lower', node,
+        () => expand(expression, template, plan), [expression, template.key]);
+      added += Math.max(0, expansion.value.length - expression.length);
       if (added > 256 * 1024 || calls.length >= 4096) {
         throw new LocalExpressionError('expression-budget', 'Document call expansion budget exceeded.', 0);
       }
-      // Reparse with no extensions, enforcing aggregate AST/depth budgets.
-      try { compileExpression(value); }
-      catch { throw new LocalExpressionError('expression-budget', 'Expanded call exceeds the expression limit.', 0); }
-      calls.push({ ast, base });
-      return { ...node, value };
+      calls.push({ expansion, expression, node, locate, template });
+      return { expansion, locate };
     } catch (error) {
       failed = true;
-      report(state, error, base);
+      report(state, error, expression, locate, template.parts.length - 1);
+      return null;
     }
+  }
+  state.nodes = replaceEmbeddingNodes(state.nodes, node => {
+    if (failed || node.type !== 'interpolation' || !node.value) return;
+    const expression = node.value.trim();
+    const raw = state.source.slice(node.range.start + 2, node.range.end - 2);
+    const base = node.range.start + 2 + Math.max(0, raw.indexOf(expression));
+    const lowered = lower(node, expression, base);
+    if (lowered) return { ...node, value: lowered.expansion.value };
   });
-  if (failed) return undefined;
-  return () => {
-    // Check the authored signature first to keep type errors at original
-    // source offsets, not offsets in the generated built-in expression.
-    const env = expressionEnv(state);
-    for (const call of calls) {
-      try { inferAst(call.ast, env); }
-      catch (error) { report(state, error, call.base); }
-    }
+  if (failed) return;
+  const pass: DocumentCallPass = {
+    check() {
+      const env = expressionEnv(state);
+      for (const { expansion, expression, node, locate, template } of calls) {
+        // The computation graph already diagnoses missing, invalid and cyclic
+        // inputs. Do not follow a primary error with synthetic lowering errors.
+        if (node.type === 'component' && !Object.hasOwn(state.computations, node.attrs?.name ?? '')) continue;
+        try {
+          semanticTask(state, 'document-arguments', node, () => inferAst(expansion.ast, env), [expression, template.key]);
+        } catch (error) { report(state, error, expression, locate, template.parts.length - 1); }
+      }
+    },
   };
+  // v1 remains inline-only: old Workers cannot silently change its semantics.
+  if (contract.protocol === LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2) {
+    pass.declaration = (node, expression, base) => {
+      const lowered = lower(node, expression, base);
+      if (!lowered) return lowered;
+      const { expansion: { value, offsets, call }, locate } = lowered;
+      return {
+        source: value,
+        authoredRange(offset) {
+          for (const [index, arg] of call.args.entries()) {
+            const at = arg.start + offset - offsets[index];
+            if (at < arg.start || at >= arg.end) continue;
+            const length = /^[a-zA-Z_]\w*/.exec(expression.slice(at))?.[0].length ?? 1;
+            return locate(at, Math.min(at + length, arg.end));
+          }
+          // Captures and body operations exist only in the host declaration.
+          return locate(0, call.nameEnd);
+        },
+      };
+    };
+  }
+  return pass;
 }

@@ -50,7 +50,7 @@ export type LocalHtmlFlag = (typeof LOCAL_HTML_FLAGS)[number];
 export const LOCAL_RECOVERY_STRATEGY_VERSION = '2';
 
 import { readEmbedding } from './embedding';
-import { readDocumentExpressionOption, type LocalDocumentExpressionContract } from '../../sdk/document-expressions';
+import { readDocumentExpressionOption, type AnyLocalDocumentExpressionContract } from '../../sdk/document-expressions';
 
 export type LocalOptionCheck =
   | {
@@ -76,7 +76,7 @@ export type LocalOptionCheck =
        * parser's isolated recovery strategy.
        */
       strict: boolean;
-      documentExpressions?: LocalDocumentExpressionContract;
+      documentExpressions?: AnyLocalDocumentExpressionContract;
       /** Validated host component schemas; empty when the option is absent. */
       hostComponents: readonly LocalHostComponentSchema[];
       /** Host tag name lookup; names are already lowercase kebab-case. */
@@ -680,7 +680,7 @@ export function readOptionCheck(
     if (value === 'streaming' || value === 'final') sourcePhase = value;
   }
 
-  let documentExpressions: LocalDocumentExpressionContract | undefined;
+  let documentExpressions: AnyLocalDocumentExpressionContract | undefined;
   if (Object.hasOwn(record, 'documentExpressions')) {
     try {
       documentExpressions = readDocumentExpressionOption(record);

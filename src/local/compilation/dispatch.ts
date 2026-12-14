@@ -6,6 +6,7 @@ import { createCompilerV3SessionWithModule, type CompilerV3Stats } from '../../c
 
 /** One stable backend per document. A fault replays the current revision in JS. */
 export class LocalCompileSession implements LocalWorkerCompileSession {
+  readonly supportsDocumentExpressionUpdates = true;
   private readonly selected: ReturnType<typeof createJsSession> | ReturnType<typeof createCompilerV3SessionWithModule>;
 
   constructor(selection?: CompilerSelection) {
