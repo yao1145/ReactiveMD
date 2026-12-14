@@ -1,4 +1,6 @@
 import { readLocalPrecompiled } from '../../precompiled';
+import { cacheAuthorAnalysis, translateAuthorAnalysis, compactProsePatch } from './author-translation';
+import type { AuthorAnalysis } from '../../local/source/authoring';
 import type {
   LocalCompileFlatResponse,
   LocalCompilePatchRequest,
@@ -63,6 +65,7 @@ export const DEFAULT_LOCAL_WORKER_DOCUMENTS = 8;
 export type { LocalWorkerCompileSession } from '../core/session/worker-session';
 
 interface WorkerState {
+  analysis?: AuthorAnalysis;
   documentId?: string;
   source: string;
   revision: number;
@@ -375,6 +378,10 @@ function startCompileContext(
       if (includeAnalysis && response.ok) {
         const started = now();
         response.analysis = analyzeResult(state.source, state.options, state.result);
+        if (negotiated && metrics.backend === 'v3' && !metrics.fallbackReason && metrics.route !== 'precompiled'
+          && !state.options?.documentExpressions && !state.deep && state.sourcePhase !== 'streaming') {
+          state.analysis = cacheAuthorAnalysis(state.result, response.analysis);
+        }
         response.metrics = { ...response.metrics, analysisMs: safeDuration(now() - started) };
       }
       if(state.deep&&state.flatResults&&response.ok){
@@ -635,10 +642,23 @@ function startCompileContext(
           ...(state.sourcePhase === undefined ? {} : { sourcePhase: state.sourcePhase }),
           metrics,
         };
+        const eligible = metrics.backend === 'v3' && !metrics.fallbackReason && !state.options?.documentExpressions
+          && state.documentId === patchRequest.documentId && state.optionsKey === patchRequest.optionsKey;
         if (patchRequest.includeAuthorAnalysis === true) {
           const started = now();
-          response.analysis = analyzeResult(nextSource, state.options, result);
+          const projected = eligible && state.analysis && metrics.route === 'presentation'
+            ? translateAuthorAnalysis(state.analysis, baseResult, result, patch, edit)
+            : undefined;
+          response.analysis = projected ?? analyzeResult(nextSource, state.options, result);
+          if (eligible) current.analysis = cacheAuthorAnalysis(result, response.analysis);
           metrics.analysisMs = safeDuration(now() - started);
+        }
+        if (eligible && metrics.route === 'presentation' && patchRequest.compactProse === true) {
+          const compact = compactProsePatch(baseResult, result, patch, edit);
+          if (compact) {
+            response.patch = compact;
+            metrics.patchNodes = 1;
+          }
         }
         // Patch frames only reach a client that negotiated patch-v1, so this
         // cast keeps the classic scope contract for every existing caller.

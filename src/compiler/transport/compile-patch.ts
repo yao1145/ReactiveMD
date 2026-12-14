@@ -1,5 +1,8 @@
 import type { Diagnostic, LocalCompileResult, LocalDocument, LocalNode, LocalRecovery, SourceRange } from '../../local/types';
 import { sourceChange } from '../../local/source/source-change';
+import { plainParagraph } from './author-translation';
+import { relocateDocument } from '../core/incremental/coordinates';
+import { inheritDocumentPresentation, markPresentationRevision, presentationRevision } from '../../local/compilation/presentation-revision';
 import { plainCompiledData, setPlainDataProperty } from '../core/publication/compiled-data';
 import { editControlLabel, flatNumericControls } from '../core/incremental/control-label-edit';
 import { inheritRangeIdentity, recordRangeShift } from '../../local/compilation/range-identity';
@@ -65,6 +68,8 @@ export type LocalDocumentRecordKey =
   | 'tableShapes';
 
 export interface LocalDocumentPatch {
+  /** Negotiated plain-text edit and ordered root IDs, starting at the edited paragraph. */
+  readonly prose?: { index: number; leaf: string; ids: readonly string[] };
   readonly source?: LocalSourceEdit;
   readonly removed?: readonly string[];
   readonly values?: Record<string, unknown>;
@@ -671,12 +676,48 @@ function shiftSubtree(node: LocalNode, delta: number, suffix?: SuffixTranslation
   return fields;
 }
 
+// The Worker has already compared every shifted subtree. Reconstruct only
+// the affected roots, without indexing the document or resolving child IDs.
+function applyProsePatch(base: Extract<LocalCompileResult, { ok: true }>, patch: LocalDocumentPatch): LocalCompileResult | null {
+  const { source: edit, prose } = patch;
+  const before = base.document;
+  if (!edit || !prose || !Array.isArray(prose.ids) || Object.keys(patch).length !== 2
+    || before.macroConfigKey || before.html || before.capabilities || before.documentExpressions) return null;
+  const { index, ids, leaf } = prose;
+  if (!Number.isSafeInteger(index) || index < 0 || index >= before.nodes.length
+    || ids.length !== before.nodes.length - index) return null;
+  const root = before.nodes[index];
+  const text = plainParagraph(root, before.source);
+  const source = applySourceEdit(before.source, edit);
+  if (!text || source === null || text.id !== leaf || root.id !== ids[0]
+    || edit.from < root.range.start || edit.to > root.range.end) return null;
+  const delta = source.length - before.source.length;
+  const range = { start: root.range.start, end: root.range.end + delta };
+  const value = source.slice(range.start, range.end);
+  const replacement = { ...root, range, children: [{ ...text, range: { ...range }, value }] };
+  if (!delta || !plainParagraph(replacement, source)) return null;
+  const nodes = before.nodes.slice();
+  nodes[index] = replacement;
+  const proof = { from: edit.to, limit: before.source.length, valid: true };
+  for (let i = index + 1; i < nodes.length; i++) {
+    if (nodes[i].id !== ids[i - index]) return null;
+    nodes[i] = shiftSubtree(nodes[i], delta, proof);
+    if (!proof.valid) return null;
+  }
+  const document = relocateDocument(before, source, nodes, { from: edit.from, to: edit.to, inserted: edit.insert.length });
+  recordRangeShift(before, document, true);
+  if (!presentationRevision(before)) markPresentationRevision(before, false);
+  inheritDocumentPresentation(before, document, replacement);
+  return { ...base, document };
+}
+
 /** Apply the standard wire patch while retaining the control presentation proof. */
 export function applySharedLocalResultPatch(base: LocalCompileResult, patch: LocalResultPatch): LocalCompileResult | null {
   try {
     if (base.ok && base.diagnostics.length === 0 && base.recoveries === undefined
       && patch.kind === 'result-patch' && patch.protocol === LOCAL_RESULT_PATCH_PROTOCOL
       && patch.diagnostics === undefined && patch.recoveries === undefined) {
+      if (patch.document.prose !== undefined) return applyProsePatch(base, patch.document);
       const { source, nodes, roots, values, records, removed } = patch.document;
       if (source && Array.isArray(nodes) && nodes.length
         && roots === undefined && values === undefined && records === undefined && removed === undefined
@@ -767,7 +808,7 @@ function applyResultPatch(base: LocalCompileResult, patch: LocalResultPatch, sha
     if (!base.ok || !isRecord(patch)) return null;
     if (patch.kind !== 'result-patch' || patch.protocol !== LOCAL_RESULT_PATCH_PROTOCOL) return null;
     const documentPatch = patch.document;
-    if (!isRecord(documentPatch)) return null;
+    if (!isRecord(documentPatch) || documentPatch.prose !== undefined) return null;
     const baseDocument = base.document;
     if (!isRecord(baseDocument)) return null;
 

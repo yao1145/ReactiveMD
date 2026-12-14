@@ -11,7 +11,7 @@ const { createCompilerV2CompileSession } = await import(exported('reactive-md/co
 const { analyzeLocalSource } = await import(exported('reactive-md/authoring'));
 const { createLocalConfig, defineLocalComponent } = await import(exported('reactive-md/sdk'));
 
-// node --expose-gc scripts/verify-compiler-soak.mjs [edits=10000] [output] [distinct|repeat|shift]
+// node --expose-gc scripts/verify-compiler-soak.mjs [edits=10000] [output] [distinct|repeat|shift|prose]
 // A single transport and document across the entire measured run. Force GC
 // only between batches. The main isolate also hosts the independent oracle.
 assert.equal(typeof globalThis.gc, 'function', 'Run with node --expose-gc');
@@ -69,7 +69,9 @@ function fixture(corpus) {
   const pair = one + '\n\n' + two;
   const swapped = two + '\n\n' + one;
   const definition = '[ref]: https://example.org';
-  const openings = ['Lead.', 'Lead. 🧪', 'Lead. 🧪第二行', 'Lead.字'];
+  const openings = corpus === 'prose'
+    ? ['Lead', 'Lead 🧪', 'Lead 🧪第二行', 'Lead字']
+    : ['Lead.', 'Lead. 🧪', 'Lead. 🧪第二行', 'Lead.字'];
   const body = [
     '# Lab 00000', '<slider bind="n" label="Gain" initial="2" min="0" max="100">',
     'Paragraph 00000 with **bold**, *emphasis*, [external][ref], emoji 🧪 and 数学.',
@@ -80,9 +82,10 @@ function fixture(corpus) {
       '## Group ' + i + '\n\nRead {{ n + ' + i + ' }}; [more][ref].\n\n- red\n- blue\n- green'),
     definition,
   ].join('\n\n');
-  const source = corpus === 'shift' ? openings[0] + '\n\n' + body : body;
+  const shift = corpus === 'shift' || corpus === 'prose';
+  const source = shift ? openings[0] + '\n\n' + body : body;
   function* edit() {
-    if (corpus === 'shift') {
+    if (shift) {
       // All suffix nodes are translated repeatedly; a token chain retaining
       // previous roots would retain hundreds of thousands of old objects.
       for (let revision = 1; ; revision++) {
@@ -161,10 +164,12 @@ function connection(counts) {
     }
     if (data.patch) {
       counts.patchResponses++;
+      if (data.patch.document.prose) counts.compactResponses++;
       const translated = data.patch.document.nodes?.filter(node => node.subtree === true && node.shift) ?? [];
-      if (translated.length) {
+      const count = data.patch.document.prose ? data.patch.document.prose.ids.length - 1 : translated.length;
+      if (count) {
         counts.translatedResponses++;
-        counts.translatedSubtrees += translated.length;
+        counts.translatedSubtrees += count;
       }
     }
     incremental = data.incremental;
@@ -204,11 +209,12 @@ async function run() {
   const edits = Number(process.argv[2] ?? 10_000);
   assert.ok(Number.isSafeInteger(edits) && edits >= 20 && edits % 20 === 0);
   const corpus = process.argv[4] ?? 'distinct';
-  assert.ok(['repeat', 'distinct', 'shift'].includes(corpus));
+  assert.ok(['repeat', 'distinct', 'shift', 'prose'].includes(corpus));
+  const shift = corpus === 'shift' || corpus === 'prose';
   const output = resolve(process.argv[3] ?? 'artifacts/compiler-soak/node.json');
   const { source: initial, edit, probe, options } = fixture(corpus);
   const counts = { edits: 0, comparisons: 0, mismatches: 0, invalid: 0, stateChecks: 0,
-    editRequests: 0, fullRequests: 0, patchResponses: 0, translatedResponses: 0, translatedSubtrees: 0 };
+    editRequests: 0, fullRequests: 0, patchResponses: 0, compactResponses: 0, translatedResponses: 0, translatedSubtrees: 0 };
   const history = [];
   const checkpoints = [];
   const maxima = { parse: null, semantic: null };
@@ -263,7 +269,7 @@ async function run() {
       return;
     }
     assert.notEqual(kind, 'error');
-    if (corpus === 'shift' && revision % 500 === 1) {
+    if (shift && revision % 500 === 1) {
       const doc = frame.result.document;
       history.push({ document: new WeakRef(doc), heading: new WeakRef(doc.nodes[1]),
         descendant: new WeakRef(doc.nodes[1].children[0]) });
@@ -320,8 +326,9 @@ async function run() {
     assert.ok(counts.editRequests > 0 && counts.patchResponses > 0);
     assert.equal(counts.edits, edits);
     assert.equal(counts.comparisons, edits + 1);
-    assert.equal(counts.invalid, corpus === 'shift' ? 0 : edits / 20);
-    if (corpus === 'shift') {
+    assert.equal(counts.invalid, shift ? 0 : edits / 20);
+    if (corpus === 'prose') assert.equal(counts.compactResponses, edits);
+    if (shift) {
       assert.equal(counts.translatedResponses, edits);
       assert.ok(counts.translatedSubtrees >= edits * 10);
     }

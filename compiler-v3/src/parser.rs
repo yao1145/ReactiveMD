@@ -730,46 +730,48 @@ pub fn reparse(
     if checkpoints.starts.is_empty() || from == 0 || source.first() == Some(&0xfeff) {
         return parse(source, records, checkpoints);
     }
-    let starts = &mut checkpoints.starts;
+    let starts = &checkpoints.starts;
     // A paragraph can look ahead two lines for a table. Lists and indented
     // code can inspect the first nonblank line after a whole blank run.
     let restart = starts.partition_point(|&i| (records[i].start as usize) < from).saturating_sub(3);
     let offset = records[starts[restart]].start as usize;
     let tail = starts.partition_point(|&i| (records[i].start as usize) < old_end);
-    let tail_record = starts.get(tail).copied().unwrap_or(records.len());
-    let suffix = records.split_off(tail_record);
-    let positions = starts.split_off(tail);
-    records.truncate(starts.get(restart).copied().unwrap_or(tail_record));
-    starts.truncate(restart);
-    checkpoints.reused = records.len();
+    // Parse the damaged window separately. Keep the suffix in its arena:
+    // an equal-width replacement normally touches no suffix bytes at all.
+    let first = starts[restart];
+    let mut window = Vec::new();
+    let mut local = Checkpoints::default();
     let delta = new_end as i32 - old_end as i32;
-    let mut cursor = 0;
-    let mut matched = false;
-    scan(source, records, checkpoints, offset, |at| {
+    let mut cursor = tail;
+    let mut resume = starts.len();
+    scan(source, &mut window, &mut local, offset, |at| {
         if at < new_end { return false; }
         let old_at = at - new_end + old_end;
-        while cursor < positions.len() {
-            let start = suffix[positions[cursor] - tail_record].start as usize;
+        while cursor < starts.len() {
+            let start = records[starts[cursor]].start as usize;
             if start >= old_at {
-                matched = start == old_at;
-                return matched;
+                if start == old_at { resume = cursor; }
+                return start == old_at;
             }
             cursor += 1;
         }
         false
     })?;
-    if matched {
-        let first = positions[cursor];
-        let skipped = first - tail_record;
-        let count = suffix.len() - skipped;
-        if records.len() + count > MAX_RECORDS { return Err(Fallback::Capacity); }
-        let base = records.len();
-        checkpoints.starts.extend(positions[cursor..].iter().map(|&i| base + i - first));
-        checkpoints.reused += count;
-        records.extend(suffix.into_iter().skip(skipped).map(|mut record| {
-            if delta != 0 { record.relocate(delta); }
-            record
-        }));
+    let old_suffix = starts.get(resume).copied().unwrap_or(records.len());
+    let new_suffix = first + window.len();
+    let retained = records.len() - old_suffix;
+    if new_suffix + retained > MAX_RECORDS { return Err(Fallback::Capacity); }
+    checkpoints.reused = first + retained;
+    let suffix_checkpoint = restart + local.starts.len();
+    records.splice(first..old_suffix, window);
+    checkpoints.starts.splice(restart..resume, local.starts.into_iter().map(|i| first + i));
+    if old_suffix != new_suffix {
+        for index in &mut checkpoints.starts[suffix_checkpoint..] {
+            *index = new_suffix + (*index - old_suffix);
+        }
+    }
+    if delta != 0 {
+        for record in &mut records[new_suffix..] { record.relocate(delta); }
     }
     Ok(())
 }

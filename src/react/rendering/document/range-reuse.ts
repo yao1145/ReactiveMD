@@ -36,11 +36,11 @@ export function createRangeReuse(config: LocalReactConfig) {
 // DOM attributes behind. Refresh them before paint, not just at click time.
 export function refreshTranslatedLocations(root: HTMLElement, runtime: LocalRuntime): void {
   for (const el of root.querySelectorAll<HTMLElement>('[data-rmd-source-node]')) {
-    const id = el.dataset.rmdSourceNode;
+    const id = el.getAttribute('data-rmd-source-node');
     const node = id && localRuntimeNode(runtime, id);
-    if (!node || !isTranslated(node) || node.type !== el.dataset.rmdSourceType || el.closest('.local-document') !== root) continue;
+    if (!node || !isTranslated(node) || node.type !== el.getAttribute('data-rmd-source-type') || el.closest('.local-document') !== root) continue;
     const start = String(node.range.start), end = String(node.range.end);
-    if (el.dataset.rmdSourceStart !== start) el.dataset.rmdSourceStart = start;
-    if (el.dataset.rmdSourceEnd !== end) el.dataset.rmdSourceEnd = end;
+    if (el.getAttribute('data-rmd-source-start') !== start) el.setAttribute('data-rmd-source-start', start);
+    if (el.getAttribute('data-rmd-source-end') !== end) el.setAttribute('data-rmd-source-end', end);
   }
 }

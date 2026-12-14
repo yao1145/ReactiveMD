@@ -76,6 +76,8 @@ export interface LocalCompileRequest {
 
 /** An incremental request; only sent once a `patch-v1` worker was confirmed. */
 export interface LocalCompilePatchRequest {
+  /** Accept a checked, contiguous paragraph suffix instead of individual shifts. */
+  compactProse?: true;
   documentId?: string;
   collectPerformance?: boolean;
   traceId?: string;
@@ -707,6 +709,7 @@ export class LocalCompileScheduler {
           id,
           protocol: LOCAL_RESULT_PATCH_PROTOCOL,
           baseRevision: baseline!.revision,
+          ...(this.options.shareResults && { compactProse: true as const }),
           revision,
           edit: job.editHint?.baseSource === baseline!.source ? job.editHint.edit
             : diffSourceEdit(baseline!.source, job.source) ?? { from: 0, to: 0, insert: '' },

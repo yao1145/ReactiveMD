@@ -7,6 +7,8 @@ import { plainCompiledData } from '../publication/compiled-data';
 import type { LocalCompileResult, LocalDocument, LocalNode, SourceRange } from '../../../local/types';
 import type { ParsedLocal } from '../syntax/document-parser';
 import type { SourceEdit } from './revision';
+import { move, relocateDocument } from './coordinates';
+export { relocateDocument } from './coordinates';
 
 type Success = Extract<LocalCompileResult, { ok: true }>;
 
@@ -34,12 +36,6 @@ function isolated(source: string, start: number, end: number): boolean {
   // table or paragraph. Check only the immediately preceding source line.
   const previousStart = Math.max(source.lastIndexOf('\r', previousEnd - 1), source.lastIndexOf('\n', previousEnd - 1)) + 1;
   return /^ {0,3}#{1,6}(?:[ \t]|$)/.test(source.slice(previousStart, previousEnd));
-}
-
-function move(range: SourceRange, from: number, to: number, delta: number): SourceRange {
-  if (!delta || range.end <= from) return range;
-  if (range.start >= to) return { start: range.start + delta, end: range.end + delta };
-  return { start: range.start, end: range.end + delta };
 }
 
 /** Update coordinates without changing the canonical IDs or mutating a published snapshot. */
@@ -288,20 +284,6 @@ function tableRowEdit(
   return { replacement, start, end: nextEnd };
 }
 
-function relocateEntries<T extends { range: SourceRange }>(
-  entries: Record<string, T>, range: (value: SourceRange) => SourceRange,
-): Record<string, T> {
-  let shifted: Record<string, T> | undefined;
-  for (const [key, entry] of Object.entries(entries)) {
-    const next = range(entry.range);
-    if (entry.range !== next) {
-      shifted ??= { ...entries };
-      Object.defineProperty(shifted, key, { value: { ...entry, range: next }, enumerable: true, writable: true, configurable: true });
-    }
-  }
-  return shifted ?? entries;
-}
-
 function wholeLine(source: string, start: number, end: number): boolean {
   return (start === 0 || lineEndBefore(source, start) < start)
     && (end === source.length || /[\r\n]/.test(source[end]));
@@ -411,31 +393,6 @@ export function editDocumentBlock(
   if (patch.replacement) markStaticBlock(patch.replacement, {});
   const { replacement, start, end } = patch;
   return { result: { ...previous, document }, replacement, start, end };
-}
-
-/** Rebase positional metadata for presentation-only changes. */
-export function relocateDocument(doc: LocalDocument, source: string, nodes: LocalNode[], edit: SourceEdit): LocalDocument {
-  if (source.length === doc.source.length) return { ...doc, source, nodes };
-  const delta = source.length - doc.source.length;
-  const range = (value: SourceRange) => move(value, edit.from, edit.to, delta);
-  const validations = delta && doc.validations?.some(item => item.range.end > edit.from)
-    ? doc.validations.map(item => ({ ...item, range: range(item.range) })) : doc.validations;
-  let dynamicConstraints = doc.dynamicConstraints;
-  if (delta && dynamicConstraints) {
-    dynamicConstraints = Object.fromEntries(Object.entries(dynamicConstraints).map(([id, constraints]) =>
-      [id, Object.fromEntries(Object.entries(constraints).map(([name, constraint]) =>
-        [name, constraint.offset < edit.to ? constraint : { ...constraint, offset: constraint.offset + delta }]))]));
-  }
-  return {
-    ...doc, source,
-    nodes,
-    ...(delta && doc.versionDeclaration && { versionDeclaration: { ...doc.versionDeclaration, range: range(doc.versionDeclaration.range) } }),
-    ...(delta && doc.themeRange && { themeRange: range(doc.themeRange) }),
-    ...(delta && doc.computations && { computations: relocateEntries(doc.computations, range) }),
-    ...(delta && doc.externals && { externals: relocateEntries(doc.externals, range) }),
-    ...(validations && { validations }),
-    ...(dynamicConstraints && { dynamicConstraints }),
-  };
 }
 
 export function isolatedReference(source: string, start: number, end: number): boolean {
