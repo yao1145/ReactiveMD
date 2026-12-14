@@ -346,6 +346,8 @@ function validAnalysis(value: unknown, source: string, options?: LocalCompileOpt
   }
   for (const binding of data.bindings) {
     if (!binding || typeof binding.name !== 'string' || !Array.isArray(binding.declarations) || !Array.isArray(binding.references)) return false;
+    if (binding.declaredKind !== undefined && (!data.functions || binding.declarations.length !== 1
+      || !['string','number','boolean','null','array','number-array'].includes(binding.declaredKind))) return false;
     count += binding.declarations.length + binding.references.length;
     if (count > length + 1 || !binding.declarations.every(range) || !binding.references.every(range)) return false;
   }
