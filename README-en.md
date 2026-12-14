@@ -197,15 +197,15 @@ Reactive MD requires Node.js 22.12 or newer and ships only ESM entries:
 npm install reactive-md
 ```
 
-The 0.10.1 stable release uses the `latest` channel. Pin the version if your project requires it.
+The 0.11.0 stable release uses the `latest` channel. Pin the version if your project requires it.
 
 ```sh
 npm install reactive-md
 # or pin the version
-npm install reactive-md@0.10.1
+npm install reactive-md@0.11.0
 ```
 
-Read the [0.10.1 release notes](docs/releases/release-0.10.1-en.md) and the [compatibility guide](docs/compatibility/compatibility-en.md) before upgrading.
+Read the [0.11.0 release notes](docs/releases/release-0.11.0-en.md), the [compatibility guide](docs/compatibility/compatibility-en.md) and the [support matrix](docs/compatibility/support-matrix-en.md) before upgrading.
 
 ### Upgrade to 0.8.0
 
@@ -237,9 +237,7 @@ See [Local mode integration](docs/integration/local-integration-en.md) for the f
 
 ## Choose an entry point by task
 
-**Compiler selection in this checkout.** The synchronous SDK tries the bundled Rust/Wasm front end, then replays the same source in JavaScript if Wasm cannot run. Use `compileLocal(source, options, { backend: 'v2' })` or `createLocalCompileSession({ backend: 'v2' })` to force JavaScript. For a Worker bundle with no Wasm bytes, import `startCompilerV2Worker` from `reactive-md/compiler/v2`. Both backends produce the same public document and diagnostics for the TypeScript runtime. See [dispatch and fallback](docs/development/compiler-v3-architecture-ch.md) for browser and export checks. Published package versions may differ.
-
-[Public API reference](docs/reference/public-api-en.md) lists every entry, export, CLI command, browser protocol and the editor package with its detailed purpose. The table below covers the engine subpaths by task.
+**Compiler selection in this checkout.** The synchronous SDK tries the bundled Rust/Wasm front end, then replays the same source in JavaScript if Wasm cannot run. Use `compileLocal(source, options, { backend: 'v2' })` or `createLocalCompileSession({ backend: 'v2' })` to force JavaScript. For a Worker bundle with no Wasm bytes, import `startCompilerV2Worker` from `reactive-md/compiler/v2`. Both backends produce the same public document and diagnostics for the TypeScript runtime. See [dispatch and fallback](docs/development/compiler-v3-architecture-en.md) for browser and export checks. Published package versions may differ.
 
 Every subpath is an ESM entry with its own declarations. Pick the one that matches the job; optional peers appear only in the last column.
 
@@ -366,7 +364,7 @@ export function Article({ source }: { source: string }) {
 
 ## Edit source with React
 
-The reusable source editor lives in the separate `reactive-md-editor` package (`0.3.1`, requiring the `reactive-md@^0.10.0` engine peer), with its own stylesheet. Install it alongside the engine. In 0.7 it shipped as `reactive-md/editor`; it has been a separate package since 0.8. The component is controlled and requires React 19:
+The reusable source editor lives in the separate `reactive-md-editor` package (`0.4.0`, requiring the `reactive-md@^0.11.0` engine peer), with its own stylesheet. Install it alongside the engine. In 0.7 it shipped as `reactive-md/editor`; it has been a separate package since 0.8. The component is controlled and requires React 19:
 
 ```tsx
 import { useState } from 'react';
@@ -415,15 +413,15 @@ benchmarks/    Condensed performance measurements with provenance
 - [React source editor](docs/integration/editor-en.md) and [author tools](docs/integration/author-tools-en.md).
 - [Component protocol](docs/development/component-protocol-en.md) and [component plugin development guide](docs/development/component-development-en.md).
 - [Extension tutorial](docs/development/extension-tutorial-en.md): choose an entry, build a component package and verify it.
-- [Versions and compatibility](docs/compatibility/compatibility-en.md).
+- [Versions and compatibility](docs/compatibility/compatibility-en.md) and [support matrix](docs/compatibility/support-matrix-en.md).
 - [Performance measurements](docs/development/performance-overview-en.md) and [release checklist](CONTRIBUTING.md#releasing).
-- [0.10.1 release notes](docs/releases/release-0.10.1-en.md) and [previous releases](docs/releases).
+- [0.11.0 release notes](docs/releases/release-0.11.0-en.md) and [previous releases](docs/releases).
 
 ## Support and status
 
 - CI runs the engine checks and preset scaffold verification on Node 24. The packed-consumer check covers static SSR. Run `node scripts/verify-shareable.mjs` after building to test single-file hydration in Chromium and measure the standalone bundle.
 - 0.x minor releases may contain breaking changes. Persist the original `.reactive.md` source, not the runtime AST or in-memory state.
-- `0.10.1` is the stable release on `latest`. Security fixes may ship in minor releases.
+- `0.11.0` is the stable release on `latest`. Security fixes may ship in minor releases.
 - The extension SDK contract is `0.7.0`. Component packages, themes, the Vite adapter, offline builds and compliance tools use the public entries.
 
 ## Contributing and security

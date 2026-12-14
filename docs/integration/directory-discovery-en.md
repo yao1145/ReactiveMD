@@ -1,5 +1,7 @@
 # Load themes and components from directories
 
+**English** · [中文](directory-discovery-ch.md)
+
 Enable `reactiveMd()` from `reactive-md/vite` once in the consuming project's Vite config. It scans immediate child directories under `theme/` and `plugin/`, relative to Vite root.
 
 ```text

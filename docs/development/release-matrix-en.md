@@ -1,5 +1,7 @@
 # Cross-repository candidate checks
 
+**English** · [中文](release-matrix-ch.md)
+
 Run from a trusted ReactiveMD checkout. Install Node.js 22.12+, npm, Git, tar, Rust with the `wasm32-unknown-unknown` target, Playwright Chromium/Firefox/WebKit and a browser for the PDF tests. With cached dependencies you can set `npm_config_offline=true`.
 
 ```sh

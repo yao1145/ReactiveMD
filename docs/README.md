@@ -19,6 +19,8 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 - **Integrators**: check the [public API reference](reference/public-api-en.md) for every entry, then read [local mode integration](integration/local-integration-en.md). Copyable projects are in [examples/integration](../examples/integration/README.md).
 - If you are upgrading, check [compatibility](compatibility/compatibility-en.md) and the release notes for your target version. The main guides cover 0.11.0.
 
+The 0.11.1 patch is maintained separately from the P4 development builds. It does not ship the P4 function protocol or the private example packages. For P4 guides use matching local archives, not a registry install.
+
 ## Guides
 
 | Topic | English |
@@ -42,6 +44,9 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 | Local mode integration | [English](integration/local-integration-en.md) |
 | Directory discovery | [English](integration/directory-discovery-en.md) |
 | One-shot compilation | [English](integration/compiler-en.md) |
+| Expression extensions and document functions | [English](integration/expression-extensions-en.md) |
+| Standalone consumers and acceptance (P4) | [English](integration/p4-consumers-en.md) |
+| Stateful components and the discount selector (P4) | [English](integration/p4-plugins-en.md) |
 | Extension SDK preview | [English](integration/extension-sdk-en.md) |
 | React source editor | [English](integration/editor-en.md) |
 | Author tools | [English](integration/author-tools-en.md) |
@@ -71,13 +76,16 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 | Component protocol | [English](development/component-protocol-en.md) |
 | Local module layout | [English](development/local-module-layout-en.md) |
 | Performance | [English](development/performance-overview-en.md) |
-| V3 compiler (Chinese) | [Rust/Wasm design and benchmarks](development/rust-compiler-v3-ch.md) · [Dispatch and acceptance](development/compiler-v3-architecture-ch.md) |
+| V3 compiler | [Rust/Wasm design and benchmarks](development/rust-compiler-v3-en.md) · [Dispatch and acceptance](development/compiler-v3-architecture-en.md) |
+| Progressive rendering and precompiled documents | [English](development/progressive-precompiled-en.md) |
+| Cross-repository candidate checks | [English](development/release-matrix-en.md) |
 | Publishing | [English](../CONTRIBUTING.md#releasing) |
 
 ## Releases
 
 | Version | English |
 | --- | --- |
+| 0.11.1 | [English](releases/release-0.11.1-en.md) |
 | 0.11.0 | [English](releases/release-0.11.0-en.md) |
 | 0.10.1 | [English](releases/release-0.10.1-en.md) |
 | 0.10.0 | [English](releases/release-0.10.0-en.md) |

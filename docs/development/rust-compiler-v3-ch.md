@@ -1,5 +1,7 @@
 # ReactiveMD Rust Compiler V3 设计
 
+**中文** · [English](rust-compiler-v3-en.md)
+
 状态：V3 已成为默认，当前调度与验收见[编译器调度与全链路验收](./compiler-v3-architecture-ch.md)；下文保留实验阶段的实现与测量记录。V3 指编译器实现，文档继续使用现行 RMD 语法版本、组件协议和公开 IR。首批交付以独立构建运行，实验阶段的默认入口为 V2。
 
 当前基线与验收见[编译器调度与全链路验收](./compiler-v3-architecture-ch.md)。下文按实验轮次保留当时的实现和测量结果。

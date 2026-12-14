@@ -1,5 +1,7 @@
 # 三仓候选包验收
 
+**中文** · [English](release-matrix-en.md)
+
 在可信的 ReactiveMD 仓库中执行。需要 Node.js 22.12+、npm、Git、tar、带 `wasm32-unknown-unknown` 目标的 Rust 工具链，以及 Playwright Chromium、Firefox、WebKit 和 PDF 测试的浏览器。依赖均已缓存时可设置 `npm_config_offline=true`。
 
 ```sh

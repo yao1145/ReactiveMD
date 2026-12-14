@@ -13,6 +13,8 @@
 | [development/](development/) | 组件开发、协议与性能 |
 | [releases/](releases/) | 各版本发布记录 |
 
+0.11.1 是单独维护的 0.11.0 兼容补丁，不包含 P4 的新函数协议和私有示例包。按 P4 指南操作时请使用同批构建的本地包，而非 npm 上的正式版。
+
 ## 从这里开始
 
 - **编写文档**：先读[入门指南](guides/local-guide-ch.md)，再查语法参考；可运行的示例见 [examples/local](../examples/local/README-ch.md)。
@@ -42,6 +44,9 @@
 | 本地模式集成 | [中文](integration/local-integration-ch.md) |
 | 目录接入 | [中文](integration/directory-discovery-ch.md) |
 | 单次编译入口 | [中文](integration/compiler-ch.md) |
+| 表达式扩展与文档函数 | [中文](integration/expression-extensions-ch.md) |
+| 独立项目接入与验收（P4） | [中文](integration/p4-consumers-ch.md) |
+| 有状态组件与折扣选择器（P4） | [中文](integration/p4-plugins-ch.md) |
 | 扩展 SDK 预览 | [中文](integration/extension-sdk-ch.md) |
 | React 源码编辑器 | [中文](integration/editor-ch.md) |
 | 作者工具 | [中文](integration/author-tools-ch.md) |
@@ -71,6 +76,8 @@
 | 组件协议 | [中文](development/component-protocol-ch.md) |
 | 性能 | [优化历史与当前复测总览](development/performance-overview-ch.md) |
 | V3 编译器 | [Rust/Wasm 设计与实验](development/rust-compiler-v3-ch.md) · [调度与验收](development/compiler-v3-architecture-ch.md) |
+| 首屏渐进渲染与预编译文档 | [中文](development/progressive-precompiled-ch.md) |
+| 三仓候选包验收 | [中文](development/release-matrix-ch.md) |
 | 发布流程 | [中文](../CONTRIBUTING-ch.md#发布流程) |
 | local 模块目录与归属 | [中文](development/local-module-layout-ch.md) |
 
@@ -78,6 +85,7 @@
 
 | 版本 | 中文 |
 | --- | --- |
+| 0.11.1 | [中文](releases/release-0.11.1-ch.md) |
 | 0.11.0 | [中文](releases/release-0.11.0-ch.md) |
 | 0.10.1 | [中文](releases/release-0.10.1-ch.md) |
 | 0.10.0 | [中文](releases/release-0.10.0-ch.md) |

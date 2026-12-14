@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { verifyPackageDocumentation } from './package-documentation.mjs';
 import { mkdtempSync, readdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -178,6 +179,7 @@ try {
     typescript: pkg.devDependencies.typescript,
   }}));
   run(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--strict-peer-deps'], consumer);
+  verifyPackageDocumentation(join(consumer, 'node_modules/reactive-md'));
   // The compact nested ESM scope must not shadow public subpaths, change
   // CSS side effects or add CommonJS fallbacks to the import-only entries.
   const inner = JSON.parse(readFileSync(join(consumer, 'node_modules/reactive-md/dist-library/package.json'), 'utf8'));

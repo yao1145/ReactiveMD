@@ -1,5 +1,7 @@
 # 编译器调度与全链路验收
 
+**中文** · [English](compiler-v3-architecture-en.md)
+
 2026-12-13 · Windows x64 · Node 22.19.0 · 本地源码与独立安装的 npm 包。引擎 `21b9169`、Editor `4e6613f`、Demo `029b0e4`。没有发布 npm 包或更新线上 Demo。文中“默认”指这些构建，不指同版本号的线上包。
 
 **从 SDK 到四类消费端已跑通。** 默认在可用时使用 Rust/Wasm 前端，保留同步 JavaScript 路径。两条路径产生相同的公开文档和诊断，后续共享 TypeScript 响应式运行时。这个结论不表示全部语法都在 Rust 内执行，也不表示每个场景都更快。

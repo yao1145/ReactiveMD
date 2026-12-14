@@ -1,5 +1,7 @@
 # 按目录接入主题和组件
 
+**中文** · [English](directory-discovery-en.md)
+
 宿主项目启用一次 Vite 插件：
 
 ```ts

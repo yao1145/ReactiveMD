@@ -138,7 +138,7 @@ if (changelogEn.length === 0 || changelogZh.length === 0) {
   if (!latest) {
     fail('CHANGELOG.md must record at least one released version.');
   } else {
-    for (const readme of ['README.md', 'README-ch.md']) {
+    for (const readme of ['README.md', 'README-en.md', 'README-ch.md']) {
       const text = await read(readme);
       const install = /npm install reactive-md@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/.exec(text);
       if (!install) {
