@@ -1,6 +1,6 @@
 // Join without subtracting unrelated percentiles. Missing/coalesced frames
 // stay in the coverage totals, not in the presentation distribution.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -27,16 +27,38 @@ for (const [i, row] of node.rows.entries()) {
     assert.equal(row[key], clean.rows[i][key], key + ' at row ' + i);
   }
 }
+const lock = existsSync(join(demo, 'official-package-lock.json'))
+  ? read(demo, 'official-package-lock.json') : undefined;
+const official = lock && {
+  demo: lock.demo, packages: Object.fromEntries(Object.entries(lock.files).map(([name, value]) => {
+    assert.equal(value.integrity, value.registry, name);
+    assert.equal(value.version, value.installed, name);
+    return [name, { version: value.version, sha256: value.sha256 }];
+  })),
+};
 const modes = {};
 for (const mode of ['steady','continuous']) {
   const control = read(demo, 'p4-baseline-' + mode + '.json');
   const probe = read(demo, 'p4-probe-' + mode + '.json');
+  assert.equal(control.browser, probe.browser);
+  assert.deepEqual(control.viewport, probe.viewport);
+  assert.deepEqual(Object.keys(control.results).sort(), Object.keys(probe.results).sort());
+  if (official) {
+    for (const [name, value] of Object.entries(official.packages)) {
+      const measured = probe.build.packages[name];
+      assert.equal(measured.version, value.version);
+      if (name === 'reactive-md-editor') assert.equal(measured.sha256, value.sha256);
+    }
+  }
   const scenes = {};
   for (const [key, scene] of Object.entries(probe.results)) {
     const baseline = control.results[key];
     assert.equal(scene.characters, baseline.characters);
     if (baseline.source) assert.equal(scene.source, baseline.source);
+    assert.equal(scene.coverage.keys, baseline.coverage.keys);
+    assert.equal(scene.rows.length, scene.coverage.keys);
     const traced = scene.rows.filter(row => row.workerTrace);
+    assert.equal(traced.length, scene.coverage.dispatched);
     for (const row of traced) {
       const t = row.workerTrace;
       assert.equal(row.route, t.route);
@@ -53,6 +75,7 @@ for (const mode of ['steady','continuous']) {
       frame: row => row.presented, compile: row => row.workerTrace.stages.compile?.inclusiveMs,
       transferUnits: row => row.workerTrace.transferredCodeUnits,
       copy: row => row.workerTrace.sourceSpliceMs,
+      factSync: row => row.workerTrace.stages.factSync?.selfMs,
       invalidation: row => row.workerTrace.stages.invalidate?.selfMs,
       shift: row => row.workerTrace.stages.shiftMarkdown?.selfMs,
       tasks: row => row.workerTrace.semanticTasks?.evaluated, reused: row => row.workerTrace.semanticTasks?.reused,
@@ -70,7 +93,7 @@ for (const mode of ['steady','continuous']) {
 }
 const invalid = node.rows.find(row => row.documentId === 'references/true' && row.kind === 'invalid');
 writeFileSync(join(out, 'r0.json'), JSON.stringify({
-  files, modes, workerCounts: node.counts, invalid,
+  files, official, modes, workerCounts: node.counts, invalid,
   references: { v2: references.v2, v3: references.v3, invalid: references.work.find(row => row.kind === 'invalid') },
 }, null, 2) + '\n');
 console.log('Correlated real Worker revisions in both browser modes and ' + node.rows.length + ' Node requests.');

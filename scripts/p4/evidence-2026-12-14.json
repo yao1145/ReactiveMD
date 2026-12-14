@@ -1,0 +1,1192 @@
+{
+  "summariesOf": 3,
+  "node": "v22.19.0",
+  "samplesPerArm": 189,
+  "machine": {
+    "os": "win32",
+    "release": "10.0.26200",
+    "node": "v22.19.0",
+    "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+    "threads": 18,
+    "memoryBytes": 33752997888
+  },
+  "browser": "135.0.3179.66",
+  "sizes": {
+    "experiments.wasm": {
+      "bytes": 28956,
+      "gzip": 11270,
+      "sha256": "6a7f04b86e63b7530a0aebc97dc2500f47505d90bc3bd733529b6d7fe729d916"
+    },
+    "shift.wasm": {
+      "bytes": 15644,
+      "gzip": 6288,
+      "sha256": "444977b0b112785d6d6fbb589d7cf046261f15c3c8c5ac508ab59ff20cb9e219"
+    },
+    "batch.wasm": {
+      "bytes": 17244,
+      "gzip": 7122,
+      "sha256": "6040c61fbcab58b50a7be642bf91a1e7a73fc3cf9259d1540763c52bce1bd2b6"
+    },
+    "adapterSource": {
+      "bytes": 7594,
+      "gzip": 2519
+    }
+  },
+  "diagnostics": {
+    "official": {
+      "demo": "1e353e9d4cded92e01dc7784bc82365c098044ec",
+      "packages": {
+        "reactive-md": {
+          "version": "0.11.0",
+          "sha256": "338716b2661ade9f5bb1d2a84ca3ac9087112bf40ff566b8b105a83be6d70043"
+        },
+        "reactive-md-editor": {
+          "version": "0.4.0",
+          "sha256": "6a25ef77fb6f6a93fdf1368e4088c9754f36bc1d1b67e7aa20e9c9e050372fd0"
+        }
+      }
+    },
+    "inputHashes": {
+      "diagnostic.json": "227fb159fab8b13f600a5c53430ba5cd14a13fd901d4fddcaafed0a847a9b8f2",
+      "production.json": "fa998bf56337b7a974bcdc0260f83804466c20dd29c4889dfb0b27ec50928868",
+      "references.json": "10a2cbf33e2fb481da8866716cf20e3909f058abf826b115e3c38e26fbc7e861",
+      "official-package-lock.json": "2bf6c9854dfeb380d424cc23dd575f5de7d9714df09a358f08e80d86c64b6711",
+      "p4-baseline-steady.json": "a147faed60da2fdbeaaf1049fde42dfda2a13225c298656a11ffd3cbe0a2efb0",
+      "p4-probe-steady.json": "6f52cd67fdc36af0ce34022e7126b1649e45fa4fecc6e8da85cc504a7501b7a6",
+      "p4-baseline-continuous.json": "79e4e17cecb694e5e3f218846a47c87653a8823cae97072b93c79c05bce1c7fe",
+      "p4-probe-continuous.json": "820918ae724b78c5d199ef03d4b217e176ab6a640277b6e9230bb380e13bc386"
+    },
+    "diagnostic": "966f1ebd078055012f8af90d0d6e462d7744fdc3dcb6fa4db42b0d33f1099ef7",
+    "scenes": {
+      "steady": {
+        "ordinary": {
+          "baseline": {
+            "n": 40,
+            "p50": 46.28,
+            "p95": 70.7,
+            "max": 78.41
+          },
+          "keys": 40,
+          "traced": 40,
+          "presented": 40,
+          "merged": 0,
+          "missing": 0,
+          "routes": {
+            "v3/presentation": 40
+          },
+          "p95": {
+            "input": 7.4,
+            "inbound": 0.5,
+            "worker": 1.5999,
+            "outbound": 20.8999,
+            "afterReceive": 6.9,
+            "domToPaint": 12.212,
+            "paintToFrame": 15.582,
+            "frame": 60.865,
+            "compile": 0.4,
+            "transferUnits": 0,
+            "copy": 0,
+            "factSync": null,
+            "invalidation": null,
+            "shift": null,
+            "tasks": null,
+            "reused": null,
+            "analysisBytes": 7653,
+            "patchBytes": 1683
+          }
+        },
+        "complex": {
+          "baseline": {
+            "n": 40,
+            "p50": 75.86,
+            "p95": 94.9,
+            "max": 106.4
+          },
+          "keys": 40,
+          "traced": 40,
+          "presented": 40,
+          "merged": 0,
+          "missing": 0,
+          "routes": {
+            "v3/presentation": 40
+          },
+          "p95": {
+            "input": 14.7,
+            "inbound": 0.6001,
+            "worker": 14.8,
+            "outbound": 21.3999,
+            "afterReceive": 41,
+            "domToPaint": 20.484,
+            "paintToFrame": 25.727,
+            "frame": 121.588,
+            "compile": 2,
+            "transferUnits": 0,
+            "copy": 0,
+            "factSync": null,
+            "invalidation": null,
+            "shift": null,
+            "tasks": null,
+            "reused": null,
+            "analysisBytes": 211654,
+            "patchBytes": 20179
+          }
+        },
+        "semantic": {
+          "baseline": {
+            "n": 40,
+            "p50": 73.77,
+            "p95": 89.34,
+            "max": 91.57
+          },
+          "keys": 40,
+          "traced": 40,
+          "presented": 40,
+          "merged": 0,
+          "missing": 0,
+          "routes": {
+            "v3/shared-edit": 40
+          },
+          "p95": {
+            "input": 17.7,
+            "inbound": 0.5,
+            "worker": 35.1001,
+            "outbound": 12.3,
+            "afterReceive": 28.8,
+            "domToPaint": 12.084,
+            "paintToFrame": 25.313,
+            "frame": 115.7,
+            "compile": 24,
+            "transferUnits": 0,
+            "copy": 0,
+            "factSync": 0.2,
+            "invalidation": null,
+            "shift": null,
+            "tasks": 1,
+            "reused": 984,
+            "analysisBytes": 211712,
+            "patchBytes": 244
+          }
+        },
+        "structure": {
+          "baseline": {
+            "n": 40,
+            "p50": 108.16,
+            "p95": 132.58,
+            "max": 168.75
+          },
+          "keys": 40,
+          "traced": 40,
+          "presented": 40,
+          "merged": 0,
+          "missing": 0,
+          "routes": {
+            "v3/shared-edit": 40
+          },
+          "p95": {
+            "input": 24.9,
+            "inbound": 0.5,
+            "worker": 49.6001,
+            "outbound": 11.9001,
+            "afterReceive": 47,
+            "domToPaint": 65.189,
+            "paintToFrame": 38.092,
+            "frame": 198.315,
+            "compile": 30.2,
+            "transferUnits": 0,
+            "copy": 0.1,
+            "factSync": 0.2,
+            "invalidation": null,
+            "shift": 4.1,
+            "tasks": 0,
+            "reused": 984,
+            "analysisBytes": 211641,
+            "patchBytes": 113031
+          }
+        },
+        "table": {
+          "baseline": {
+            "n": 40,
+            "p50": 54.86,
+            "p95": 74.52,
+            "max": 75.8
+          },
+          "keys": 40,
+          "traced": 40,
+          "presented": 40,
+          "merged": 0,
+          "missing": 0,
+          "routes": {
+            "v3/shared-edit": 40
+          },
+          "p95": {
+            "input": 12.5,
+            "inbound": 0.2,
+            "worker": 4.3,
+            "outbound": 16.7998,
+            "afterReceive": 17.9,
+            "domToPaint": 13.935,
+            "paintToFrame": 24.603,
+            "frame": 75.98,
+            "compile": 1.9,
+            "transferUnits": 0,
+            "copy": 0,
+            "factSync": null,
+            "invalidation": null,
+            "shift": null,
+            "tasks": null,
+            "reused": null,
+            "analysisBytes": 8095,
+            "patchBytes": 277
+          }
+        }
+      },
+      "continuous": {
+        "ordinary": {
+          "baseline": {
+            "n": 38,
+            "p50": 42.44,
+            "p95": 53.48,
+            "max": 58.19
+          },
+          "keys": 40,
+          "traced": 39,
+          "presented": 38,
+          "merged": 2,
+          "missing": 0,
+          "routes": {
+            "v3/presentation": 39
+          },
+          "p95": {
+            "input": 9.6,
+            "inbound": 0.5,
+            "worker": 1.7998,
+            "outbound": 13.3,
+            "afterReceive": 9.6,
+            "domToPaint": 12.373,
+            "paintToFrame": 31.48,
+            "frame": 65.36,
+            "compile": 0.6,
+            "transferUnits": 0,
+            "copy": 0.1,
+            "factSync": null,
+            "invalidation": null,
+            "shift": null,
+            "tasks": null,
+            "reused": null,
+            "analysisBytes": 7653,
+            "patchBytes": 1684
+          }
+        },
+        "complex": {
+          "baseline": {
+            "n": 40,
+            "p50": 94.34,
+            "p95": 113.31,
+            "max": 129.23
+          },
+          "keys": 40,
+          "traced": 40,
+          "presented": 40,
+          "merged": 0,
+          "missing": 0,
+          "routes": {
+            "v3/presentation": 40
+          },
+          "p95": {
+            "input": 11.3,
+            "inbound": 0.5999,
+            "worker": 12.3,
+            "outbound": 16.5,
+            "afterReceive": 41,
+            "domToPaint": 24.53,
+            "paintToFrame": 26.471,
+            "frame": 114.3,
+            "compile": 1.7,
+            "transferUnits": 0,
+            "copy": 0,
+            "factSync": null,
+            "invalidation": null,
+            "shift": null,
+            "tasks": null,
+            "reused": null,
+            "analysisBytes": 211654,
+            "patchBytes": 20179
+          }
+        }
+      }
+    },
+    "workerCounts": {
+      "rust-blocks": 9,
+      "presentation": 4,
+      "shared-edit": 20,
+      "cached": 5,
+      "js": 27,
+      "rust-index": 24,
+      "precompiled": 1
+    },
+    "slowFrameCosts": {
+      "workerMs": 7.800048828125,
+      "compileMs": 1.399999976158142,
+      "analysisMs": 5,
+      "scanned": 53,
+      "reusedBlocks": 326,
+      "transferUnits": 0,
+      "wasmBytes": 1572864,
+      "route": "presentation",
+      "backend": "v3",
+      "sceneHeaps": [
+        {
+          "page": 50822704,
+          "workers": [
+            11855820
+          ]
+        },
+        {
+          "page": 100680940,
+          "workers": [
+            19662016
+          ]
+        }
+      ]
+    },
+    "slowFrame": {
+      "documentId": "example:sci-fi-theme:en",
+      "purpose": "preview",
+      "revision": 40,
+      "traceId": "3b92ee7e-719b-4828-bc96-04dfc539cde7",
+      "presented": 126.10999997615818,
+      "toWorker": 9.099999964237213,
+      "toWorkerThread": 0.300048828125,
+      "fromWorkerThread": 21.39990234375,
+      "fromWorker": 30.100000023841858,
+      "fromKey": 68.69999998807907,
+      "domToPaint": 35.588,
+      "paintToPresent": 21.833,
+      "analysisJsonBytes": 211651,
+      "patchJsonBytes": 20174
+    },
+    "references": {
+      "v2": {
+        "open": {
+          "p50": 2.26,
+          "p95": 3.97
+        },
+        "first": {
+          "p50": 1.6,
+          "p95": 4.47
+        },
+        "openAndFirst": {
+          "p50": 3.97,
+          "p95": 7.02
+        },
+        "url": {
+          "p50": 1.6,
+          "p95": 4.47
+        },
+        "invalid": {
+          "p50": 23.29,
+          "p95": 35.63
+        },
+        "repair": {
+          "p50": 1.91,
+          "p95": 3.28
+        },
+        "duplicate-add": {
+          "p50": 1.57,
+          "p95": 3.12
+        },
+        "winner-invalid": {
+          "p50": 27.69,
+          "p95": 42.47
+        },
+        "winner-repair": {
+          "p50": 1.85,
+          "p95": 3
+        },
+        "swap": {
+          "p50": 1.63,
+          "p95": 2.7
+        },
+        "rename-second": {
+          "p50": 2.46,
+          "p95": 3.87
+        },
+        "remove-second": {
+          "p50": 1.51,
+          "p95": 2.56
+        },
+        "rename-label": {
+          "p50": 22.26,
+          "p95": 34.09
+        },
+        "repair-label": {
+          "p50": 1.73,
+          "p95": 2.12
+        },
+        "append": {
+          "p50": 1.79,
+          "p95": 2.84
+        },
+        "reorder": {
+          "p50": 1.7,
+          "p95": 4.45
+        },
+        "delete": {
+          "p50": 1.52,
+          "p95": 2.05
+        },
+        "cached": {
+          "p50": 0.0722,
+          "p95": 0.0954
+        }
+      },
+      "v3": {
+        "open": {
+          "p50": 2.45,
+          "p95": 3.53
+        },
+        "first": {
+          "p50": 0.17,
+          "p95": 0.25
+        },
+        "openAndFirst": {
+          "p50": 2.68,
+          "p95": 3.79
+        },
+        "url": {
+          "p50": 0.17,
+          "p95": 0.25
+        },
+        "invalid": {
+          "p50": 3.27,
+          "p95": 6.56
+        },
+        "repair": {
+          "p50": 2.5,
+          "p95": 3.57
+        },
+        "duplicate-add": {
+          "p50": 1.64,
+          "p95": 2.89
+        },
+        "winner-invalid": {
+          "p50": 3.76,
+          "p95": 7.8
+        },
+        "winner-repair": {
+          "p50": 2.77,
+          "p95": 4.58
+        },
+        "swap": {
+          "p50": 1.68,
+          "p95": 3.31
+        },
+        "rename-second": {
+          "p50": 3.46,
+          "p95": 6.58
+        },
+        "remove-second": {
+          "p50": 1.56,
+          "p95": 3.81
+        },
+        "rename-label": {
+          "p50": 2.95,
+          "p95": 7.79
+        },
+        "repair-label": {
+          "p50": 2.42,
+          "p95": 5.05
+        },
+        "append": {
+          "p50": 1.53,
+          "p95": 3.33
+        },
+        "reorder": {
+          "p50": 2.77,
+          "p95": 6.1
+        },
+        "delete": {
+          "p50": 2.07,
+          "p95": 3.69
+        },
+        "cached": {
+          "p50": 0.0831,
+          "p95": 0.1361
+        }
+      },
+      "invalid": {
+        "kind": "invalid",
+        "mode": "incremental",
+        "route": "shared-edit",
+        "compiledCharacters": 15225,
+        "reusedBlocks": 104,
+        "reusedRecords": 0,
+        "transferredCodeUnits": 15218,
+        "stages": {
+          "assemblyMs": 0.088799999999992,
+          "checkpointMs": 2.254199999999969,
+          "parseMs": 2.2595000000000027,
+          "attributesMs": 0.2604999999999791,
+          "structureMs": 0.024099999999975807,
+          "bindingsMs": 0.12149999999996908,
+          "computationsMs": 0.07990000000006603,
+          "expressionsMs": 0.13619999999991705,
+          "dataTablesMs": 0.029899999999997817,
+          "validationsMs": 0.004800000000045657,
+          "plotsMs": 0.004000000000019099,
+          "tablesMs": 0.005199999999945248,
+          "hostAndNavigationMs": 0.010800000000017462,
+          "mathDisplayMs": 0.0017000000000280124,
+          "semanticMs": 0.6785999999999603,
+          "publicationMs": 1.0407000000000153,
+          "snapshotMs": 0.5593000000000075,
+          "totalMs": 4.23580000000004
+        },
+        "deltaCodeUnits": 0,
+        "deltaRecords": 0,
+        "evaluated": 0,
+        "reused": 52
+      }
+    }
+  },
+  "parity": {
+    "comparisons": 3888,
+    "policyRefusals": 1572,
+    "candidateHits": {
+      "r1": 3806,
+      "r2": 923
+    },
+    "expressions": 516,
+    "tags": 15,
+    "inline": {
+      "escape": {
+        "hits": 10,
+        "fallback": 6
+      },
+      "code": {
+        "hits": 6,
+        "fallback": 2
+      },
+      "interpolation": {
+        "hits": 8,
+        "fallback": 4
+      },
+      "link": {
+        "hits": 4,
+        "fallback": 8
+      },
+      "math": {
+        "hits": 6,
+        "fallback": 10
+      },
+      "context": {
+        "hits": 4,
+        "fallback": 12
+      },
+      "combined": {
+        "hits": 76,
+        "fallback": 1124
+      }
+    },
+    "reasons": {
+      "expression": {
+        "hits": 523,
+        "units": 37565,
+        "reasons": {}
+      },
+      "lex": {
+        "hits": 0,
+        "units": 210,
+        "reasons": {
+          "projection": 1,
+          "capacity": 2
+        }
+      },
+      "call": {
+        "hits": 8,
+        "units": 201,
+        "reasons": {}
+      },
+      "inline": {
+        "hits": 114,
+        "units": 25374,
+        "reasons": {
+          "context": 1032,
+          "incomplete": 4,
+          "subrange": 130
+        }
+      },
+      "tag": {
+        "hits": 19,
+        "units": 454,
+        "reasons": {
+          "projection": 3,
+          "attribute": 8,
+          "incomplete": 2
+        }
+      },
+      "pairs": {
+        "hits": 2,
+        "units": 97,
+        "reasons": {
+          "pair": 2
+        }
+      }
+    },
+    "batchChecks": 56
+  },
+  "experiments": {
+    "r1": {
+      "digest": "c2360eaa756e508f985fdc5980671e548d169f962b8559a26f47e1807e86e53d",
+      "units": 3897,
+      "timings": {
+        "stageOpen": {
+          "pooled": [
+            0.2019,
+            0.4229
+          ],
+          "processes": [
+            [
+              0.2009,
+              0.4229
+            ],
+            [
+              0.236,
+              0.438
+            ],
+            [
+              0.1934,
+              0.4073
+            ]
+          ]
+        },
+        "stageEdit": {
+          "pooled": [
+            0.0103,
+            0.0227
+          ],
+          "processes": [
+            [
+              0.0105,
+              0.0215
+            ],
+            [
+              0.0098,
+              0.0224
+            ],
+            [
+              0.0099,
+              0.0229
+            ]
+          ]
+        },
+        "initialize": {
+          "pooled": [
+            0.1396,
+            0.1735
+          ],
+          "processes": [
+            [
+              0.1271,
+              0.1685
+            ],
+            [
+              0.1468,
+              0.1735
+            ],
+            [
+              0.1287,
+              0.1685
+            ]
+          ]
+        },
+        "open": {
+          "pooled": [
+            3.7834,
+            3.7246
+          ],
+          "processes": [
+            [
+              3.7834,
+              3.8191
+            ],
+            [
+              3.7679,
+              4.0048
+            ],
+            [
+              3.7489,
+              3.5474
+            ]
+          ]
+        },
+        "edit": {
+          "pooled": [
+            2.4945,
+            2.4807
+          ],
+          "processes": [
+            [
+              1.436,
+              2.3237
+            ],
+            [
+              2.6243,
+              1.4147
+            ],
+            [
+              1.2632,
+              2.6646
+            ]
+          ]
+        },
+        "total": {
+          "pooled": [
+            5.3016,
+            5.087
+          ],
+          "processes": [
+            [
+              5.4522,
+              5.3994
+            ],
+            [
+              5.3474,
+              5.087
+            ],
+            [
+              5.0881,
+              4.6511
+            ]
+          ]
+        }
+      },
+      "openHits": 30996,
+      "editHits": 399,
+      "resources": 1179648,
+      "fallbacks": 0
+    },
+    "r2": {
+      "digest": "8ba06c74c5a65ed7ef27541a8af4ff156c4c25130e648b46443303467bdb44c3",
+      "units": 8073,
+      "timings": {
+        "stageOpen": {
+          "pooled": [
+            0.4457,
+            0.1996
+          ],
+          "processes": [
+            [
+              0.4457,
+              0.1876
+            ],
+            [
+              0.339,
+              0.2676
+            ],
+            [
+              0.4302,
+              0.1996
+            ]
+          ]
+        },
+        "stageEdit": {
+          "pooled": [
+            0.0224,
+            0.0226
+          ],
+          "processes": [
+            [
+              0.0273,
+              0.026
+            ],
+            [
+              0.0183,
+              0.023
+            ],
+            [
+              0.0224,
+              0.0209
+            ]
+          ]
+        },
+        "initialize": {
+          "pooled": [
+            0.1753,
+            0.2032
+          ],
+          "processes": [
+            [
+              0.2121,
+              0.2241
+            ],
+            [
+              0.1285,
+              0.1753
+            ],
+            [
+              0.1308,
+              0.1786
+            ]
+          ]
+        },
+        "open": {
+          "pooled": [
+            4.6971,
+            5.1682
+          ],
+          "processes": [
+            [
+              4.623,
+              6.3221
+            ],
+            [
+              4.8319,
+              4.0067
+            ],
+            [
+              4.3834,
+              3.9662
+            ]
+          ]
+        },
+        "edit": {
+          "pooled": [
+            3.5699,
+            3.2705
+          ],
+          "processes": [
+            [
+              3.6207,
+              4.2489
+            ],
+            [
+              3.4483,
+              2.7464
+            ],
+            [
+              3.0962,
+              3.3531
+            ]
+          ]
+        },
+        "total": {
+          "pooled": [
+            6.9417,
+            6.9948
+          ],
+          "processes": [
+            [
+              6.631,
+              10.0931
+            ],
+            [
+              7.1962,
+              6.037
+            ],
+            [
+              6.1108,
+              5.8181
+            ]
+          ]
+        }
+      },
+      "openHits": 18144,
+      "editHits": 189,
+      "resources": 1179648,
+      "fallbacks": 189
+    },
+    "demoSource": {
+      "digest": "cc2fa5224cd4265b3e3b00869a09381e8e157513c3ec9de18aeec48c174120e6",
+      "comparisons": 18,
+      "candidates": [
+        {
+          "lane": "r1",
+          "mode": "candidate",
+          "action": "open",
+          "route": "rust-blocks",
+          "compileHits": 0,
+          "analysisHits": 121,
+          "counts": {
+            "lex": {
+              "hits": 121,
+              "units": 1737,
+              "reasons": {
+                "unsupported": 59
+              }
+            }
+          },
+          "linearBytes": 1179648
+        },
+        {
+          "lane": "r1",
+          "mode": "candidate",
+          "action": "edit",
+          "route": "presentation",
+          "compileHits": 0,
+          "analysisHits": 121,
+          "counts": {
+            "lex": {
+              "hits": 121,
+              "units": 1737,
+              "reasons": {
+                "unsupported": 59
+              }
+            }
+          },
+          "linearBytes": 1179648
+        },
+        {
+          "lane": "r1",
+          "mode": "candidate",
+          "action": "undo",
+          "route": "presentation",
+          "compileHits": 0,
+          "analysisHits": 121,
+          "counts": {
+            "lex": {
+              "hits": 121,
+              "units": 1737,
+              "reasons": {
+                "unsupported": 59
+              }
+            }
+          },
+          "linearBytes": 1179648
+        },
+        {
+          "lane": "r2",
+          "mode": "candidate",
+          "action": "open",
+          "route": "rust-blocks",
+          "compileHits": 3,
+          "analysisHits": 0,
+          "counts": {
+            "inline": {
+              "hits": 1,
+              "units": 748,
+              "reasons": {
+                "context": 8
+              }
+            },
+            "tag": {
+              "hits": 2,
+              "units": 138,
+              "reasons": {}
+            }
+          },
+          "linearBytes": 1179648
+        },
+        {
+          "lane": "r2",
+          "mode": "candidate",
+          "action": "edit",
+          "route": "presentation",
+          "compileHits": 0,
+          "analysisHits": 0,
+          "counts": {},
+          "linearBytes": 1179648
+        },
+        {
+          "lane": "r2",
+          "mode": "candidate",
+          "action": "undo",
+          "route": "presentation",
+          "compileHits": 0,
+          "analysisHits": 0,
+          "counts": {},
+          "linearBytes": 1179648
+        }
+      ]
+    },
+    "r4": {
+      "shift": {
+        "length": 821,
+        "ranges": 199,
+        "uploadBytes": 1592,
+        "linearBytes": 1179648,
+        "digest": "18b7da7cc3944f8e2bd8743e7fff5f01d1a3953221584a3b73eae0d5b864ab59",
+        "modes": {
+          "current": {
+            "translate": 0.0879,
+            "total": 0.532,
+            "heapDelta": 704,
+            "maxSampledHeap": 15686728
+          },
+          "deferred": {
+            "translate": 0.0348,
+            "total": 0.5338,
+            "heapDelta": 392,
+            "maxSampledHeap": 15670480
+          },
+          "packed": {
+            "translate": 0.0427,
+            "total": 0.5378,
+            "heapDelta": 4704,
+            "maxSampledHeap": 15681352
+          }
+        }
+      },
+      "long": {
+        "length": 50000,
+        "ranges": 1221,
+        "uploadBytes": 9768,
+        "linearBytes": 1179648,
+        "digest": "322e7369c442536bcc1621ee744fc5241019f9e5460d04f3c943b88df2949877",
+        "modes": {
+          "current": {
+            "translate": 0.4248,
+            "total": 3.5669,
+            "heapDelta": 320,
+            "maxSampledHeap": 18541344
+          },
+          "deferred": {
+            "translate": 0.1616,
+            "total": 2.9786,
+            "heapDelta": 320,
+            "maxSampledHeap": 18701472
+          },
+          "packed": {
+            "translate": 0.2205,
+            "total": 3.058,
+            "heapDelta": 1184,
+            "maxSampledHeap": 18710984
+          }
+        }
+      }
+    },
+    "r5": {
+      "linearBytes": 1310720,
+      "array": {
+        "thresholds": [
+          null,
+          null,
+          null
+        ],
+        "p95": [
+          [
+            1,
+            0.000267,
+            0.000019,
+            0.00013
+          ],
+          [
+            8,
+            0.002422,
+            0.000043,
+            0.000299
+          ],
+          [
+            32,
+            0.00852,
+            0.000148,
+            0.000308
+          ],
+          [
+            128,
+            0.036575,
+            0.000481,
+            0.000931
+          ],
+          [
+            512,
+            0.13855,
+            0.002,
+            0.003025
+          ],
+          [
+            1000,
+            0.2698,
+            0.004267,
+            0.0069
+          ],
+          [
+            2048,
+            0.5752,
+            0.0084,
+            0.0137
+          ],
+          [
+            4096,
+            1.379,
+            0.022,
+            0.0367
+          ],
+          [
+            8192,
+            2.2955,
+            0.04,
+            0.0576
+          ],
+          [
+            10000,
+            2.8503,
+            0.0468,
+            0.0738
+          ]
+        ]
+      },
+      "table": {
+        "thresholds": [
+          null,
+          null,
+          null
+        ],
+        "p95": [
+          [
+            1,
+            0.000311,
+            0.000025,
+            0.000147
+          ],
+          [
+            8,
+            0.00237,
+            0.000052,
+            0.000205
+          ],
+          [
+            32,
+            0.008466,
+            0.000128,
+            0.000369
+          ],
+          [
+            128,
+            0.035125,
+            0.000456,
+            0.001013
+          ],
+          [
+            512,
+            0.152325,
+            0.0019,
+            0.0036
+          ],
+          [
+            1000,
+            0.279967,
+            0.004367,
+            0.007733
+          ]
+        ]
+      }
+    }
+  },
+  "files": {
+    "artifacts/p4-rust/r0.json": "7ea2f0d76c3bc91739f302e91b8bce45b8e286e99d937c5af3a469c9c092fb7f",
+    "artifacts/p4-rust/records.json": "ce4b9f502efc91099c348da6c8893592e795e648927c6851b61c9789d3b0274f",
+    "artifacts/p4-rust/sessions.json": "af372c347c50236d31d696ab8818105512b8edebd5a40cf33e5546e592fc3025",
+    "artifacts/p4-rust/trial-1/comparison.json": "52e1d6db073840b622cb294d5f2ec77ac3bd3749ebfd9784c49bec0a0eaf2b70",
+    "artifacts/p4-rust/trial-2/comparison.json": "83115e4d7fbd5c1ccbb0797e292c2dfdfaad5a07f563300f734cf1b3d766e093",
+    "artifacts/p4-rust/trial-3/comparison.json": "4b33bd36cee3b3ce48a43390e39a93aa7dd1e35ef4f79494bc0d37f10ec663df",
+    "artifacts/p4-rust/trial-1/shift.json": "2dc8247a79ea1e97e44be01b94eaf50207f24e64ebebfa1feb2656e757ccb542",
+    "artifacts/p4-rust/trial-2/shift.json": "1791d960d9005baf55fd74312d3cb67df4915c9f2f3064b92ec8460fc3799471",
+    "artifacts/p4-rust/trial-3/shift.json": "4c17057ec95b30a3e83971f4228037ceb9e878f19db8dbf915398422bb9e4ca9",
+    "artifacts/p4-rust/trial-1/batch.json": "b8f70062d51bbd3650b64ee48084eb3e64a0c657a2517a7308732e055d96d0fa",
+    "artifacts/p4-rust/trial-2/batch.json": "5b1d5265e8152a3952778c6020fc9d7190cd41e989134c9cc25fbdcc133ef5f0",
+    "artifacts/p4-rust/trial-3/batch.json": "17ec3f6c72f497b71989be82df1261b056d03f1a3c785c936918a379616db4f1",
+    "artifacts/p4-rust/shift-retention.json": "342c08f62d01d01031d72a5996c6cc7c1fe8cbb2fd97849e22da4cd0fd1c527a",
+    "artifacts/p4-rust/demo-source.json": "054868016c19bccbb580bfc7c508f38b90b122b17f88a5e75f1729f537b77a15"
+  }
+}
