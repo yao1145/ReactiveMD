@@ -1,4 +1,5 @@
 import type { AnyLocalDocumentExpressionContract } from '../../../sdk/document-expressions';
+import type { ComputationInput } from '../../../local/evaluation/computations';
 import { LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2 } from '../../../sdk/document-expressions';
 import { compileExpression, LocalExpressionError } from '../../../local/evaluation/expression/compile';
 import { scanDocumentCall, type DocumentCallSpan } from '../../../local/evaluation/expression/document-call';
@@ -174,6 +175,7 @@ export interface DocumentCallPass {
   check(): void;
   declaration?(node: LocalNode, expression: string, base: number): {
     source: string;
+    documentCall: NonNullable<ComputationInput['documentCall']>;
     authoredRange(offset: number): SourceRange;
   } | null | undefined;
 }
@@ -209,7 +211,7 @@ export function lowerDocumentExpressions(state: CompileState, contract: AnyLocal
         throw new LocalExpressionError('expression-budget', 'Document call expansion budget exceeded.', 0);
       }
       calls.push({ expansion, expression, node, locate, template });
-      return { expansion, locate };
+      return { expansion, locate, template };
     } catch (error) {
       failed = true;
       report(state, error, expression, locate, template.parts.length - 1);
@@ -229,9 +231,9 @@ export function lowerDocumentExpressions(state: CompileState, contract: AnyLocal
     check() {
       const env = expressionEnv(state);
       for (const { expansion, expression, node, locate, template } of calls) {
-        // The computation graph already diagnoses missing, invalid and cyclic
-        // inputs. Do not follow a primary error with synthetic lowering errors.
-        if (node.type === 'component' && !Object.hasOwn(state.computations, node.attrs?.name ?? '')) continue;
+        // Declarations infer the authored signature inside the computation
+        // graph, before a derived value or a constant can consume the result.
+        if (node.type === 'component') continue;
         try {
           semanticTask(state, 'document-arguments', node, () => inferAst(expansion.ast, env), [expression, template.key]);
         } catch (error) { report(state, error, expression, locate, template.parts.length - 1); }
@@ -243,9 +245,14 @@ export function lowerDocumentExpressions(state: CompileState, contract: AnyLocal
     pass.declaration = (node, expression, base) => {
       const lowered = lower(node, expression, base);
       if (!lowered) return lowered;
-      const { expansion: { value, offsets, call }, locate } = lowered;
+      const { expansion: { value, offsets, call, ast }, locate, template } = lowered;
       return {
         source: value,
+        documentCall: {
+          key: template.key,
+          infer: env => inferAst(ast, env),
+          report: error => report(state, error, expression, locate, template.parts.length - 1),
+        },
         authoredRange(offset) {
           for (const [index, arg] of call.args.entries()) {
             const at = arg.start + offset - offsets[index];

@@ -274,6 +274,7 @@ export function resolveComputations(state: CompileState, reportForNode?: ReportF
       kind,
       source: lowered?.source ?? full.expression,
       authoredRange: lowered?.authoredRange,
+      documentCall: lowered?.documentCall,
       expressionOffset,
       datasetRange: (expression, dependency) => authoredDatasetRange(state.source, { node, name: 'value' }, expression, dependency),
       nodeId: node.id,
