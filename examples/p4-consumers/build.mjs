@@ -1,16 +1,18 @@
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { renderToString } from 'react-dom/server';
 import { build } from 'vite';
 import { createQuote, identifierPrefix } from './ssr/view.mjs';
-import { source } from './quote.mjs';
+import { options, source } from './quote.mjs';
+
+const input = ['index.html', 'browser/index.html', 'editor/index.html', 'ssr/index.html'];
+if (existsSync('selector/index.html')) input.push('selector/index.html');
 
 await build({
   base: '/guides/quote/',
   worker: { format: 'es' },
   build: {
-    rolldownOptions: {
-      input: ['index.html', 'browser/index.html', 'editor/index.html', 'ssr/index.html'],
-    },
+    rolldownOptions: { input },
   },
 });
 
@@ -26,3 +28,6 @@ try {
   runtime.dispose();
 }
 await writeFile('dist/quote.reactive.md', source);
+if (options.documentExpressions) {
+  await writeFile('dist/declarations.json', JSON.stringify(options.documentExpressions));
+}

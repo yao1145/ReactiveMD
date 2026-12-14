@@ -1,7 +1,7 @@
 // Verify the production files without a dev server, source aliases or a network service.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -221,6 +221,10 @@ try {
       result.editor = await editor(browser);
       result.ssr = await hydrate(browser);
       result.html = await exports(browser);
+      if (existsSync('selector/verify.mjs')) {
+        const { checkSelector } = await import('./selector/verify.mjs');
+        result.selector = await checkSelector(browser, url, checkPage, checkQuote);
+      }
     } finally { await browser.close(); }
   }
   report.verified = true;
