@@ -2,7 +2,7 @@
 
 **English** · [中文](author-tools-ch.md)
 
-The CLI and the React-free `reactive-md/authoring` entry ship with `reactive-md`. The function APIs below require the P4 candidate. To work from this repository, build the package first:
+The CLI and the React-free `reactive-md/authoring` entry ship with `reactive-md`. The function APIs below require reactive-md 0.11.1. To work from this repository, build the package first:
 
 ```sh
 npm ci

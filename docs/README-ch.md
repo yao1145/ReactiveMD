@@ -13,13 +13,13 @@
 | [development/](development/) | 组件开发、协议与性能 |
 | [releases/](releases/) | 各版本发布记录 |
 
-0.11.1 是单独维护的 0.11.0 兼容补丁，不包含 P4 的新函数协议和私有示例包。按 P4 指南操作时请使用同批构建的本地包，而非 npm 上的正式版。
+这是延续 0.11.0 的补丁发行，包含 P4。重新解析依赖时，`^0.11.0` 可安装 0.11.1。升级前请核对函数声明、Worker 和缓存的[迁移说明](releases/release-0.11.1-ch.md)。如需保留旧接口，请精确锁定 `0.11.0`。
 
 ## 从这里开始
 
 - **编写文档**：先读[入门指南](guides/local-guide-ch.md)，再查语法参考；可运行的示例见 [examples/local](../examples/local/README-ch.md)。
 - **接入项目**：先查[公开接口参考](reference/public-api-ch.md)确认入口，再读[本地模式集成](integration/local-integration-ch.md)；独立项目示例见 [examples/integration](../examples/integration/README-ch.md)。
-- 升级前请参阅[兼容性](compatibility/compatibility-ch.md)和目标版本的发布记录。主文档适用于 0.11.0。
+- 升级前请参阅[兼容性](compatibility/compatibility-ch.md)和目标版本的发布记录。主文档适用于 0.11.1。
 
 ## 入门
 
@@ -62,7 +62,7 @@
 | 支持矩阵 | [中文](compatibility/support-matrix-ch.md) |
 | 稳定公共 API | [中文](compatibility/api-stability-ch.md) |
 | 弃用与迁移政策 | [中文](compatibility/deprecation-ch.md) |
-| 兼容性清单 | [JSON](https://github.com/yao1145/ReactiveMD/blob/main/docs/compatibility/compatibility-manifest.json) |
+| 兼容性清单 | [JSON](https://github.com/yao1145/ReactiveMD/blob/v0.11.1/docs/compatibility/compatibility-manifest.json) |
 | 兼容性清单 schema | [JSON Schema](compatibility/compatibility-manifest.schema.json) |
 | 源码版本标记 | [中文](compatibility/source-versioning-ch.md) |
 

@@ -2,7 +2,9 @@
 
 **English** · [中文](compatibility-ch.md)
 
-Reactive MD is currently a 0.x preview. This page covers package versions, syntax versions, what can be persisted, the diagnostics contract and the current platform scope. See [Source revisions and migration](source-versioning-en.md) for explicit revision declarations, the migration API and `reactive-md migrate`, [Local mode integration](../integration/local-integration-en.md) for the public API and style integration, the [0.11.0 release notes](../releases/release-0.11.0-en.md) for the latest published release, the [0.10.1 release notes](../releases/release-0.10.1-en.md) for the previous release, the [0.10.0 release notes](../releases/release-0.10.0-en.md), the [0.9.3 release notes](../releases/release-0.9.3-en.md), the [0.9.2 release notes](../releases/release-0.9.2-en.md), the [0.9.1 release notes](../releases/release-0.9.1-en.md), the [0.9.0 release notes](../releases/release-0.9.0-en.md), and [0.4.0 release and migration](../releases/release-0.4.0-en.md) for that minor series.
+Reactive MD is currently a 0.x preview. This page covers package versions, syntax versions, what can be persisted, the diagnostics contract and the current platform scope. See [Source revisions and migration](source-versioning-en.md) for explicit revision declarations, the migration API and `reactive-md migrate`, [Local mode integration](../integration/local-integration-en.md) for the public API and style integration, the [0.11.1 release notes](../releases/release-0.11.1-en.md) for the latest published release, the [0.11.0 release notes](../releases/release-0.11.0-en.md) for the previous release, the [0.10.0 release notes](../releases/release-0.10.0-en.md), the [0.9.3 release notes](../releases/release-0.9.3-en.md), the [0.9.2 release notes](../releases/release-0.9.2-en.md), the [0.9.1 release notes](../releases/release-0.9.1-en.md), the [0.9.0 release notes](../releases/release-0.9.0-en.md), and [0.4.0 release and migration](../releases/release-0.4.0-en.md) for that minor series.
+
+0.11.1 includes P4. The SDK number is unchanged, but the overloaded declaration return type may require narrowing. Update the page and Worker together and rebuild precompiled caches. Review the [migration steps](../releases/release-0.11.1-en.md) if you use `^0.11.0`; pin `0.11.0` exactly to defer this upgrade.
 
 ## Version mapping
 
@@ -10,10 +12,10 @@ The manifest install command applies after publication. For local checks, use th
 
 | Item | Current value | Notes |
 | --- | --- | --- |
-| Package version | `0.11.0` | Stable release, latest channel |
-| Distribution tags | `latest`: `0.11.0` | `next` is maintained independently; query npm when selecting that channel |
-| SDK contract | `0.7.0` | `LOCAL_SDK_VERSION`; independent of the package version and unchanged by `0.11.0` |
-| Syntax version | `local-draft-4` | `LOCAL_SYNTAX_VERSION`; this revision is the only one accepted. `0.10.0` introduced it and `0.11.0` keeps it; `0.9.3` remains `local-draft-3` |
+| Package version | `0.11.1` | Stable release, latest channel |
+| Distribution tags | `latest`: `0.11.1` | `next` is maintained independently; query npm when selecting that channel |
+| SDK contract | `0.7.0` | `LOCAL_SDK_VERSION`; independent of the package version and unchanged by `0.11.1` |
+| Syntax version | `local-draft-4` | `LOCAL_SYNTAX_VERSION`; this revision is the only one accepted. `0.10.0` introduced it and `0.11.1` keeps it; `0.9.3` remains `local-draft-3` |
 | Source revision directive | Optional `<!-- reactive-md: local-draft-4 -->` | One line in the document prologue; unversioned source keeps current-revision behavior |
 | Component protocol | `component-protocol-3` | Contribution and acceptance contract, see [Component protocol](../development/component-protocol-en.md); not a runtime version selection parameter |
 | Theme protocol | `reactive-md-theme-1` | Document themes and host CSS integration |
@@ -26,13 +28,14 @@ The manifest install command applies after publication. For local checks, use th
 | Screen style entry | `reactive-md/screen.css` | Alias of `reactive-md/styles.css` |
 | Print style entry | `reactive-md/print.css` | Optional document print layout and page margins |
 | Editor style entry | `reactive-md-editor/styles.css` | Independent editor styles, scoped to the editor root |
-| Machine-readable manifest | [compatibility-manifest.json](https://github.com/yao1145/ReactiveMD/blob/main/docs/compatibility/compatibility-manifest.json) | Cross-package versions, protocols, Demo candidates, runtime versions and the recommended install set. See the [schema](compatibility-manifest.schema.json). Run `npm run compatibility:verify` to check the manifest. |
+| Machine-readable manifest | [compatibility-manifest.json](https://github.com/yao1145/ReactiveMD/blob/v0.11.1/docs/compatibility/compatibility-manifest.json) | Cross-package versions, protocols, Demo candidates, runtime versions and the recommended install set. See the [schema](compatibility-manifest.schema.json). Run `npm run compatibility:verify` to check the manifest. |
 
 The manifest records the engine source version in `engine.checkoutVersion` when it differs from the engine version used by the editor and Demo in `engine.version`. The verifier checks the source against the engine constants and the pairing against the editor, Demo tarballs and lockfiles.
 
 | Editor | Engine peer | Paired engine |
 | --- | --- | --- |
-| `0.4.0` | `^0.11.0` | `0.11.0` |
+| `0.4.0` | `^0.11.0` | `0.11.0`, `0.11.1` |
+| `0.4.0` (local verification rebuild only) | `^0.11.1` | `0.11.1` |
 | `0.3.2` | `^0.10.2` | `0.10.2` (candidate, unpublished) |
 | `0.3.1` | `^0.10.0` | `0.10.1` |
 | `0.3.0` | `^0.10.0` | `0.10.0` |
@@ -148,4 +151,4 @@ Node-side consumption means importing `reactive-md` in Node and calling `compile
 See the [syntax specification](../reference/local-interaction-syntax-en.md) for the language scope, and the [security policy](../../SECURITY.md) for the security boundary and host responsibilities.
 
 
-See the [syntax specification](../reference/local-interaction-syntax-en.md) for new tags, colors and slot state, and [0.4.0 release and migration](../releases/release-0.4.0-en.md) for the upgrade checklist. `0.11.0` uses the `latest` channel.
+See the [syntax specification](../reference/local-interaction-syntax-en.md) for new tags, colors and slot state, and [0.4.0 release and migration](../releases/release-0.4.0-en.md) for the upgrade checklist. `0.11.1` uses the `latest` channel.

@@ -2,7 +2,7 @@
 
 **中文** · [English](author-tools-en.md)
 
-`reactive-md` 提供 CLI 和不依赖 React 的 `reactive-md/authoring` 入口。下文的函数接口需要 P4 候选包。从本仓库开发时，先构建语言包：
+`reactive-md` 提供 CLI 和不依赖 React 的 `reactive-md/authoring` 入口。下文的函数接口需要 reactive-md 0.11.1。从本仓库开发时，先构建语言包：
 
 ```sh
 npm ci

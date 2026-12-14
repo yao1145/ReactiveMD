@@ -10,10 +10,12 @@
 
 升级时将旧的 `reactive-md/editor` 子路径及其样式导入换成独立包入口，见[三仓库迁移](../releases/release-0.8.0-ch.md#仓库拆分与导入迁移)。文档渲染仍使用 `reactive-md/react` 和 `reactive-md/styles.css`。
 
+npm 上的编辑器 0.4.0 未重新发布。验收使用的本地编辑器虽同为 0.4.0，但需要引擎 `^0.11.1`，其 P4 作者界面不属于已发布的编辑器。
+
 ## 安装
 
 ```sh
-npm install reactive-md@0.11.0 reactive-md-editor@0.4.0
+npm install reactive-md@0.11.1 reactive-md-editor@0.4.0
 npm install react@19 react-dom@19
 ```
 

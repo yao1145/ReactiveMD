@@ -10,10 +10,12 @@ The editor has its own stylesheet at `reactive-md-editor/styles.css`. It is sepa
 
 Replace the old `reactive-md/editor` subpaths and styles with the independent package entries; see [repository migration](../releases/release-0.8.0-en.md#repository-split-and-import-migration). Document rendering continues to use `reactive-md/react` and `reactive-md/styles.css`.
 
+The npm editor 0.4.0 has not been republished. The local acceptance build has the same version but requires engine `^0.11.1`. Its P4 authoring UI is not part of the published editor.
+
 ## Install
 
 ```sh
-npm install reactive-md@0.11.0 reactive-md-editor@0.4.0
+npm install reactive-md@0.11.1 reactive-md-editor@0.4.0
 npm install react@19 react-dom@19
 ```
 

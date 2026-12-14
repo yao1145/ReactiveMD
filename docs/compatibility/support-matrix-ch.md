@@ -2,7 +2,9 @@
 
 **中文** · [English](support-matrix-en.md)
 
-本页定义 `reactive-md@0.11.0`、`reactive-md-editor@0.4.0` 与对应 Demo 候选的公开支持范围。配对版本见[版本与兼容性](compatibility-ch.md)。
+本页定义 `reactive-md@0.11.1`、`reactive-md-editor@0.4.0` 与对应 Demo 候选的公开支持范围。配对版本见[版本与兼容性](compatibility-ch.md)。
+
+npm 上的编辑器 0.4.0 未重新发布。验收使用的本地编辑器虽同为 0.4.0，但需要引擎 `^0.11.1`，其 P4 作者界面不属于已发布的编辑器。
 
 ## 支持等级
 

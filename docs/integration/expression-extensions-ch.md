@@ -2,7 +2,7 @@
 
 **中文** · [English](expression-extensions-en.md)
 
-此功能随 `reactive-md@0.11.0` 及之后版本提供。宿主用 `reactive-md/sdk` 协商签名，用 `reactive-md` 创建独立表达式求值器。下面的函数显式声明它读取的 `rate`，因此修改汇率时，即使函数调用文本没变，宿主也能根据依赖表重新求值。
+v2 协议需要 0.11.1。此功能随 `reactive-md@0.11.0` 及之后版本提供。宿主用 `reactive-md/sdk` 协商签名，用 `reactive-md` 创建独立表达式求值器。下面的函数显式声明它读取的 `rate`，因此修改汇率时，即使函数调用文本没变，宿主也能根据依赖表重新求值。
 
 ```ts
 import { createLocalExpressionHost } from 'reactive-md';

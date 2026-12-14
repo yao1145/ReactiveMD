@@ -2,7 +2,7 @@
 
 **English** · [中文](expression-extensions-ch.md)
 
-This feature is available in `reactive-md@0.11.0` and later. Negotiate signatures through `reactive-md/sdk` and create an isolated expression host through `reactive-md`. The function below explicitly reads `rate`, so a host can invalidate the result when the rate changes even though the call text stays the same.
+The v2 protocol requires 0.11.1. The original v1 feature is available in `reactive-md@0.11.0` and later. Negotiate signatures through `reactive-md/sdk` and create an isolated expression host through `reactive-md`. The function below explicitly reads `rate`, so a host can invalidate the result when the rate changes even though the call text stays the same.
 
 ```ts
 import { createLocalExpressionHost } from 'reactive-md';

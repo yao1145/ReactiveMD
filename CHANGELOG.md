@@ -2,6 +2,12 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.11.1 (2026-12-14, patch for 0.11.0 with P4)
+
+Adds multi-argument document functions, authoring services and plugin state migrations. Fixes precompilation and export of explicit final results, compact patch decoding and offline package paths.
+
+This patch for 0.11.0 includes P4. Resolving `^0.11.0` afresh can install 0.11.1. Check the [migration notes](docs/releases/release-0.11.1-en.md) for declarations, Workers and caches. Pin `0.11.0` exactly to keep the previous API.
+
 ## 0.11.0 (2026-12-13, latest channel)
 
 The Rust/Wasm compiler V3 becomes the default front end for the SDK, compile sessions and Workers. The synchronous JavaScript front end stays available, and both paths return the same public document and diagnostics from one revision, semantics and publication core. This release also ships sealed offline IR restore, progressive first-screen rendering, expression extensions, and runtime and state fixes.

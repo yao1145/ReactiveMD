@@ -17,9 +17,9 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 
 - **Authors**: read the [beginner guide](guides/local-guide-en.md), then the syntax reference. Runnable examples are in [examples/local](../examples/local/README.md).
 - **Integrators**: check the [public API reference](reference/public-api-en.md) for every entry, then read [local mode integration](integration/local-integration-en.md). Copyable projects are in [examples/integration](../examples/integration/README.md).
-- If you are upgrading, check [compatibility](compatibility/compatibility-en.md) and the release notes for your target version. The main guides cover 0.11.0.
+- If you are upgrading, check [compatibility](compatibility/compatibility-en.md) and the release notes for your target version. The main guides cover 0.11.1.
 
-The 0.11.1 patch is maintained separately from the P4 development builds. It does not ship the P4 function protocol or the private example packages. For P4 guides use matching local archives, not a registry install.
+This patch for 0.11.0 includes P4. Resolving `^0.11.0` afresh can install 0.11.1. Check the [migration notes](releases/release-0.11.1-en.md) for declarations, Workers and caches. Pin `0.11.0` exactly to keep the previous API.
 
 ## Guides
 
@@ -62,7 +62,7 @@ The 0.11.1 patch is maintained separately from the P4 development builds. It doe
 | Support matrix | [English](compatibility/support-matrix-en.md) |
 | Stable public API | [English](compatibility/api-stability-en.md) |
 | Deprecation and migration policy | [English](compatibility/deprecation-en.md) |
-| Compatibility manifest | [JSON](https://github.com/yao1145/ReactiveMD/blob/main/docs/compatibility/compatibility-manifest.json) |
+| Compatibility manifest | [JSON](https://github.com/yao1145/ReactiveMD/blob/v0.11.1/docs/compatibility/compatibility-manifest.json) |
 | Compatibility manifest schema | [JSON Schema](compatibility/compatibility-manifest.schema.json) |
 | Source versioning | [English](compatibility/source-versioning-en.md) |
 

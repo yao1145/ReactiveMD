@@ -2,9 +2,11 @@
 
 **English** · [中文](support-matrix-ch.md)
 
-This matrix defines public support for `reactive-md@0.11.0`, `reactive-md-editor@0.4.0` and the paired Demo candidate. See [Versions and compatibility](compatibility-en.md) for the package pair.
+This matrix defines public support for `reactive-md@0.11.1`, `reactive-md-editor@0.4.0` and the paired Demo candidate. See [Versions and compatibility](compatibility-en.md) for the package pair.
 
 Platform coverage below includes prior release checks. See the [release matrix](../development/release-matrix-en.md) output for the environments tested on this candidate.
+
+The npm editor 0.4.0 has not been republished. The local acceptance build has the same version but requires engine `^0.11.1`. Its P4 authoring UI is not part of the published editor.
 
 ## Support levels
 

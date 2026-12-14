@@ -197,15 +197,17 @@ Reactive MD requires Node.js 22.12 or newer and ships only ESM entries:
 npm install reactive-md
 ```
 
-The 0.11.0 stable release uses the `latest` channel. Pin the version if your project requires it.
+The 0.11.1 stable release uses the `latest` channel. Pin the version if your project requires it.
 
 ```sh
 npm install reactive-md
 # or pin the version
-npm install reactive-md@0.11.0
+npm install reactive-md@0.11.1
 ```
 
-Read the [0.11.0 release notes](docs/releases/release-0.11.0-en.md), the [compatibility guide](docs/compatibility/compatibility-en.md) and the [support matrix](docs/compatibility/support-matrix-en.md) before upgrading.
+Read the [0.11.1 release notes](docs/releases/release-0.11.1-en.md), the [compatibility guide](docs/compatibility/compatibility-en.md) and the [support matrix](docs/compatibility/support-matrix-en.md) before upgrading.
+
+This patch for 0.11.0 includes P4. Resolving `^0.11.0` afresh can install 0.11.1. Check the [migration notes](docs/releases/release-0.11.1-en.md) for declarations, Workers and caches. Pin `0.11.0` exactly to keep the previous API.
 
 ### Upgrade to 0.8.0
 
@@ -415,13 +417,13 @@ benchmarks/    Condensed performance measurements with provenance
 - [Extension tutorial](docs/development/extension-tutorial-en.md): choose an entry, build a component package and verify it.
 - [Versions and compatibility](docs/compatibility/compatibility-en.md) and [support matrix](docs/compatibility/support-matrix-en.md).
 - [Performance measurements](docs/development/performance-overview-en.md) and [release checklist](CONTRIBUTING.md#releasing).
-- [0.11.0 release notes](docs/releases/release-0.11.0-en.md) and [previous releases](docs/releases).
+- [0.11.1 release notes](docs/releases/release-0.11.1-en.md) and [previous releases](docs/releases).
 
 ## Support and status
 
 - CI runs the engine checks and preset scaffold verification on Node 24. The packed-consumer check covers static SSR. Run `node scripts/verify-shareable.mjs` after building to test single-file hydration in Chromium and measure the standalone bundle.
 - 0.x minor releases may contain breaking changes. Persist the original `.reactive.md` source, not the runtime AST or in-memory state.
-- `0.11.0` is the stable release on `latest`. Security fixes may ship in minor releases.
+- `0.11.1` is the stable release on `latest`. Security fixes may ship in minor releases.
 - The extension SDK contract is `0.7.0`. Component packages, themes, the Vite adapter, offline builds and compliance tools use the public entries.
 
 ## Contributing and security

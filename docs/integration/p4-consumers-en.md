@@ -4,6 +4,8 @@
 
 The unit price is 200. At 15% off both the inline expression and the named `total` show **170**. Move the rate to 20% and both show **160**. The no-script file keeps the exported result.
 
+The independent example keeps its 0.11.0 lock as an upgrade baseline. After reproducing it, run `npm install --save-exact --strict-peer-deps reactive-md@0.11.1` and commit the updated lock. The private selector requires a local build.
+
 ## Run from an empty directory
 
 Copy the contents of [examples/p4-consumers](../../examples/p4-consumers/) into an empty folder outside the checkout. With Node.js 22.12+ and npm, run:

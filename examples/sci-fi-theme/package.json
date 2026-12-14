@@ -5,7 +5,12 @@
   "type": "module",
   "description": "SCI-FI / SF-01 — a hard-sci-fi design system theme for Reactive MD.",
   "license": "MIT",
-  "files": ["src", "docs", "README.md", "README-ch.md"],
+  "files": [
+    "src",
+    "docs",
+    "README.md",
+    "README-ch.md"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./theme": "./src/theme.ts",
@@ -23,6 +28,6 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "reactive-md": "0.11.0"
+    "reactive-md": "0.11.1"
   }
 }

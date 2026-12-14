@@ -3,18 +3,18 @@
   "schema": "reactive-md-compatibility/v1",
   "engine": {
     "name": "reactive-md",
-    "version": "0.11.0"
+    "version": "0.11.1"
   },
   "editor": {
     "name": "reactive-md-editor",
     "version": "0.4.0",
-    "enginePeer": "^0.11.0",
+    "enginePeer": "^0.11.1",
     "repository": "ReactiveMD-Editor"
   },
   "previous": {
-    "engine": "0.10.1",
-    "editor": "0.3.1",
-    "enginePeer": "^0.10.0"
+    "engine": "0.11.0",
+    "editor": "0.4.0",
+    "enginePeer": "^0.11.0"
   },
   "demo": {
     "repository": "ReactiveMD-Demo",
@@ -64,9 +64,9 @@
     }
   },
   "install": {
-    "command": "npm install reactive-md@0.11.0 reactive-md-editor@0.4.0 react@^19.0.0 react-dom@^19.0.0",
+    "command": "npm install reactive-md@0.11.1 reactive-md-editor@0.4.0 react@^19.0.0 react-dom@^19.0.0",
     "packages": {
-      "reactive-md": "0.11.0",
+      "reactive-md": "0.11.1",
       "reactive-md-editor": "0.4.0",
       "react": "^19.0.0",
       "react-dom": "^19.0.0"
