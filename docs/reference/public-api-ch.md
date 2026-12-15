@@ -8,8 +8,8 @@
 
 | 包 | 版本 | 职责 |
 | --- | --- | --- |
-| `reactive-md` | `0.11.1` | 编译器、运行时、作者服务、SDK、React 与 SSR 渲染、导出、构建适配 |
-| `reactive-md-editor` | `0.4.0` | CodeMirror 6 源码编辑器、工具栏、编辑器侧导航 |
+| `reactive-md` | `0.11.2` | 编译器、运行时、作者服务、SDK、React 与 SSR 渲染、导出、构建适配 |
+| `reactive-md-editor` | `0.4.1` | CodeMirror 6 源码编辑器、工具栏、编辑器侧导航 |
 | `reactive-md-demo` | 私有 | 站点、示例与部署，不提供对外接口 |
 
 引擎只提供 ESM 入口，Node 侧要求 Node.js 22.12 或更新版本。React 19 与 Vite 8 都是可选 peer，各自只服务一部分入口。
@@ -495,7 +495,7 @@ IIFE 产物，暴露全局 `ReactiveMD`，加载时对 `application/reactive-md+
 
 | 常量 | 值 | 作用范围 |
 | --- | --- | --- |
-| 包版本 | `0.11.1` | 引擎发布 |
+| 包版本 | `0.11.2` | 引擎发布 |
 | SDK 契约 | `0.7.0`（`LOCAL_SDK_VERSION`） | 组件、预设与配置清单 |
 | 语法修订 | `local-draft-4`（`LOCAL_SYNTAX_VERSION`） | 文档源码 |
 | 状态文件 | `reactive-md-state/v1`（`LOCAL_STATE_FORMAT`） | 导出的参数 |
@@ -509,7 +509,7 @@ IIFE 产物，暴露全局 `ReactiveMD`，加载时对 `application/reactive-md+
 | 诊断报告 | `reactive-md-diagnostic/v1` | 诊断报告的格式版本 |
 | 组件协议 | `reactive-md-component/v1`、`component-protocol-3` | 组件贡献 |
 | 主题协议 | `reactive-md-theme-1` | 文档主题 |
-| 编辑器包 | `0.4.0` | 编辑器发布，peer `reactive-md: ^0.11.0` |
+| 编辑器包 | `0.4.1` | 编辑器发布，peer `reactive-md: ^0.11.2` |
 
 每个常量独立演进：一次包发布可以引入新的 HTML 信封而不动语法修订，新的主题协议也不会改变 SDK 契约。
 
@@ -549,7 +549,7 @@ const report = createDiagnosticReport(source, { diagnostics: result.diagnostics,
 | 任务 | 文档 |
 | --- | --- |
 | 在应用中嵌入文档 | [本地模式集成](../integration/local-integration-ch.md) |
-| 编写组件包 | [扩展 SDK](../integration/extension-sdk-ch.md) 与[组件协议](../development/component-protocol-ch.md) |
+| 编写组件包 | [扩展 SDK](../integration/extension-sdk-ch.md) 与[组件协议](../reference/component-protocol-ch.md) |
 | 添加主题 | [主题协议](theme-protocol-ch.md) |
 | 导出或托管独立 HTML | [分享与静态导出](../integration/shareable-export-ch.md) |
 | 接入 Vite 项目 | [目录发现](../integration/directory-discovery-ch.md) |

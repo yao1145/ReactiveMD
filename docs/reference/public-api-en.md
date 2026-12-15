@@ -8,8 +8,8 @@ Three packages exist. Each has its own version and release workflow.
 
 | Package | Version | Responsibility |
 | --- | --- | --- |
-| `reactive-md` | `0.11.1` | Compiler, runtime, authoring services, SDK, React and SSR rendering, export, build adapters |
-| `reactive-md-editor` | `0.4.0` | CodeMirror 6 source editor, toolbar, editor-side navigation |
+| `reactive-md` | `0.11.2` | Compiler, runtime, authoring services, SDK, React and SSR rendering, export, build adapters |
+| `reactive-md-editor` | `0.4.1` | CodeMirror 6 source editor, toolbar, editor-side navigation |
 | `reactive-md-demo` | private | Website, examples and deployment. No public API |
 
 The engine ships ESM only and targets Node.js 22.12 or newer in Node builds. React 19 and Vite 8 are optional peers, each used by a subset of the entries.
@@ -495,7 +495,7 @@ The DOM-free toolbar commands, re-exported from `reactive-md/authoring`, with th
 
 | Constant | Value | Scope |
 | --- | --- | --- |
-| Package version | `0.11.1` | Engine releases |
+| Package version | `0.11.2` | Engine releases |
 | SDK contract | `0.7.0` (`LOCAL_SDK_VERSION`) | Component, preset and configuration manifests |
 | Syntax revision | `local-draft-4` (`LOCAL_SYNTAX_VERSION`) | Document source |
 | State file | `reactive-md-state/v1` (`LOCAL_STATE_FORMAT`) | Exported parameters |
@@ -509,7 +509,7 @@ The DOM-free toolbar commands, re-exported from `reactive-md/authoring`, with th
 | Diagnostic report | `reactive-md-diagnostic/v1` | Diagnostic report format version |
 | Component protocol | `reactive-md-component/v1`, `component-protocol-3` | Component contribution |
 | Theme protocol | `reactive-md-theme-1` | Document themes |
-| Editor package | `0.4.0` | Editor releases, peer `reactive-md: ^0.11.0` |
+| Editor package | `0.4.1` | Editor releases, peer `reactive-md: ^0.11.2` |
 
 Each constant is versioned independently: a package release can ship a new HTML envelope without moving the syntax revision, and a new theme protocol does not change the SDK contract.
 
@@ -549,7 +549,7 @@ Reports use schema `reactive-md-diagnostic/v1` and include package/protocol vers
 | Task | Document |
 | --- | --- |
 | Embed a document in an app | [Local mode integration](../integration/local-integration-en.md) |
-| Write a component package | [Extension SDK](../integration/extension-sdk-en.md) and the [component protocol](../development/component-protocol-en.md) |
+| Write a component package | [Extension SDK](../integration/extension-sdk-en.md) and the [component protocol](../reference/component-protocol-en.md) |
 | Add a theme | [Theme protocol](theme-protocol-en.md) |
 | Export or host standalone HTML | [Shareable documents and static export](../integration/shareable-export-en.md) |
 | Wire a Vite project | [Directory discovery](../integration/directory-discovery-en.md) |

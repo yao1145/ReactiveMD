@@ -16,7 +16,7 @@
 
 ## 组块协议一致性
 
-[component-protocol-1.json](component-protocol-1.json) 为[组块协议](../../docs/development/component-protocol-ch.md)提供代表性用例，覆盖 `slider`、`tabs`、`plot` 以及未知组块的延迟降级。协议修订现为 `component-protocol-3`，现有 `component-protocol-1.json` 仍是冻结的作者组件基线。[JSON Schema](component-protocol-1.schema.json) 定义了该一致性文件的格式，便于其他实现的工具读取。这份 JSON 是测试输入与期望结果；组件提案的声明模板见[开发指南](../../docs/development/component-development-ch.md)。
+[component-protocol-1.json](component-protocol-1.json) 为[组块协议](../../docs/reference/component-protocol-ch.md)提供代表性用例，覆盖 `slider`、`tabs`、`plot` 以及未知组块的延迟降级。协议修订现为 `component-protocol-3`，现有 `component-protocol-1.json` 仍是冻结的作者组件基线。[JSON Schema](component-protocol-1.schema.json) 定义了该一致性文件的格式，便于其他实现的工具读取。这份 JSON 是测试输入与期望结果；组件提案的声明模板见[开发指南](../../docs/integration/component-development-ch.md)。
 
 ```sh
 npm run test:components
@@ -52,4 +52,4 @@ npm run test:components
 
 编译结果、诊断集合、状态变化和表达式文本是可移植的语义期望。HTML 片段只检查本仓库的 React 参考渲染器；其他渲染器应验证等价的用户行为，不必生成相同的 DOM 或 CSS 类名。
 
-这些用例不能证明真实键盘操作、焦点移动、中文输入法、375px 布局、计时暂停，或释放后的计时器清理。涉及这些行为的贡献仍需相应的浏览器证据；验证方法见[开发指南](../../docs/development/component-development-ch.md)。诊断码的跨版本稳定性仍遵循[兼容性说明](../../docs/compatibility/compatibility-ch.md)。
+这些用例不能证明真实键盘操作、焦点移动、中文输入法、375px 布局、计时暂停，或释放后的计时器清理。涉及这些行为的贡献仍需相应的浏览器证据；验证方法见[开发指南](../../docs/integration/component-development-ch.md)。诊断码的跨版本稳定性仍遵循[兼容性说明](../../docs/compatibility/compatibility-ch.md)。

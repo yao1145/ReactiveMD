@@ -32,7 +32,7 @@ List the commands actually run and their results. Do not mark checks that were n
 
 ## Component changes
 
-For new or changed components, include the declaration from [the development template](https://github.com/yao1145/ReactiveMD/blob/main/docs/development/component-development-en.md) and identify the affected [protocol](https://github.com/yao1145/ReactiveMD/blob/main/docs/development/component-protocol-en.md) clauses. Give the attribute and child-content rules, state and reset behavior, diagnostics, resource budgets, and compatibility classification. Attach component-specific test results and browser evidence where applicable. The representative conformance suite is a starting point for these checks.
+For new or changed components, include the declaration from [the development template](https://github.com/yao1145/ReactiveMD/blob/main/docs/integration/component-development-en.md) and identify the affected [protocol](https://github.com/yao1145/ReactiveMD/blob/main/docs/reference/component-protocol-en.md) clauses. Give the attribute and child-content rules, state and reset behavior, diagnostics, resource budgets, and compatibility classification. Attach component-specific test results and browser evidence where applicable. The representative conformance suite is a starting point for these checks.
 
 ## Checklist
 

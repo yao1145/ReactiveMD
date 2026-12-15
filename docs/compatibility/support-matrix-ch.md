@@ -2,9 +2,9 @@
 
 **中文** · [English](support-matrix-en.md)
 
-本页定义 `reactive-md@0.11.1`、`reactive-md-editor@0.4.0` 与对应 Demo 候选的公开支持范围。配对版本见[版本与兼容性](compatibility-ch.md)。
+本页定义 `reactive-md@0.11.2`、`reactive-md-editor@0.4.1` 与对应 Demo 候选的公开支持范围。配对版本见[版本与兼容性](compatibility-ch.md)。
 
-npm 上的编辑器 0.4.0 未重新发布。验收使用的本地编辑器虽同为 0.4.0，但需要引擎 `^0.11.1`，其 P4 作者界面不属于已发布的编辑器。
+编辑器 0.4.1 需要引擎 ^0.11.2，并使用 0.11.2 构建配套分析 Worker。
 
 ## 支持等级
 
@@ -41,7 +41,7 @@ npm 上的编辑器 0.4.0 未重新发布。验收使用的本地编辑器虽同
 | 编辑器分析 Worker | CodeMirror 分析 Worker | Declared | `editor-pack` | 打包检查覆盖 Worker 资源及其导入。 |
 | 交互宏 | `local-draft-4 + macros` | Verified | `worker-unit` | Worker 保留关联源码范围，并在定义修改后重编译。Demo 的 `npm run test:export` 验证离线状态恢复。 |
 | PDF | `reactive-md/pdf`（预览） | Verified | `pdf-static` | 预览功能。实测内置 Chromium 与 `pdftotext`。版式与分页可能随版本调整。 |
-| 编辑器包 | `reactive-md-editor` 0.4.0 | Declared | `editor-pack` | peer 为 `^0.11.0`。打包验证 SSR、Worker 和 NodeNext 声明。 |
+| 编辑器包 | `reactive-md-editor` 0.4.1 | Declared | `editor-pack` | peer 为 `^0.11.2`。打包验证 SSR、Worker 和 NodeNext 声明。 |
 | 兼容性清单 | 三仓候选集合 | Declared | `compatibility-manifest` | 验收检查版本、建议安装组合、候选包及锁文件完整性。 |
 
 ## 验证检查

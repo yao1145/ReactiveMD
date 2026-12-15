@@ -2,14 +2,14 @@
 
 **English** · [中文](component-protocol-ch.md)
 
-Protocol revision `component-protocol-3` · applicable syntax `local-draft-4` · current package version `0.11.1`
+Protocol revision `component-protocol-3` · applicable syntax `local-draft-4` · current package version `0.11.2`
 
 Components are the building blocks of the Reactive MD language. This protocol defines the shared contract for contribution, implementation and acceptance, connecting author syntax, the compiler, the runtime, the React reference adapter and machine conformance data. Authors writing documents follow the [local interaction syntax specification](../reference/local-interaction-syntax-en.md); hosts integrating follow [local mode integration](../integration/local-integration-en.md); this document is for contributors, reviewers and tests.
 
 | To learn about | Read |
 | --- | --- |
 | How to write documents | [Beginner guide](../guides/local-guide-en.md), [syntax specification](../reference/local-interaction-syntax-en.md) |
-| How to add or change components | [Component development guide](component-development-en.md), sections 12 and 13 of this document |
+| How to add or change components | [Component development guide](../integration/component-development-en.md), sections 12 and 13 of this document |
 | How to run acceptance | [Language conformance data](../../examples/conformance/README.md), section 11 of this document |
 | Version and migration rules | [Versions and compatibility](../compatibility/compatibility-en.md) |
 | Security boundary | [Security policy](../../SECURITY.md) |
@@ -629,7 +629,7 @@ Local browser verification has used Microsoft Edge (Chromium-based); Linux CI us
 
 ### CP-ACCEPT-05 Command gate and exemptions (required)
 
-The protocol sample gate uses `npm run test:components`, which runs `examples/conformance/component-protocol-1.json` and language conformance; it does not replace full tests, builds, documentation checks or manual browser checks. See the [contributing guide](../../CONTRIBUTING.md) and the [component development guide](component-development-en.md) for the full check commands.
+The protocol sample gate uses `npm run test:components`, which runs `examples/conformance/component-protocol-1.json` and language conformance; it does not replace full tests, builds, documentation checks or manual browser checks. See the [contributing guide](../../CONTRIBUTING.md) and the [component development guide](../integration/component-development-en.md) for the full check commands.
 
 Only SHOULD clauses can be exempted; exemptions must record the rationale, alternative evidence and impact in the proposal. MUST clauses cannot be exempted and can only be changed through a protocol revision.
 
@@ -663,7 +663,7 @@ Use `reactive-md/testing` for manifest and binding checks, and `testing/react` a
 
 ## 13. New component proposal template
 
-The tables below are for review. See the [component development guide](component-development-en.md) for the complete process, copyable proposal template and check commands.
+The tables below are for review. See the [component development guide](../integration/component-development-en.md) for the complete process, copyable proposal template and check commands.
 
 ### 13.1 Basic information
 

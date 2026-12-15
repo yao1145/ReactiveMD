@@ -918,6 +918,6 @@ node.id 为当前图解内唯一的 `[A-Za-z_][A-Za-z0-9_-]*`。edge 必填 from
 
 宿主 schema 可以声明 `string`、`number` 或 `boolean` 的标量绑定。此时组件隐式接受 `bind`、`initial` 和动态 `disabled`，并加入内置绑定 family：静态 `min`、`max`、`step` 一致时，`number` 绑定可以与 `<number>` 或 `<slider>` 配对。宿主渲染器收到当前 `value`、带校验的 `setValue`、`disabled`、`resetToken`、解析后的 `props` 和 `report` 函数。宿主 schema 是普通数据；渲染器是宿主可信代码，不进入 Worker。
 
-`<external>` 只读声明与动态约束属性属于当前修订；宿主组件的形态与绑定由[组块协议](../development/component-protocol-ch.md)决定，而不是作者语法修订。
+`<external>` 只读声明与动态约束属性属于当前修订；宿主组件的形态与绑定由[组块协议](../reference/component-protocol-ch.md)决定，而不是作者语法修订。
 
 语法修订、包版本与迁移规则见[版本与兼容性](../compatibility/compatibility-ch.md)。

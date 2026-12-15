@@ -15,7 +15,7 @@ registry 包包含 `reactive-md/build`、`reactive-md/testing` 和第三阶段�
 SDK 把组件声明、实例配置、React 实现和主题资源分开。声明和配置都是可序列化数据；组件代码由宿主显式安装和导入。编译器、Worker、作者工具、构建适配器和导出器消费同一配置。
 
 
-便捷定义、createReactHost、Vite 适配和配置错接诊断见[完整开发契约](../development/component-development-reference-ch.md)，首次使用从[五分钟入门](../development/component-development-ch.md)开始。
+便捷定义、createReactHost、Vite 适配和配置错接诊断见[完整开发契约](../integration/component-development-reference-ch.md)，首次使用从[五分钟入门](../integration/component-development-ch.md)开始。
 
 源码候选包中的[独立表达式扩展](expression-extensions-ch.md)单独协商函数签名与依赖，不向文档编译器注册宿主代码。
 
@@ -104,7 +104,7 @@ const result = ctx.bindings.setMany({ x: 2, y: 3 });
 
 规则 `{ kind: 'required-one-of', attributes: ['color', 'size'] }` 要求源码至少填写列出的一项属性。枚举属性设置 `allowPositiveNumber: true` 后，也接受有限正数，组块收到的值为字符串。编辑器会补全声明的枚举值。
 
-`structure: { rule: 'raw-body' }` 声明正文以单个惰性 `rawBody` 子节点交付的容器，不按 Markdown 解析。正文内的组块标签、`{{ }}`、实体、转义和 Markdown 都保持原文。正文只在一行的第一个非空白内容恰好为 `</name>` 时结束；交付值是去缩进后的源码，`limits.maxRawBodyChars` 限制其长度（默认 100,000，最多 1,000,000）。正文必填（`min > 0`）且为空白时使用既有 children minimum 诊断。渲染时把值当作文本：`ctx.children.render()` 输出一个转义后的文本节点；宿主若自行把字符串写入 HTML，由宿主负责转义。analyzer 把正文视为不透明区间。详见[组块协议](../development/component-protocol-ch.md#cp-model-05-raw-正文容器要求)。
+`structure: { rule: 'raw-body' }` 声明正文以单个惰性 `rawBody` 子节点交付的容器，不按 Markdown 解析。正文内的组块标签、`{{ }}`、实体、转义和 Markdown 都保持原文。正文只在一行的第一个非空白内容恰好为 `</name>` 时结束；交付值是去缩进后的源码，`limits.maxRawBodyChars` 限制其长度（默认 100,000，最多 1,000,000）。正文必填（`min > 0`）且为空白时使用既有 children minimum 诊断。渲染时把值当作文本：`ctx.children.render()` 输出一个转义后的文本节点；宿主若自行把字符串写入 HTML，由宿主负责转义。analyzer 把正文视为不透明区间。详见[组块协议](../reference/component-protocol-ch.md#cp-model-05-raw-正文容器要求)。
 
 React 上下文的 `content` 与 `children.items()` 提供公开内容投影。组件通过 `children.render()`、`children.options()`、`children.table()` 等方法消费子内容，通过 `validation`、`navigation`、`source` 和 `locale` 使用通用服务。运行时服务提供求值、状态读写与重置；内部 AST 保留在适配器中。
 
@@ -388,7 +388,7 @@ const browser = await runLocalBrowserCompliance({
 
 ## 可复制的组件包
 
-[扩展作者教程](../development/extension-tutorial-ch.md)从更小的 [minimal-extension](../../examples/minimal-extension/README-ch.md) 模板出发，依次走完定义、预览、SSR、离线导出和发布；需要主题、编译后类型声明和浏览器证据时再使用下面的组件包模板。
+[扩展作者教程](../integration/extension-tutorial-ch.md)从更小的 [minimal-extension](../../examples/minimal-extension/README-ch.md) 模板出发，依次走完定义、预览、SSR、离线导出和发布；需要主题、编译后类型声明和浏览器证据时再使用下面的组件包模板。
 
 [组件包模板](../../examples/component-package/README-ch.md)是完整的外部消费样例。它定义评分控件、Markdown 提示容器、主题包和内联 SVG，再对安装后的 tarball 运行公开合规工具。
 
@@ -412,7 +412,7 @@ npm test
 3. 创建一个 `LocalConfig` 和一个 `LocalReactConfig`，传给所有编译、作者工具、server 和导出调用。
 4. 重新编译文档并重建独立 bundle。配置摘要会变化，旧配置生成的 seal 或恢复要求不再匹配。
 
-开发步骤见[组件插件开发指南](../development/component-development-ch.md)。
+开发步骤见[组件插件开发指南](../integration/component-development-ch.md)。
 
 ## 完整样例与验证
 

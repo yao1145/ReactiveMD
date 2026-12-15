@@ -20,7 +20,7 @@ Without `hostComponents`, behavior is unchanged: the tag remains unknown and fal
 
 `LocalDocumentView` and `LocalReactiveDocument` accept `hostData`, JSON-safe data keyed `${kind}:${ref}`, and a client-only `hostRenderer(node, data, ctx)`. A missing renderer, missing data or a throwing renderer renders a visible placeholder instead of failing the document. `mode="static"` uses the same dispatch. Schemas travel through the compile worker; the renderer and host data never do.
 
-See [Local mode integration](../integration/local-integration-en.md#host-components) and [Component protocol](../development/component-protocol-en.md) for the full contract.
+See [Local mode integration](../integration/local-integration-en.md#host-components) and [Component protocol](../reference/component-protocol-en.md) for the full contract.
 
 ## Protocol revision
 

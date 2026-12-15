@@ -1,6 +1,6 @@
 {
   "name": "reactive-md",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "description": "Author interactive local documents in Markdown, with expression-bound inputs, charts and diagrams.",
   "keywords": [
     "markdown",

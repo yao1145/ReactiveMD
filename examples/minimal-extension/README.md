@@ -4,7 +4,7 @@
 
 A copyable extension with one rating-card component, one Vite preview page, Node/SSR checks and a single-file offline export. Every import comes from a public `reactive-md` entry; the Demo repository is not involved.
 
-The full authoring walkthrough is [the extension tutorial](../../docs/development/extension-tutorial-ch.md) ([English](../../docs/development/extension-tutorial-en.md)). Move to the [component package template](../component-package/README.md) when you need a theme, compiled type declarations and a browser compliance suite.
+The full authoring walkthrough is [the extension tutorial](../../docs/integration/extension-tutorial-ch.md) ([English](../../docs/integration/extension-tutorial-en.md)). Move to the [component package template](../component-package/README.md) when you need a theme, compiled type declarations and a browser compliance suite.
 
 ## Required and optional
 
@@ -75,4 +75,4 @@ npm run typecheck  # tsc --noEmit
 
 ## Limits
 
-The template has one leaf component and one binding slot. Container forms, named slots, collections and the authoring catalog are covered by the [full development contract](../../docs/development/component-development-reference-en.md). The package stays `private: true` and has no compiled package exports; publishing is tutorial section 9.
+The template has one leaf component and one binding slot. Container forms, named slots, collections and the authoring catalog are covered by the [full development contract](../../docs/integration/component-development-reference-en.md). The package stays `private: true` and has no compiled package exports; publishing is tutorial section 9.

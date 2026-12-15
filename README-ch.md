@@ -96,8 +96,6 @@ Reactive MD 面向长文档和连续编辑。当前测量日期为 2026-12-06，
 
 编译器在 Worker 中运行，复用未变化的块，发布行级补丁，并为深层结构协商扁平结果格式。硬性预算会在异常输入冻结界面之前拒绝它：默认 10,000 个节点、1,000,000 个字符、100 层组件嵌套。
 
-完整的 45 个场景矩阵、回归项、内存检查和复现命令见[性能说明](docs/development/performance-overview-ch.md)，精简数据见 `benchmarks/performance-overview-2026-12-06.json`。
-
 ## 体验 Demo
 
 在线 Demo：[yaozi.raricy.com](https://yaozi.raricy.com/)
@@ -174,7 +172,7 @@ Demo 提供两个完整的安装包案例：
 
 Demo 站点运行 `ReactiveMD-Demo/plugin/` 下的本地副本；`vendor/` 中提交的 tarball 是兼容性测试使用的安装包夹具。两个包的入口都通过公开的 `./react` 与 `./notices` 读取。它们的作者信息进入编辑器目录，能力证据支撑离线导出。
 
-组件标签必须以字母开头，因此 2048 插件注册为 `<game-2048>`，而不是 `<2048>`。manifest、绑定、主题、资源、合规工具与打包流程见[组件插件开发指南](docs/development/component-development-ch.md)和[完整开发契约](docs/development/component-development-reference-ch.md)。
+组件标签必须以字母开头，因此 2048 插件注册为 `<game-2048>`，而不是 `<2048>`。manifest、绑定、主题、资源、合规工具与打包流程见[组件插件开发指南](docs/integration/component-development-ch.md)和[完整开发契约](docs/integration/component-development-reference-ch.md)。
 
 ## 适用场景
 
@@ -197,17 +195,17 @@ Reactive MD 需要 Node.js 22.12 或更新版本，包只提供 ESM 入口：
 npm install reactive-md
 ```
 
-0.11.1 稳定版使用 `latest` 渠道。项目也可以固定版本。
+0.11.2 稳定版使用 `latest` 渠道。项目也可以固定版本。
 
 ```sh
 npm install reactive-md
 # 或固定版本
-npm install reactive-md@0.11.1
+npm install reactive-md@0.11.2
 ```
 
-升级前请阅读 [0.11.1 发布说明](docs/releases/release-0.11.1-ch.md)、[兼容性说明](docs/compatibility/compatibility-ch.md)和[支持矩阵](docs/compatibility/support-matrix-ch.md)。
+升级前请阅读 [0.11.2 发布说明](docs/releases/release-0.11.2-ch.md)、[兼容性说明](docs/compatibility/compatibility-ch.md)和[支持矩阵](docs/compatibility/support-matrix-ch.md)。
 
-这是延续 0.11.0 的补丁发行，包含 P4。重新解析依赖时，`^0.11.0` 可安装 0.11.1。升级前请核对函数声明、Worker 和缓存的[迁移说明](docs/releases/release-0.11.1-ch.md)。如需保留旧接口，请精确锁定 `0.11.0`。
+0.11.2 改进编译、编辑和预览布局。从 0.11.0 升级时，也请阅读[上一版迁移说明](docs/releases/release-0.11.1-ch.md)。
 
 ### 升级到 0.8.0
 
@@ -239,7 +237,7 @@ if (result.ok) {
 
 ## 按任务选择入口
 
-**当前源码的编译器选择。** 同步 SDK 优先使用内嵌的 Rust/Wasm 前端；环境不支持或执行失败时，使用原源码和相同配置在 JavaScript 中重试。可通过 `compileLocal(source, options, { backend: 'v2' })` 或 `createLocalCompileSession({ backend: 'v2' })` 强制使用 JavaScript。若要让 Worker 包完全不含 Wasm 字节，从 `reactive-md/compiler/v2` 导入 `startCompilerV2Worker`。两条路径向 TypeScript 运行时交付同一格式的文档和诊断。浏览器和导出验证见[调度与回退](docs/development/compiler-v3-architecture-ch.md)。已发布包可能不同。
+**当前源码的编译器选择。** 同步 SDK 优先使用内嵌的 Rust/Wasm 前端；环境不支持或执行失败时，使用原源码和相同配置在 JavaScript 中重试。可通过 `compileLocal(source, options, { backend: 'v2' })` 或 `createLocalCompileSession({ backend: 'v2' })` 强制使用 JavaScript。若要让 Worker 包完全不含 Wasm 字节，从 `reactive-md/compiler/v2` 导入 `startCompilerV2Worker`。两条路径向 TypeScript 运行时交付同一格式的文档和诊断。编译器和 Worker 选项见[调度与回退](docs/integration/compiler-ch.md)。已发布包可能不同。
 
 [公开接口参考](docs/reference/public-api-ch.md)逐个列出全部入口、导出、CLI 命令、浏览器协议与编辑器包，并注明各自的详细用途。下表按任务归纳引擎子路径。
 
@@ -368,7 +366,7 @@ export function Article({ source }: { source: string }) {
 
 ## 用 React 编辑源码
 
-可复用的源码编辑器位于独立包 `reactive-md-editor`（`0.4.0`，要求 `reactive-md@^0.11.0` 引擎 peer），使用独立样式表，与引擎一起安装。0.7 中它以 `reactive-md/editor` 提供；自 0.8 起独立为单独的包。组件是受控的，需要 React 19：
+可复用的源码编辑器位于独立包 `reactive-md-editor`（`0.4.1`，要求 `reactive-md@^0.11.2` 引擎 peer），使用独立样式表，与引擎一起安装。0.7 中它以 `reactive-md/editor` 提供；自 0.8 起独立为单独的包。组件是受控的，需要 React 19：
 
 ```tsx
 import { useState } from 'react';
@@ -405,7 +403,7 @@ examples/      可复制的本地交互示例与组件包
 docs/          语法规范、集成、开发和发布文档
 tests/         语言与渲染器测试
 ReactiveMD-Demo/  独立仓库：Playground 应用与插件集成
-benchmarks/    带来源说明的精简性能数据
+benchmarks/    可复现的基准脚本
 ```
 
 ## 文档
@@ -415,17 +413,16 @@ benchmarks/    带来源说明的精简性能数据
 - [本地模式集成](docs/integration/local-integration-ch.md)：核心与 React API、URL 策略、生命周期、样式和版本固定。
 - [可分享文档与静态导出](docs/integration/shareable-export-ch.md)：CLI build/lint、状态文件、本地图片内联、打印与独立浏览器运行时。
 - [React 源码编辑器](docs/integration/editor-ch.md)与[作者工具](docs/integration/author-tools-ch.md)。
-- [组块协议](docs/development/component-protocol-ch.md)与[组件插件开发指南](docs/development/component-development-ch.md)。
-- [扩展开发教程](docs/development/extension-tutorial-ch.md)：选择入口、编写组件包并验证。
+- [组块协议](docs/reference/component-protocol-ch.md)与[组件插件开发指南](docs/integration/component-development-ch.md)。
+- [扩展开发教程](docs/integration/extension-tutorial-ch.md)：选择入口、编写组件包并验证。
 - [版本与兼容性](docs/compatibility/compatibility-ch.md)与[支持矩阵](docs/compatibility/support-matrix-ch.md)。
-- [性能说明](docs/development/performance-overview-ch.md)与[发布清单](CONTRIBUTING-ch.md#发布流程)。
-- [0.11.1 发布说明](docs/releases/release-0.11.1-ch.md)和[历史发布记录](docs/releases)。
+- [0.11.2 发布说明](docs/releases/release-0.11.2-ch.md)和[历史发布记录](docs/releases)。
 
 ## 支持与状态
 
 - CI 使用 Node 24 运行引擎检查和预设脚手架验证。打包消费者检查覆盖静态 SSR。构建后运行 `node scripts/verify-shareable.mjs`，可用 Chromium 验证单文件水合并测量 standalone 体积。
 - 0.x 次版本可能包含破坏性变更。请保存原始 `.reactive.md` 源码，而不是运行时 AST 或内存状态。
-- `0.11.1` 是 `latest` 渠道的稳定版本。安全修复可能随次版本发布。
+- `0.11.2` 是 `latest` 渠道的稳定版本。安全修复可能随次版本发布。
 - 扩展 SDK 契约为 `0.7.0`。组件包、主题、Vite 适配器、离线构建和合规工具均使用公开入口。
 
 ## 贡献与安全

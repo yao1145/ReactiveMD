@@ -15,7 +15,7 @@ The registry package contains `reactive-md/build`, `reactive-md/testing` and the
 Component manifests and instance configuration are plain data. React implementations remain explicitly imported host code. The compiler, Worker, authoring tools, build adapter and exporter use the same validated configuration.
 
 
-See the [development contract](../development/component-development-reference-en.md) for convenience packages, createReactHost, Vite integration and configuration diagnostics, or start with the [five-minute guide](../development/component-development-en.md).
+See the [development contract](../integration/component-development-reference-en.md) for convenience packages, createReactHost, Vite integration and configuration diagnostics, or start with the [five-minute guide](../integration/component-development-en.md).
 
 Source-built candidates support [standalone expression extensions](expression-extensions-en.md), which negotiate function signatures and dependencies without registering host code in the document compiler.
 
@@ -90,7 +90,7 @@ Use `family: 'collection'` with `kind: 'array'` or `'number-array'` for general 
 
 The rule `{ kind: 'required-one-of', attributes: ['color', 'size'] }` requires at least one listed attribute to appear in the source. An enum prop with `allowPositiveNumber: true` also accepts finite positive numeric literals and delivers them to the component as strings. The editor suggests the declared enum values.
 
-`structure: { rule: 'raw-body' }` declares a container whose body is delivered as one lazy `rawBody` child instead of Markdown. Nothing inside is parsed: component tags, `{{ }}`, entities, escapes and Markdown stay literal. The body closes only on a line whose first non-whitespace content is exactly `</name>`; the delivered value is the dedented source and `limits.maxRawBodyChars` bounds it (default 100,000; at most 1,000,000). A required body (`min > 0`) reports the existing children-minimum diagnostic when blank. Render the value as text: `ctx.children.render()` emits one escaped text node, and a host that inserts the string into its own HTML must escape it. Analysis treats the body as opaque. See CP-MODEL-05 in the [component protocol](../development/component-protocol-en.md#cp-model-05-raw-body-containers-required).
+`structure: { rule: 'raw-body' }` declares a container whose body is delivered as one lazy `rawBody` child instead of Markdown. Nothing inside is parsed: component tags, `{{ }}`, entities, escapes and Markdown stay literal. The body closes only on a line whose first non-whitespace content is exactly `</name>`; the delivered value is the dedented source and `limits.maxRawBodyChars` bounds it (default 100,000; at most 1,000,000). A required body (`min > 0`) reports the existing children-minimum diagnostic when blank. Render the value as text: `ctx.children.render()` emits one escaped text node, and a host that inserts the string into its own HTML must escape it. Analysis treats the body as opaque. See CP-MODEL-05 in the [component protocol](../reference/component-protocol-en.md#cp-model-05-raw-body-containers-required).
 
 The React context exposes public content projections through `content` and `children.items()`. Use `children.render()`, `children.options()` and `children.table()` for child content, plus `validation`, `navigation`, `source` and `locale` for shared services. Runtime services expose evaluation, state writes and resets. The adapter owns internal AST access.
 
@@ -375,7 +375,7 @@ Every report separates `passed`, `failed`, `skipped` and `unsupported`. A declar
 
 ## Copyable component package
 
-The [extension author tutorial](../development/extension-tutorial-en.md) starts from the smaller [minimal-extension](../../examples/minimal-extension/README.md) template and walks through definition, preview, SSR, offline export and publishing. Use the component package template below when you need a theme, compiled type declarations and browser evidence.
+The [extension author tutorial](../integration/extension-tutorial-en.md) starts from the smaller [minimal-extension](../../examples/minimal-extension/README.md) template and walks through definition, preview, SSR, offline export and publishing. Use the component package template below when you need a theme, compiled type declarations and browser evidence.
 
 The [component package template](../../examples/component-package/README.md) is a complete external consumer. It defines a rating control, a Markdown note container, a package theme and an inlined SVG, then runs the public compliance tools against the installed tarball.
 
@@ -399,7 +399,7 @@ To migrate:
 3. Create one `LocalConfig` and one `LocalReactConfig`, then pass them to every compiler, authoring, server and export call.
 4. Recompile documents and rebuild standalone bundles. The configuration key changes, and a sealed bundle or restoration requirement from the old configuration no longer matches.
 
-Follow the [component plugin development guide](../development/component-development-en.md) for the workflow.
+Follow the [component plugin development guide](../integration/component-development-en.md) for the workflow.
 
 ## Verify a real consumer
 

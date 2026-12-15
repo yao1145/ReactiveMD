@@ -2,7 +2,7 @@
 
 **中文** · [English](editor-en.md)
 
-`reactive-md-editor@0.4.0` 要求 `reactive-md@^0.11.0` 引擎 peer。编辑器自 `reactive-md@0.8.0` / 编辑器 `0.1.0` 起独立为单独的包。编辑器基于 CodeMirror 6，事务、共享分析和源码坐标约定见下文。
+`reactive-md-editor@0.4.1` 要求 `reactive-md@^0.11.2` 引擎 peer。编辑器自 `reactive-md@0.8.0` / 编辑器 `0.1.0` 起独立为单独的包。编辑器基于 CodeMirror 6，事务、共享分析和源码坐标约定见下文。
 
 `reactive-md-editor` 是用于 Reactive MD 源码的受控 React 19 编辑器，由 Playground 编辑器抽出。它提供源码高亮、格式与插入工具栏、补全、绑定导航、重命名与格式化、撤销重做、行号及滚动同步。编辑器内置字数底栏及编辑、并排、预览三种视图。宿主保存源码，并提供预览内容、持久化和导出。
 
@@ -10,16 +10,14 @@
 
 升级时将旧的 `reactive-md/editor` 子路径及其样式导入换成独立包入口，见[三仓库迁移](../releases/release-0.8.0-ch.md#仓库拆分与导入迁移)。文档渲染仍使用 `reactive-md/react` 和 `reactive-md/styles.css`。
 
-npm 上的编辑器 0.4.0 未重新发布。验收使用的本地编辑器虽同为 0.4.0，但需要引擎 `^0.11.1`，其 P4 作者界面不属于已发布的编辑器。
-
 ## 安装
 
 ```sh
-npm install reactive-md@0.11.1 reactive-md-editor@0.4.0
+npm install reactive-md@0.11.2 reactive-md-editor@0.4.1
 npm install react@19 react-dom@19
 ```
 
-已发布的 `reactive-md-editor@0.4.0` 声明 `reactive-md@^0.11.0`，可与引擎 0.11.0 和 0.11.1 配合使用。0.3.1 编辑器只适用于 0.10.x 引擎。跨次版本升级请同时检查两个包。工具和服务端渲染要求 Node.js 22.12 或更新版本，仅提供 ESM。
+对早期 0.11 版本，编辑器 0.4.0 声明 `reactive-md@^0.11.0`，可与引擎 0.11.0 和 0.11.1 配合使用。0.3.1 编辑器只适用于 0.10.x 引擎。跨次版本升级请同时检查两个包。工具和服务端渲染要求 Node.js 22.12 或更新版本，仅提供 ESM。
 
 ## 最小受控编辑器
 

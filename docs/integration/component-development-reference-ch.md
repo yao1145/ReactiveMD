@@ -129,7 +129,7 @@ const script = defineLocalComponent({
 });
 ```
 
-`raw-body` 只适用于容器。编译器只生成一个 `rawBody` 子节点，`value` 是去除共同缩进后的正文源码，range 指向原始正文；正文内的内容不会变成 Markdown、插值、实体或组块标签。正文只在一行的第一个非空白内容恰好为 `</name>` 时结束，因此结束标签要单独成行。strict 未闭合诊断与 streaming 行为见 [CP-MODEL-05](component-protocol-ch.md#cp-model-05-raw-正文容器要求)。`limits.maxRawBodyChars` 限制单个正文（默认 100,000 个 UTF-16 代码单元，最多 1,000,000，在去缩进前计数且不含两个标签）。
+`raw-body` 只适用于容器。编译器只生成一个 `rawBody` 子节点，`value` 是去除共同缩进后的正文源码，range 指向原始正文；正文内的内容不会变成 Markdown、插值、实体或组块标签。正文只在一行的第一个非空白内容恰好为 `</name>` 时结束，因此结束标签要单独成行。strict 未闭合诊断与 streaming 行为见 [CP-MODEL-05](../reference/component-protocol-ch.md#cp-model-05-raw-正文容器要求)。`limits.maxRawBodyChars` 限制单个正文（默认 100,000 个 UTF-16 代码单元，最多 1,000,000，在去缩进前计数且不含两个标签）。
 
 渲染时把 `node.value` 当作文本：`ctx.children.render()` 输出一个转义后的文本节点；宿主若自行把字符串写入 HTML，由宿主负责转义。catalog 报告 `bodyKind: 'raw'`；未提供 `authoring.insertText` 时合成 `<script-box>\n\n</script-box>`（正文必填时使用一行字面 `…` 占位）。analyzer 把正文视为不透明区间，编辑器不在其中生成标签、属性、绑定、注释或补全 token。
 
@@ -264,6 +264,6 @@ export function Playground() {
 
 插件现有的公开规则足够时，只需要声明、实现和宿主装配。向默认预设贡献时，定义放入 `src/presets/default-components.ts`，实现放入 `src/components/`，作者信息放入默认作者数据；由预设走相同公开协议。
 
-新增表达式、状态 family、结构或预算原语时，再修改相应内核并建立公开契约。按[组件协议](component-protocol-ch.md)、[兼容规则](../compatibility/compatibility-ch.md)和[提案模板](component-protocol-ch.md#13-新组块提案模板)评审，分别判断组件版本、SDK 协议、语法修订与包版本。
+新增表达式、状态 family、结构或预算原语时，再修改相应内核并建立公开契约。按[组件协议](../reference/component-protocol-ch.md)、[兼容规则](../compatibility/compatibility-ch.md)和[提案模板](../reference/component-protocol-ch.md#13-新组块提案模板)评审，分别判断组件版本、SDK 协议、语法修订与包版本。
 
 仓库文档修改运行 `npm run test:docs`；公开入口/类型修改构建后运行 `test:package` 和 `test:packed`；运行时行为修改运行相关测试，跨系统或发布使用 `verify:release`。历史架构与验收证据已归档，不再随文档维护。

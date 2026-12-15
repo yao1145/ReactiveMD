@@ -31,7 +31,7 @@ const project = path.join(consumer, 'my-note');
 run([path.join(installed, 'bin/reactive-md.mjs'), 'init', 'component', project, '--name', 'my-note', '--id', 'acme/my-note',
   '--form', 'container', '--props', JSON.stringify({ label: { kind: 'string', default: 'Note' } }), '--yes']);
 const snippets = await Promise.all(['ch', 'en'].map(async lang => {
-  const guide = await readFile(path.join(root, `docs/development/component-development-${lang}.md`), 'utf8');
+  const guide = await readFile(path.join(root, `docs/integration/component-development-${lang}.md`), 'utf8');
   const snippet = guide.match(/```tsx\r?\n([\s\S]*?)\r?\n```/)?.[1];
   assert.ok(snippet, 'Quick-start JSX example is missing.');
   return snippet;

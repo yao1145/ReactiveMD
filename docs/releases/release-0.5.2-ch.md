@@ -20,7 +20,7 @@ npm install reactive-md@0.5.2
 
 `LocalDocumentView` 和 `LocalReactiveDocument` 接受 `hostData`（按 `${kind}:${ref}` 索引的 JSON 安全数据）与仅客户端的 `hostRenderer(node, data, ctx)`。缺少 renderer、缺少数据或 renderer 抛错时显示可见占位，不会让文档失败。`mode="static"` 走同一分派。Schema 会随编译请求进入 worker；renderer 和宿主数据不会。
 
-完整契约见[本地模式集成](../integration/local-integration-ch.md#宿主组件)与[组块协议](../development/component-protocol-ch.md)。
+完整契约见[本地模式集成](../integration/local-integration-ch.md#宿主组件)与[组块协议](../reference/component-protocol-ch.md)。
 
 ## 协议修订
 

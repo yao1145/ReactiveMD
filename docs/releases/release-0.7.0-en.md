@@ -63,7 +63,6 @@ This release includes the incremental-compilation and editing work measured on 2
 - A 1,000-item dynamic list retains about 0.463 MiB of post-GC heap growth after 500 consecutive edits.
 - A 1,000,000-character plain document compiles in 12.26 ms on first call and 5.15 ms steady median.
 
-See the [performance overview](../development/performance-overview-en.md) for the full matrix, regressions, memory checks, budgets and reproduction commands.
 
 ## Demo and example packages
 

@@ -10,16 +10,15 @@
 | [reference/](reference/) | 公开接口、语法、诊断与主题参考 |
 | [integration/](integration/) | 宿主集成、编辑器、作者工具与导出 |
 | [compatibility/](compatibility/) | 版本兼容、迁移与源码版本标记 |
-| [development/](development/) | 组件开发、协议与性能 |
 | [releases/](releases/) | 各版本发布记录 |
 
-这是延续 0.11.0 的补丁发行，包含 P4。重新解析依赖时，`^0.11.0` 可安装 0.11.1。升级前请核对函数声明、Worker 和缓存的[迁移说明](releases/release-0.11.1-ch.md)。如需保留旧接口，请精确锁定 `0.11.0`。
+0.11.2 改进编译、编辑和预览布局。从 0.11.0 升级时，也请阅读[上一版迁移说明](releases/release-0.11.1-ch.md)。
 
 ## 从这里开始
 
 - **编写文档**：先读[入门指南](guides/local-guide-ch.md)，再查语法参考；可运行的示例见 [examples/local](../examples/local/README-ch.md)。
 - **接入项目**：先查[公开接口参考](reference/public-api-ch.md)确认入口，再读[本地模式集成](integration/local-integration-ch.md)；独立项目示例见 [examples/integration](../examples/integration/README-ch.md)。
-- 升级前请参阅[兼容性](compatibility/compatibility-ch.md)和目标版本的发布记录。主文档适用于 0.11.1。
+- 升级前请参阅[兼容性](compatibility/compatibility-ch.md)和目标版本的发布记录。主文档适用于 0.11.2。
 
 ## 入门
 
@@ -62,29 +61,26 @@
 | 支持矩阵 | [中文](compatibility/support-matrix-ch.md) |
 | 稳定公共 API | [中文](compatibility/api-stability-ch.md) |
 | 弃用与迁移政策 | [中文](compatibility/deprecation-ch.md) |
-| 兼容性清单 | [JSON](https://github.com/yao1145/ReactiveMD/blob/v0.11.1/docs/compatibility/compatibility-manifest.json) |
+| 兼容性清单 | [JSON](https://github.com/yao1145/ReactiveMD/blob/main/docs/compatibility/compatibility-manifest.json) |
 | 兼容性清单 schema | [JSON Schema](compatibility/compatibility-manifest.schema.json) |
 | 源码版本标记 | [中文](compatibility/source-versioning-ch.md) |
 
-## 开发维护
+## 扩展开发维护
 
 | 主题 | 中文 |
 | --- | --- |
-| 扩展作者教程（定义到离线导出） | [中文](development/extension-tutorial-ch.md) |
-| 组件插件开发 | [中文](development/component-development-ch.md) |
-| 组件插件开发契约 | [中文](development/component-development-reference-ch.md) |
-| 组件协议 | [中文](development/component-protocol-ch.md) |
-| 性能 | [优化历史与当前复测总览](development/performance-overview-ch.md) |
-| V3 编译器 | [Rust/Wasm 设计与实验](development/rust-compiler-v3-ch.md) · [调度与验收](development/compiler-v3-architecture-ch.md) |
-| 首屏渐进渲染与预编译文档 | [中文](development/progressive-precompiled-ch.md) |
-| 三仓候选包验收 | [中文](development/release-matrix-ch.md) |
+| 扩展作者教程（定义到离线导出） | [中文](integration/extension-tutorial-ch.md) |
+| 组件插件开发 | [中文](integration/component-development-ch.md) |
+| 组件插件开发契约 | [中文](integration/component-development-reference-ch.md) |
+| 组件协议 | [中文](reference/component-protocol-ch.md) |
+| 首屏渐进渲染与预编译文档 | [中文](integration/progressive-precompiled-ch.md) |
 | 发布流程 | [中文](../CONTRIBUTING-ch.md#发布流程) |
-| local 模块目录与归属 | [中文](development/local-module-layout-ch.md) |
 
 ## 发布记录
 
 | 版本 | 中文 |
 | --- | --- |
+| 0.11.2 | [中文](releases/release-0.11.2-ch.md) |
 | 0.11.1 | [中文](releases/release-0.11.1-ch.md) |
 | 0.11.0 | [中文](releases/release-0.11.0-ch.md) |
 | 0.10.1 | [中文](releases/release-0.10.1-ch.md) |

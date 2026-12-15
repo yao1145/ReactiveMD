@@ -2,14 +2,14 @@
 
 **中文** · [English](component-protocol-en.md)
 
-协议修订 `component-protocol-3` · 适用语法 `local-draft-4` · 当前包版本 `0.11.1`
+协议修订 `component-protocol-3` · 适用语法 `local-draft-4` · 当前包版本 `0.11.2`
 
 Reactive MD 的组块就是语言中的组件。本协议规定组块在贡献、实现和验收中的共同契约，连接作者语法、编译器、运行时、React 参考适配器和机器验收数据。作者写文档时以[本地交互语法规范](../reference/local-interaction-syntax-ch.md)为准；宿主接入以[本地模式集成](../integration/local-integration-ch.md)为准；本文供贡献者、评审和测试使用。
 
 | 想了解 | 阅读 |
 | --- | --- |
 | 怎么写文档 | [新用户入门指南](../guides/local-guide-ch.md)、[语法规范](../reference/local-interaction-syntax-ch.md) |
-| 怎么新增或修改组块 | [组块开发指南](component-development-ch.md)、本文第 12、13 节 |
+| 怎么新增或修改组块 | [组块开发指南](../integration/component-development-ch.md)、本文第 12、13 节 |
 | 怎么运行验收 | [语言验收数据](../../examples/conformance/README.md)、本文第 11 节 |
 | 版本和迁移规则 | [版本与兼容性](../compatibility/compatibility-ch.md) |
 | 安全边界 | [安全策略](../../SECURITY-ch.md) |
@@ -628,7 +628,7 @@ range-slider 和 coordinate 的每个数值槽位也独占拥有绑定；范围�
 
 ### CP-ACCEPT-05 命令门槛与豁免（要求）
 
-协议样例门槛使用 `npm run test:components`，运行 `examples/conformance/component-protocol-1.json` 和语言 conformance；它不替代完整测试、构建、文档检查或人工浏览器检查。完整检查命令见[贡献指南](../../CONTRIBUTING-ch.md)和[组块开发指南](component-development-ch.md)。
+协议样例门槛使用 `npm run test:components`，运行 `examples/conformance/component-protocol-1.json` 和语言 conformance；它不替代完整测试、构建、文档检查或人工浏览器检查。完整检查命令见[贡献指南](../../CONTRIBUTING-ch.md)和[组块开发指南](../integration/component-development-ch.md)。
 
 只有 SHOULD 条款可以豁免；豁免必须在提案中记录理由、替代证据和影响范围。MUST 条款不能豁免，只能通过协议修订改变。
 
@@ -662,7 +662,7 @@ manifest 与绑定测试使用 `reactive-md/testing`，渲染与生命周期证�
 
 ## 13. 新组块提案模板
 
-以下表格供评审使用。完整流程、可复制提案模板和检查命令见[组块开发指南](component-development-ch.md)。
+以下表格供评审使用。完整流程、可复制提案模板和检查命令见[组块开发指南](../integration/component-development-ch.md)。
 
 ### 13.1 基本信息
 

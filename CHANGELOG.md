@@ -2,6 +2,10 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.11.2
+
+Reuses Wasm block records and macro-aware syntax, supports preview before author analysis, and reduces synchronous layout work for long documents, charts and galleries. The companion editor is 0.4.1. See the [upgrade notes and performance scope](docs/releases/release-0.11.2-en.md).
+
 ## 0.11.1 (2026-12-14, patch for 0.11.0 with P4)
 
 Adds multi-argument document functions, authoring services and plugin state migrations. Fixes precompilation and export of explicit final results, compact patch decoding and offline package paths.
@@ -31,7 +35,7 @@ The Rust/Wasm compiler V3 becomes the default front end for the SDK, compile ses
 - Retire stale state writers and release Worker baselines at disposal. Component-state writes rejected after disposal no longer update the view, and disposing a session, runtime or Worker releases its retained baseline.
 - Preserve keyed component state across revisions. A live edit keeps the state of components whose key is unchanged instead of remounting them.
 
-Documented candidate measurements: the first compile of 5,000 independent controls fell from 1,069.0 to 449.4 ms (2.38×); a write on 1,000 controls from 0.0328 to 0.0027 ms (12.3×); a write on 5,000 controls from 9.5108 to 0.0033 ms, and the same write with a snapshot read from 17.3104 to 2.3304 ms; browser compile through first layout of a 100-section article from 347.7 to 290.1 ms (1.20×). On the Demo sci-fi sample, source-draft compile P50 fell from 56.0 to 22.0 ms, sustained input to the next frame measured 18.6/25.6 ms median/P95 on the JavaScript path and 18.2/21.1 ms on the default path, and precompiled restore read 5.0 ms (JavaScript) and 6.0 ms (default) at the median. The figures come from `docs/development/performance-overview-en.md` and the compiler dispatch record `docs/development/compiler-v3-architecture-en.md` on pre-release candidates; they describe the named fixtures and are not a guaranteed ratio.
+Documented candidate measurements: the first compile of 5,000 independent controls fell from 1,069.0 to 449.4 ms (2.38×); a write on 1,000 controls from 0.0328 to 0.0027 ms (12.3×); a write on 5,000 controls from 9.5108 to 0.0033 ms, and the same write with a snapshot read from 17.3104 to 2.3304 ms; browser compile through first layout of a 100-section article from 347.7 to 290.1 ms (1.20×). On the Demo sci-fi sample, source-draft compile P50 fell from 56.0 to 22.0 ms, sustained input to the next frame measured 18.6/25.6 ms median/P95 on the JavaScript path and 18.2/21.1 ms on the default path, and precompiled restore read 5.0 ms (JavaScript) and 6.0 ms (default) at the median. The figures come from pre-release candidates; they describe the named fixtures and are not a guaranteed ratio.
 
 ## 0.10.1 (2026-12-07, latest channel)
 
@@ -235,7 +239,6 @@ See the [0.7.0 release notes](docs/releases/release-0.7.0-en.md). Syntax revisio
 - `component-protocol-3` adds host inline/container forms and scalar bindings. Legacy `hostComponents`, `hostRenderer` and `hostData` remain available for migration.
 - Reuse flat list/table row plans and unchanged node identities across edits, including documents containing a single large list or table. Keep shifted UTF-16 ranges accurate and count plan reuse separately from node reuse.
 - Return a complete successful Worker result when a result patch costs too much, retaining the negotiated revision chain. Copy short inline-cache strings so they cannot retain old full document strings.
-- Consolidate performance history, current measurements and reproduction commands into the [performance overview](docs/development/performance-overview-en.md).
 
 ### Compatibility
 

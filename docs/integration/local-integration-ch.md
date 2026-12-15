@@ -116,7 +116,7 @@ session.dispose(); // 关闭文档时释放会话缓存
 
 Worker 判断结果补丁不划算时，可对同一修订返回完整成功结果，并以该结果继续后续补丁链。`metrics.patchFallback === 'cost'` 表示成本选择；`patchBytes` / `fullBytes` 为 JSON UTF-8 估算，不是结构化克隆的实际大小。这种切换不会触发完整请求重试。
 
-内置 `startLocalCompileWorker()`、`LocalCompileScheduler` 默认降级编译和 `LocalReactiveDocument` 已管理各自会话。自定义 `fallbackCompile` 继续由宿主管理。`compileLocal()` 保持单次完整编译 API。测试与性能数据见[块级增量编译](../development/performance-overview-ch.md)。
+内置 `startLocalCompileWorker()`、`LocalCompileScheduler` 默认降级编译和 `LocalReactiveDocument` 已管理各自会话。自定义 `fallbackCompile` 继续由宿主管理。`compileLocal()` 保持单次完整编译 API。
 
 ## 流式源码编译
 
@@ -647,7 +647,7 @@ const urlPolicy: LocalUrlPolicy = (raw, kind) => {
 
 基础 HTML 与 RMD 混排，作者能力由宿主独立授权。参见 [HTML 兼容](../reference/html-compatibility-ch.md)。自动状态持久化、不受限的网络或存储调用、Vue、React 18 和 CommonJS 仍不在当前接口范围内。宿主数据使用显式只读声明，状态导出与导入由宿主调用。
 
-[扩展 SDK](extension-sdk-ch.md)自 `reactive-md@0.8.0` 起提供自定义组件和主题包注册，开发流程见[组件插件开发指南](../development/component-development-ch.md)。`LocalReactiveDocument` 在普通源码编辑中尝试采用新文档并保留兼容绑定；切换独立文档时更换 React `key`，或由宿主管理文档与运行时。
+[扩展 SDK](extension-sdk-ch.md)自 `reactive-md@0.8.0` 起提供自定义组件和主题包注册，开发流程见[组件插件开发指南](../integration/component-development-ch.md)。`LocalReactiveDocument` 在普通源码编辑中尝试采用新文档并保留兼容绑定；切换独立文档时更换 React `key`，或由宿主管理文档与运行时。
 
 组块、颜色、槽位状态与迁移规则见[交互语法规范](../reference/local-interaction-syntax-ch.md)，升级清单见[0.4.0 发布与迁移](../releases/release-0.4.0-ch.md)。
 

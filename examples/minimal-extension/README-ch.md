@@ -4,7 +4,7 @@
 
 一个可以直接复制运行的扩展：一个评分卡片组件、一个 Vite 预览页、Node/SSR 检查和单文件离线导出。全部导入来自公开的 `reactive-md` 入口，不依赖 Demo 仓库。
 
-完整的编写流程见[扩展作者教程](../../docs/development/extension-tutorial-ch.md)。需要主题、编译后类型声明和浏览器合规套件时，改用[组件包模板](../component-package/README-ch.md)。
+完整的编写流程见[扩展作者教程](../../docs/integration/extension-tutorial-ch.md)。需要主题、编译后类型声明和浏览器合规套件时，改用[组件包模板](../component-package/README-ch.md)。
 
 ## 必需与可选
 
@@ -75,4 +75,4 @@ npm run typecheck  # tsc --noEmit
 
 ## 限制
 
-模板只包含一个叶子组件和一个绑定槽位。容器、命名槽位、集合和作者工具目录的写法见[完整开发契约](../../docs/development/component-development-reference-ch.md)。模板保持 `private: true`，不提供编译后的包出口；发布步骤见教程第 9 节。
+模板只包含一个叶子组件和一个绑定槽位。容器、命名槽位、集合和作者工具目录的写法见[完整开发契约](../../docs/integration/component-development-reference-ch.md)。模板保持 `private: true`，不提供编译后的包出口；发布步骤见教程第 9 节。

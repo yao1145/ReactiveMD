@@ -291,8 +291,8 @@ const themeSource = await readText('src/themes/document-theme.ts');
 equal(constant(themeSource, 'LOCAL_THEME_PROTOCOL', 'src/themes/document-theme.ts'), manifest.protocols.theme, 'theme protocol');
 
 const componentDocs = [
-  ['docs/development/component-protocol-en.md', /Protocol revision\s+`([^`]+)`\s*·\s*applicable syntax\s+`([^`]+)`\s*·\s*current package version\s+`([^`]+)`/],
-  ['docs/development/component-protocol-ch.md', /协议修订\s+`([^`]+)`\s*·\s*适用语法\s+`([^`]+)`\s*·\s*当前包版本\s+`([^`]+)`/],
+  ['docs/reference/component-protocol-en.md', /Protocol revision\s+`([^`]+)`\s*·\s*applicable syntax\s+`([^`]+)`\s*·\s*current package version\s+`([^`]+)`/],
+  ['docs/reference/component-protocol-ch.md', /协议修订\s+`([^`]+)`\s*·\s*适用语法\s+`([^`]+)`\s*·\s*当前包版本\s+`([^`]+)`/],
 ];
 for (const [file, pattern] of componentDocs) {
   const match = pattern.exec(await readText(file));

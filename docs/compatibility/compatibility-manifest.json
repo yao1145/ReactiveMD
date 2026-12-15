@@ -3,16 +3,16 @@
   "schema": "reactive-md-compatibility/v1",
   "engine": {
     "name": "reactive-md",
-    "version": "0.11.1"
+    "version": "0.11.2"
   },
   "editor": {
     "name": "reactive-md-editor",
-    "version": "0.4.0",
-    "enginePeer": "^0.11.1",
+    "version": "0.4.1",
+    "enginePeer": "^0.11.2",
     "repository": "ReactiveMD-Editor"
   },
   "previous": {
-    "engine": "0.11.0",
+    "engine": "0.11.1",
     "editor": "0.4.0",
     "enginePeer": "^0.11.0"
   },
@@ -40,7 +40,7 @@
     "theme": "reactive-md-theme-1"
   },
   "verified": {
-    "date": "2026-12-14",
+    "date": "2026-12-16",
     "node": "22.19.0",
     "browsers": [
       "Playwright Chromium",
@@ -64,10 +64,10 @@
     }
   },
   "install": {
-    "command": "npm install reactive-md@0.11.1 reactive-md-editor@0.4.0 react@^19.0.0 react-dom@^19.0.0",
+    "command": "npm install reactive-md@0.11.2 reactive-md-editor@0.4.1 react@^19.0.0 react-dom@^19.0.0",
     "packages": {
-      "reactive-md": "0.11.1",
-      "reactive-md-editor": "0.4.0",
+      "reactive-md": "0.11.2",
+      "reactive-md-editor": "0.4.1",
       "react": "^19.0.0",
       "react-dom": "^19.0.0"
     },

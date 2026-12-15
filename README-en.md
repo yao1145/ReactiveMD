@@ -96,8 +96,6 @@ Reactive MD is built for long documents and continuous editing. The current meas
 
 The compiler runs in a Worker, reuses unchanged blocks, publishes row-level patches and negotiates a flat result format for deep trees. Hard budgets stop pathological input before it can freeze the interface: 10,000 nodes by default, 1,000,000 characters and 100 component nesting levels.
 
-See [Performance measurements](docs/development/performance-overview-en.md) for the full 45-scenario matrix, regressions, memory checks and reproduction commands, and `benchmarks/performance-overview-2026-12-06.json` for the condensed data.
-
 ## Try the demo
 
 Live demo: [yaozi.raricy.com](https://yaozi.raricy.com/)
@@ -174,7 +172,7 @@ The Demo ships two complete installed-package cases:
 
 The Demo site runs local copies under `ReactiveMD-Demo/plugin/`; the committed tarballs under `vendor/` are installed-package fixtures for compatibility tests. Both package entries are read through their public `./react` and `./notices` entries. Their authoring metadata feeds the editor catalog, and their capability evidence supports offline export.
 
-Component tags must start with a letter, so the 2048 plugin registers `<game-2048>` rather than `<2048>`. See the [component plugin development guide](docs/development/component-development-en.md) and the [full development contract](docs/development/component-development-reference-en.md) for manifests, bindings, themes, resources, compliance tools and packaging.
+Component tags must start with a letter, so the 2048 plugin registers `<game-2048>` rather than `<2048>`. See the [component plugin development guide](docs/integration/component-development-en.md) and the [full development contract](docs/integration/component-development-reference-en.md) for manifests, bindings, themes, resources, compliance tools and packaging.
 
 ## Where it fits
 
@@ -197,17 +195,17 @@ Reactive MD requires Node.js 22.12 or newer and ships only ESM entries:
 npm install reactive-md
 ```
 
-The 0.11.1 stable release uses the `latest` channel. Pin the version if your project requires it.
+The 0.11.2 stable release uses the `latest` channel. Pin the version if your project requires it.
 
 ```sh
 npm install reactive-md
 # or pin the version
-npm install reactive-md@0.11.1
+npm install reactive-md@0.11.2
 ```
 
-Read the [0.11.1 release notes](docs/releases/release-0.11.1-en.md), the [compatibility guide](docs/compatibility/compatibility-en.md) and the [support matrix](docs/compatibility/support-matrix-en.md) before upgrading.
+Read the [0.11.2 release notes](docs/releases/release-0.11.2-en.md), the [compatibility guide](docs/compatibility/compatibility-en.md) and the [support matrix](docs/compatibility/support-matrix-en.md) before upgrading.
 
-This patch for 0.11.0 includes P4. Resolving `^0.11.0` afresh can install 0.11.1. Check the [migration notes](docs/releases/release-0.11.1-en.md) for declarations, Workers and caches. Pin `0.11.0` exactly to keep the previous API.
+0.11.2 improves compilation, editing and preview layout. Upgrading from 0.11.0? Read the [previous migration guide](docs/releases/release-0.11.1-en.md).
 
 ### Upgrade to 0.8.0
 
@@ -239,7 +237,7 @@ See [Local mode integration](docs/integration/local-integration-en.md) for the f
 
 ## Choose an entry point by task
 
-**Compiler selection in this checkout.** The synchronous SDK tries the bundled Rust/Wasm front end, then replays the same source in JavaScript if Wasm cannot run. Use `compileLocal(source, options, { backend: 'v2' })` or `createLocalCompileSession({ backend: 'v2' })` to force JavaScript. For a Worker bundle with no Wasm bytes, import `startCompilerV2Worker` from `reactive-md/compiler/v2`. Both backends produce the same public document and diagnostics for the TypeScript runtime. See [dispatch and fallback](docs/development/compiler-v3-architecture-en.md) for browser and export checks. Published package versions may differ.
+**Compiler selection in this checkout.** The synchronous SDK tries the bundled Rust/Wasm front end, then replays the same source in JavaScript if Wasm cannot run. Use `compileLocal(source, options, { backend: 'v2' })` or `createLocalCompileSession({ backend: 'v2' })` to force JavaScript. For a Worker bundle with no Wasm bytes, import `startCompilerV2Worker` from `reactive-md/compiler/v2`. Both backends produce the same public document and diagnostics for the TypeScript runtime. See [dispatch and fallback](docs/integration/compiler-en.md) for compiler and Worker options. Published package versions may differ.
 
 Every subpath is an ESM entry with its own declarations. Pick the one that matches the job; optional peers appear only in the last column.
 
@@ -366,7 +364,7 @@ export function Article({ source }: { source: string }) {
 
 ## Edit source with React
 
-The reusable source editor lives in the separate `reactive-md-editor` package (`0.4.0`, requiring the `reactive-md@^0.11.0` engine peer), with its own stylesheet. Install it alongside the engine. In 0.7 it shipped as `reactive-md/editor`; it has been a separate package since 0.8. The component is controlled and requires React 19:
+The reusable source editor lives in the separate `reactive-md-editor` package (`0.4.1`, requiring the `reactive-md@^0.11.2` engine peer), with its own stylesheet. Install it alongside the engine. In 0.7 it shipped as `reactive-md/editor`; it has been a separate package since 0.8. The component is controlled and requires React 19:
 
 ```tsx
 import { useState } from 'react';
@@ -403,7 +401,7 @@ examples/      Copyable local interactive examples and component packages
 docs/          Syntax specification, integration, development and release documentation
 tests/         Language and renderer tests
 ReactiveMD-Demo/  Separate repository: website and plugin integrations
-benchmarks/    Condensed performance measurements with provenance
+benchmarks/    Reproducible benchmark runners
 ```
 
 ## Documentation
@@ -413,17 +411,16 @@ benchmarks/    Condensed performance measurements with provenance
 - [Local mode integration](docs/integration/local-integration-en.md): core and React API, URL policy, lifecycle, styling and version pinning.
 - [Shareable documents and static export](docs/integration/shareable-export-en.md): CLI build/lint, state files, local image inlining, printing and the standalone browser runtime.
 - [React source editor](docs/integration/editor-en.md) and [author tools](docs/integration/author-tools-en.md).
-- [Component protocol](docs/development/component-protocol-en.md) and [component plugin development guide](docs/development/component-development-en.md).
-- [Extension tutorial](docs/development/extension-tutorial-en.md): choose an entry, build a component package and verify it.
+- [Component protocol](docs/reference/component-protocol-en.md) and [component plugin development guide](docs/integration/component-development-en.md).
+- [Extension tutorial](docs/integration/extension-tutorial-en.md): choose an entry, build a component package and verify it.
 - [Versions and compatibility](docs/compatibility/compatibility-en.md) and [support matrix](docs/compatibility/support-matrix-en.md).
-- [Performance measurements](docs/development/performance-overview-en.md) and [release checklist](CONTRIBUTING.md#releasing).
-- [0.11.1 release notes](docs/releases/release-0.11.1-en.md) and [previous releases](docs/releases).
+- [0.11.2 release notes](docs/releases/release-0.11.2-en.md) and [previous releases](docs/releases).
 
 ## Support and status
 
 - CI runs the engine checks and preset scaffold verification on Node 24. The packed-consumer check covers static SSR. Run `node scripts/verify-shareable.mjs` after building to test single-file hydration in Chromium and measure the standalone bundle.
 - 0.x minor releases may contain breaking changes. Persist the original `.reactive.md` source, not the runtime AST or in-memory state.
-- `0.11.1` is the stable release on `latest`. Security fixes may ship in minor releases.
+- `0.11.2` is the stable release on `latest`. Security fixes may ship in minor releases.
 - The extension SDK contract is `0.7.0`. Component packages, themes, the Vite adapter, offline builds and compliance tools use the public entries.
 
 ## Contributing and security

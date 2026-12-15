@@ -63,7 +63,6 @@ npm install reactive-md@0.7.0
 - 1,000 项动态列表连续编辑 500 次后，GC 后堆增长约 0.463 MiB。
 - 100 万字符纯文本文档首次编译 12.26 ms，稳态中位数 5.15 ms。
 
-完整的场景矩阵、回归项、内存检查、预算和复现命令见[性能总览](../development/performance-overview-ch.md)。
 
 ## Demo 与示例包
 
