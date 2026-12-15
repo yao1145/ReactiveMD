@@ -130,12 +130,14 @@ function checkLockEntry(lock, packageName, expectations, label) {
   }
   if (typeof expectations.resolved === 'string') {
     const resolved = normalizeSpec(entry.resolved);
-    truth(typeof entry.resolved === 'string' && entry.resolved.startsWith('file:'), `${label} lock resolved is a file: spec`, `${JSON.stringify(entry.resolved)} is not a file: spec.`);
+    if (expectations.registrySpec === undefined) {
+      truth(typeof entry.resolved === 'string' && entry.resolved.startsWith('file:'), `${label} lock resolved is a file: spec`, `${JSON.stringify(entry.resolved)} is not a file: spec.`);
+    }
     equal(resolved, normalizeSpec(expectations.resolved), `${label} lock resolved`);
     const lockRoot = lock?.packages?.[''] ?? {};
     const declared = lockRoot.dependencies?.[packageName] ?? lockRoot.devDependencies?.[packageName];
-    if (declared !== undefined) {
-      equal(normalizeSpec(declared), normalizeSpec(expectations.resolved), `${label} lock root dependency`);
+    if (declared !== undefined || expectations.registrySpec !== undefined) {
+      equal(normalizeSpec(declared), normalizeSpec(expectations.registrySpec ?? expectations.resolved), `${label} lock root dependency`);
     }
   }
   if (typeof expectations.integrity === 'string') {
@@ -320,6 +322,7 @@ await checkInstalledRuntime(root, 'vite', 'engine');
 
 const editorRoot = path.join(workspace, manifest.editor.repository);
 let editorEngineDigest = null;
+let editorEngineIntegrity = null;
 if (!existsSync(editorRoot)) {
   const message = `editor checkout is missing at ${manifest.editor.repository}.`;
   if (requireWorkspace) fail(`${message} Run from the workspace or omit --require-workspace.`);
@@ -353,6 +356,7 @@ if (!existsSync(editorRoot)) {
       const bytes = await readFile(candidatePath);
       const digest = createHash('sha256').update(bytes).digest('hex');
       editorEngineDigest = digest;
+      editorEngineIntegrity = sha512Integrity(bytes);
       checkContentAddress(relative, digest, 'editor engine candidate');
       equal(digest, manifest.demo.candidates.engine.sha256, 'editor engine candidate matches demo engine candidate SHA256');
       const internal = await readTarballPackageJson(candidatePath).catch((error) => {
@@ -404,7 +408,30 @@ if (!existsSync(demoRoot)) {
   for (const [role, candidate, expectedVersion, expectedName] of candidates) {
     equal(candidate.package, expectedName, `demo ${role} candidate package`);
     equal(candidate.version, expectedVersion, `demo ${role} candidate version`);
-    equal(demoPackage.dependencies?.[candidate.package], `file:${candidate.tarball}`, `demo ${role} candidate path`);
+    const spec = demoPackage.dependencies?.[candidate.package];
+    if (spec === expectedVersion) {
+      // A production Demo locks the released packages, whereas the release
+      // matrix runs against candidate tarballs from the committed snapshots.
+      const label = `demo ${role} registry package`;
+      const resolved = `https://registry.npmjs.org/${expectedName}/-/${expectedName}-${expectedVersion}.tgz`;
+      const integrity = demoLock?.packages?.[`node_modules/${expectedName}`]?.integrity;
+      truth(typeof integrity === 'string' && /^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity),
+        `${label} lock integrity is SHA512`, 'a full registry integrity is required');
+      if (demoLock !== null) checkLockEntry(demoLock, expectedName, {
+        version: expectedVersion, resolved, registrySpec: spec,
+        integrity: role === 'engine' ? editorEngineIntegrity ?? undefined : undefined,
+      }, label);
+      const installed = await readJsonIfExistsAt(path.join(demoRoot, 'node_modules', expectedName, 'package.json'));
+      equal(installed?.name, expectedName, `${label} installed name`);
+      equal(installed?.version, expectedVersion, `${label} installed version`);
+      if (role === 'editor') {
+        equal(installed?.peerDependencies?.['reactive-md'], manifest.editor.enginePeer, `${label} engine peer`);
+        equal(installed?.devDependencies?.['reactive-md'], `file:${manifest.demo.candidates.engine.tarball}`,
+          `${label} analysis Worker build engine`);
+      }
+      continue;
+    }
+    equal(spec, `file:${candidate.tarball}`, `demo ${role} candidate path`);
     const tarballPath = path.join(demoRoot, candidate.tarball);
     if (!existsSync(tarballPath)) {
       fail(`demo ${role} candidate is missing: ${candidate.tarball}.`);
