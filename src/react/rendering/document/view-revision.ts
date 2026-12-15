@@ -184,13 +184,9 @@ export interface BlockComparisonInputs {
  * the block keeps the pre-memoization behavior of re-rendering on every
  * revision.
  */
-export function blockInputsEqual(previous: BlockComparisonInputs, next: BlockComparisonInputs, translated = false): boolean {
-  if (
-    (previous.node !== next.node && !translated) ||
-    previous.visible !== next.visible ||
-    previous.resetToken !== next.resetToken ||
-    previous.env !== next.env
-  ) {
+export function blockInputsEqual(previous: BlockComparisonInputs, next: BlockComparisonInputs,
+  sameProjection = previous.node === next.node && previous.env === next.env): boolean {
+  if (!sameProjection || previous.visible !== next.visible || previous.resetToken !== next.resetToken) {
     return false;
   }
   if (previous.depValues === null || next.depValues === null) return false;

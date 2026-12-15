@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as parser from '../src/local/parsing/parser';
 import {
   createLocalAuthoringLookup,
   createLocalComponentCatalog,
   insertLocalComponent,
+  localCatalogAncestors,
   validateLocalComponentInsertTemplates,
 } from '../src/authoring';
 import { completeLocalSource } from '../src/local/source/authoring';
@@ -66,6 +68,31 @@ const hint: LocalComponentDefinition = defineLocalComponent({
 });
 
 const config = createLocalConfig({ components: [rating, hint] });
+
+it('skips parsing only when the insertion point cannot be inside a component', () => {
+  const source = [
+    '<!-- reactive-md: local-draft-4 + macros -->',
+    '# Introduction 🚀',
+    '<hint>',
+    '<number bind="count" label="Test">',
+    '</hint>',
+  ].join('\r\n\r\n');
+  const options = { config };
+  const parse = vi.spyOn(parser, 'parseLocal');
+  try {
+    const open = source.indexOf('<hint>');
+    for (const position of [0, open - 1, source.length, source.length + 1]) {
+      expect(localCatalogAncestors(source, position, options)).toEqual([]);
+    }
+    expect(localCatalogAncestors('only prose and 1 < 2', 10)).toEqual([]);
+    expect(parse).not.toHaveBeenCalled();
+    expect(localCatalogAncestors(source, open, options)).toEqual(['hint']);
+    expect(localCatalogAncestors(source, source.indexOf('label='), options)).toEqual(['hint', 'number']);
+    expect(localCatalogAncestors('<panel>\n\nX\n\n</panel>', 0)).toEqual(['panel']);
+    expect(localCatalogAncestors('`<panel>`', 3)).toEqual([]);
+    expect(parse).toHaveBeenCalledTimes(4);
+  } finally { parse.mockRestore(); }
+});
 
 it('offers each text style and its allowed values in source assistance', () => {
   const tag = createLocalAuthoringLookup().tag('text')!;

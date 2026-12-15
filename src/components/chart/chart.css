@@ -24,6 +24,19 @@
   max-inline-size: 100%;
 }
 
+/* The viewport follows the SVG viewBox, including the narrow chart breakpoint.
+   Its legend, observed root and live readout are outside this containment. */
+@media screen {
+  @supports (aspect-ratio: 1 / 1) {
+    .local-document[data-rmd-long-prose][data-render-mode="interactive"]:not([data-rmd-snapshot-css])
+      .rmd-chart-stage:not(:hover, :focus-within) {
+      aspect-ratio: var(--rmd-chart-stage-aspect);
+      content-visibility: auto;
+      overflow-clip-margin: 1rem;
+    }
+  }
+}
+
 .md-document .rmd-chart-svg {
   display: block;
   width: 100%;

@@ -26,6 +26,9 @@
 
   /* Keep the outer field and its spacing laid out. The stock slider's
      single-line header and track have a token-defined intrinsic height. */
+  .local-document[data-rmd-long-prose][data-render-mode="interactive"]:not([data-rmd-snapshot-css])
+    > [data-rmd-stock-slider]:nth-child(n + 32)
+    > [data-rmd-slider="arc"]:not(:hover, :focus-within, [data-dragging]),
   .local-document[data-rmd-dense-sliders="flat"] > [data-rmd-stock-slider]:nth-child(n + 32)
     > [data-rmd-slider="arc"]:not(:hover, :focus-within, [data-dragging]),
   .local-document[data-rmd-dense-sliders="nested"] > .local-panel:nth-child(n + 8)

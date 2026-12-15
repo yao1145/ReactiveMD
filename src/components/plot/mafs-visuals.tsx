@@ -129,8 +129,12 @@ function useElementWidth(ref: { current: HTMLElement | null }): number {
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    setWidth(element.getBoundingClientRect().width);
-    if (typeof ResizeObserver === 'undefined') return;
+    // The observer delivers the initial content box as well as later resizes.
+    // Reading the border box first would synchronously lay out the whole document.
+    if (typeof ResizeObserver === 'undefined') {
+      setWidth(element.getBoundingClientRect().width);
+      return;
+    }
     const observer = new ResizeObserver((entries) => setWidth(entries[0].contentRect.width));
     observer.observe(element);
     return () => observer.disconnect();

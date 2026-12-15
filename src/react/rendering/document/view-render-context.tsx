@@ -239,7 +239,9 @@ export interface RenderEnv {
   readResetTokens?: () => ReadonlyMap<string, number>;
   /** Resolve current locations for retained controls/translated subtrees. */
   readSourceNode?: (id: string, initial?: LocalNode) => LocalNode | undefined;
-  reuseTranslated?: (before: LocalNode, after: LocalNode) => boolean;
+  /** Shared only when every render input except the anchor lookup is identical. */
+  anchorIndependentKey?: object;
+  reuseTranslated?: (before: LocalNode, after: LocalNode, anchorsChanged?: boolean) => boolean;
   /** Indexed notifications for an interactive document's top-level blocks. */
   blockSubscriptions?: import('./view-subscriptions').LocalBlockSubscriptions;
   /** Whole-document footnote numbering and reference ids for this instance. */

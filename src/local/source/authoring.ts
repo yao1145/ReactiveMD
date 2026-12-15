@@ -116,7 +116,7 @@ function macroDefinitions(source: string, nodes: readonly LocalNode[]): AuthorMa
       name,
       params: signature(node.attrs?.params).filter(param => param !== 'macro'),
       outputs: signature(node.attrs?.outputs),
-      range: node.range,
+      range: sortedRange(node.range),
       bodyRange: { start: opening.end, end: closing.start },
     });
     if (definitions.size === 50) break;

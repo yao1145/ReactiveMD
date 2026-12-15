@@ -758,7 +758,7 @@ function LocalDocumentViewLocal({
 
   // Stable across revisions: each field comes from a prop, a memo, or the
   // dependency index, so memoized blocks keep their previous output.
-  const env = useMemo<RenderEnv>(
+  const renderInputs = useMemo<Omit<RenderEnv, 'anchors'>>(
     () => ({
       runtime,
       stableComponentKeys,
@@ -776,7 +776,6 @@ function LocalDocumentViewLocal({
       extensionRenderer,
       componentRenderer,
       definitions,
-      anchors,
       t,
       locale,
       mode: renderedMode,
@@ -791,8 +790,13 @@ function LocalDocumentViewLocal({
       report,
       registerRenderIssue: recoverRenderErrors ? registerRenderIssue : undefined,
     }),
-    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, anchors, t, locale, renderedMode, dependencyIndex, subscriptions, blockSubscriptions, footnotes, sourceNavigation, readSourceNode, reuseTranslated, validation, report, recoverRenderErrors, registerRenderIssue],
+    [runtime, stableComponentKeys, trace, viewNetwork, policy, allowedFrameOrigins, componentStyles, dispatchAuthorAction, rootRef, urlPolicy, imageResolver, hostData, hostRenderer, extensionContractsValid, extensionRenderer, componentRenderer, definitions, t, locale, renderedMode, dependencyIndex, subscriptions, blockSubscriptions, footnotes, sourceNavigation, readSourceNode, reuseTranslated, validation, report, recoverRenderErrors, registerRenderIssue],
   );
+
+  // A new heading slug invalidates link targets, not every stationary
+  // control. Stock subtrees prove their independence in range-reuse.ts.
+  const env = useMemo<RenderEnv>(() => ({ ...renderInputs, anchors, anchorIndependentKey: renderInputs }),
+    [renderInputs, anchors]);
 
   // Revision-independent deps keep this closure and the provider value stable
   // so a revision never invalidates memoized blocks by context alone. `visible`

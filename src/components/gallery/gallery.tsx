@@ -66,6 +66,7 @@ export function Gallery(context: LocalComponentContext) {
   const drag = useRef<{ startX: number; scroll: number; ratio: number } | null>(null);
   const hideTimer = useRef<number | undefined>(undefined);
   const rangeKey = useRef('');
+  const mountedViewport = useRef<HTMLUListElement | null>(null);
   const [range, setRange] = useState<RangeState>(() => ({
     start: total > 0 ? 1 : 0,
     end: total,
@@ -158,11 +159,22 @@ export function Gallery(context: LocalComponentContext) {
       wake();
     };
     viewport.addEventListener('scroll', onScroll, { passive: true });
-    measure();
 
     let observer: ResizeObserver | undefined;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(schedule);
+    if (typeof ResizeObserver === 'undefined') {
+      measure();
+    } else {
+      // The initial notification follows natural layout. Read the strip there
+      // instead of forcing a synchronous layout of all newly inserted siblings.
+      let initial = true;
+      observer = new ResizeObserver(() => {
+        if (initial) {
+          initial = false;
+          measure();
+        } else {
+          schedule();
+        }
+      });
       observer.observe(viewport);
       for (const child of Array.from(viewport.children)) observer.observe(child);
     }
@@ -190,10 +202,15 @@ export function Gallery(context: LocalComponentContext) {
     };
   }, [measure, wake, total]);
 
-  /* A document reset (and the first mount) returns the strip to its start. */
+  /* A new strip already starts at the origin. Even writing zero on mount
+     forces layout. Explicit resets of a mounted strip still scroll it back. */
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
+    if (mountedViewport.current !== viewport) {
+      mountedViewport.current = viewport;
+      return;
+    }
     viewport.scrollLeft = 0;
     const frame = window.requestAnimationFrame(() => measure());
     return () => window.cancelAnimationFrame(frame);

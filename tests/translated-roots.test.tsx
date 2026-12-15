@@ -93,6 +93,25 @@ describe('translation-only worker subtrees', () => {
     expect(sameAnchorProjection(projectAnchors(withId.document), projectAnchors(translated.document))).toBe(false);
   });
 
+  it('retains only anchor-independent stock subtrees when a heading changes its slug', () => {
+    const source = [
+      '# Objective', '## Twin', '## Twin', '[Reference](#twin-1)', 'Plain **text**',
+      '<slider bind="count" label="Count" initial="2" min="0" max="9">',
+      '<panel title="Section">\n\n[Reference](#twin)\n\n</panel>',
+      '<anchor id="target">', '<jump to="target">View</jump>',
+    ].join('\n\n');
+    const first = compile(source);
+    const next = replay(first, compile(source.replace('# Objective', '# Twin')));
+    const reuse = createRangeReuse({ implementations: defaultReactPreset.components } as LocalReactConfig);
+    const allowed = first.document.nodes.map((node, i) => reuse(node, next.document.nodes[i], true));
+    expect(allowed).toEqual([false, false, false, false, true, true, false, false, false]);
+    const slider = first.document.nodes[5];
+    expect(reuse(slider, slider, true)).toBe(true);
+    expect(reuse(slider, { ...slider }, true)).toBe(false);
+    // Standard translations still accept links when the lookup did not change.
+    expect(reuse(first.document.nodes[3], next.document.nodes[3])).toBe(true);
+  });
+
   it('never treats a user renderer sharing the default manifest as a stock view', () => {
     const base = compile(original);
     const next = replay(base, compile(edited));

@@ -116,7 +116,7 @@ P2.0 将[共享编译核心](../../src/compiler/README.md)从原 V2 目录提取
 
 ### 生产 Demo 和独立浏览器宿主
 
-本机 Vite preview、Chromium，`sci-fi-theme` 示例，JS 与默认各 21 次，每个后端分别验证源码草稿和预编译原文，合计 84 个新页面。完整数据、输入摘要和运行指令见 Demo 仓库的 `docs/compiler-v3-default.md`。
+本机 Vite preview、Chromium，`sci-fi-theme` 示例，JS 与默认各 21 次，每个后端分别验证源码草稿和预编译原文，合计 84 个新页面。
 
 | 场景 | JS | 默认 |
 | --- | ---: | ---: |

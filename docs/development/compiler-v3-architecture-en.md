@@ -116,7 +116,7 @@ Structural changes with cross-section references still had a long tail: default 
 
 ### Production Demo and independent browser host
 
-Local Vite preview, Chromium, `sci-fi-theme` example. Each backend ran 21 times for a source draft and 21 for the original precompiled text: 84 fresh pages in total. For complete data, input digests and commands, see `docs/compiler-v3-default.md` in the Demo repository.
+Local Vite preview, Chromium, `sci-fi-theme` example. Each backend ran 21 times for a source draft and 21 for the original precompiled text: 84 fresh pages in total.
 
 | Scenario | JS | Default |
 | --- | ---: | ---: |

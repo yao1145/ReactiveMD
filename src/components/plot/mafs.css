@@ -22,6 +22,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Mafs reserves the viewport height even before its coordinates are drawn.
+   Keep its outer width observer live; skip only distant SVG internals. */
+@media screen {
+  .local-document[data-rmd-long-prose][data-render-mode="interactive"]:not([data-rmd-snapshot-css])
+    :is(.local-mafs-coordinate, .local-mafs-plot) .MafsView:not(:hover, :focus-within) {
+    content-visibility: auto;
+    overflow-clip-margin: 1rem;
+  }
+}
+
 .md-document .local-mafs-coordinate .MafsView {
   --mafs-bg: transparent;
 }

@@ -3,6 +3,7 @@ import { activeLocalFontAliases, LOCAL_TEXT_COMPONENT_ID, localTextFontChoices }
 import type { LocalCompileOptions, LocalNode, LocalValue } from '../local/types';
 import { localCompileOptionsKey, readLocalCompileOptions, type LocalOptionCheck } from '../assemblies/default-options';
 import { parseLocal } from '../local/parsing/parser';
+import { MAX_LOCAL_DOCUMENT_LENGTH } from '../contracts/limits';
 import type { LocalComponentForm, LocalComponentSchema, LocalPropKind, LocalPropSchema } from '../assemblies/default-schema';
 import { requiresSourceAttribute } from '../local/source/authoring-requirements';
 import {
@@ -716,6 +717,12 @@ export function localCatalogAncestors(
   if (!check.ok) return Object.freeze([]);
   const limit = Math.max(0, Math.min(source.length, Math.floor(offset)));
   let found: readonly string[] = Object.freeze([]);
+  // Both native and host component ranges are half-open and start at an
+  // opening tag. Look one character past the caret to include a tag that
+  // starts exactly there. A possible match still needs the full parser:
+  // comments, code, raw bodies and recovery can all contain tag-shaped text.
+  if (limit === source.length || source.length > MAX_LOCAL_DOCUMENT_LENGTH
+    || !/<[A-Za-z]/.test(source.slice(0, limit + 2))) return found;
   let parsed: ReturnType<typeof parseLocal>;
   try {
     parsed = parseLocal(source, options);

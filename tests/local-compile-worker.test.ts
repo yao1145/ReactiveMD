@@ -120,6 +120,66 @@ describe('LocalCompileScheduler', () => {
     }
   });
 
+  it.each(['\n', '\r\n'])('retains authored macro syntax across literal V3 edits (%j)', eol => {
+    const initial = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<theme name="default">',
+      '# 读数',
+      'Before',
+      '<number bind="total" label="Total" initial="2">',
+      '<macro name="seat-card" params="limit">',
+      'Seats {{ limit }}',
+      '</macro>',
+      '<use macro="seat-card" limit="{{ total }}">',
+      '<panel title="Notes">',
+      'After',
+      '</panel>',
+    ].join(eol + eol);
+    const texts = [initial];
+    for (const [from, to] of [
+      ['读数', '读数甲'], ['读数甲', '读数😀'], ['读数😀', '读数'], ['Before', 'Before123'],
+      ['Total', 'Totals'], ['After', 'AfterABC'], ['AfterABC', 'After'],
+    ]) texts.push(texts.at(-1)!.replace(from, to));
+    const expected = texts.map(text => analyzeLocalSource(text, undefined, { diagnostics: false }));
+    const parse = vi.spyOn(parser, 'parseLocal');
+    const frames: LocalCompileWorkerResponse[] = [];
+    const scope: LocalCompileWorkerScope = {
+      onmessage: null, postMessage(message) {
+        if (!frames.length) parse.mockClear();
+        frames.push(message);
+      },
+    };
+    const control = startLocalCompileWorker(scope, { backend: 'v3' });
+    const worker = new FakeWorker();
+    const outcomes: LocalCompileOutcome[] = [];
+    const scheduler = new LocalCompileScheduler({
+      backend: 'v3', createWorker: () => worker, shareResults: true, includeAuthorAnalysis: true,
+      onPreview() {}, onResult: result => outcomes.push(result),
+    });
+    try {
+      for (const [index, text] of texts.entries()) {
+        scheduler.schedule(text, undefined, undefined, undefined, { documentId: 'A', immediate: true });
+        scope.onmessage!({ data: worker.requests.at(-1)! });
+        expect(frames).toHaveLength(2);
+        const preview = frames.shift()!;
+        expect(preview.ok).toBe(true);
+        if (index && preview.ok) expect(preview.metrics?.route).toBe('presentation');
+        expect(parse).not.toHaveBeenCalled();
+        worker.receive(structuredClone(preview));
+        const analysis = frames.shift()!;
+        worker.receive(structuredClone(analysis));
+        expect(outcomes[index].analysis).toStrictEqual(expected[index]);
+        expect(outcomes[0].analysis).toStrictEqual(expected[0]);
+        // In-process Worker-like scopes must not share a mutable range with the next revision.
+        if ('analysis' in analysis && analysis.analysis?.macros?.[0]) analysis.analysis.macros[0].range.start = -1;
+      }
+    } finally {
+      vi.restoreAllMocks();
+      scheduler.dispose();
+      control.dispose();
+    }
+  });
+
   it('retires an incomplete preview when switching documents', () => {
     const worker = new FakeWorker();
     const frames: LocalCompileWorkerResponse[] = [];

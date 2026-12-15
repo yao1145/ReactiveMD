@@ -3,6 +3,7 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -444,7 +445,16 @@ export function DefaultChart(props: DefaultChartProps) {
       {emptyMessage ? (
         <p className="rmd-chart-empty" role="status">{emptyMessage}</p>
       ) : (
-        <div className="rmd-chart-stage" data-rmd-part="plot" style={{ position: 'relative', width: '100%', minWidth: 0 }}>
+        <div
+          className="rmd-chart-stage"
+          data-rmd-part="plot"
+          style={{
+            position: 'relative',
+            width: '100%',
+            minWidth: 0,
+            '--rmd-chart-stage-aspect': width + ' / ' + height,
+          } as CSSProperties}
+        >
           {stage}
         </div>
       )}

@@ -15,18 +15,24 @@ const independent = new Set([
 export function createRangeReuse(config: LocalReactConfig) {
   const allowed = new Set(config.implementations.filter(isStockView).map(view => view.definition.name));
   const cache = new WeakMap<object, boolean>();
-  const accepts = (node: LocalNode): boolean => {
+  const anchorIndependent = new WeakMap<object, boolean>();
+  const accepts = (node: LocalNode, anchorsChanged: boolean): boolean => {
+    // The default Jump and Anchor renderers and Markdown fragments consume
+    // the lookup. Walk containers too: a nested link invalidates its root.
+    if (anchorsChanged && (node.type === 'heading' || node.type === 'link' || node.name === 'jump'
+      || node.name === 'anchor' || (node.type !== 'component' && node.attrs))) return false;
     if (node.macroUseRange || node.attrs?.id !== undefined && node.type !== 'component') return false;
     if (node.type === 'component' ? !allowed.has(node.name ?? '') : !independent.has(node.type)) return false;
-    return !node.children || node.children.every(accepts);
+    return !node.children || node.children.every(child => accepts(child, anchorsChanged));
   };
-  return (before: LocalNode, after: LocalNode): boolean => {
-    if (!sameRangeIdentity(before, after)) return false;
+  return (before: LocalNode, after: LocalNode, anchorsChanged = false): boolean => {
+    if (before !== after && !sameRangeIdentity(before, after)) return false;
+    const memo = anchorsChanged ? anchorIndependent : cache;
     const token = rangeIdentity(after);
-    const known = cache.get(token);
+    const known = memo.get(token);
     if (known !== undefined) return known;
-    const valid = accepts(after);
-    cache.set(token, valid);
+    const valid = accepts(after, anchorsChanged);
+    memo.set(token, valid);
     return valid;
   };
 }

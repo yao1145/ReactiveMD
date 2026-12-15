@@ -3,7 +3,8 @@ import { inheritDocumentPresentation } from '../../../local/compilation/presenta
 import { replaceControlLabel } from '../../core/incremental/control-label-edit';
 import { countRootNodes, shiftNodes } from '../../core/incremental/prose-edit';
 import { inheritStaticBlock, markStaticBlock } from '../../../local/compilation/static-block-identity';
-import { isolatedReference, relocate, relocateDocument } from '../../core/incremental/document-edit';
+import { isolatedReference, relocate, relocateDocument, retainPresentationEdit } from '../../core/incremental/document-edit';
+import { macroSyntax, retainMacroSyntax } from '../../core/syntax/authored-syntax';
 import { editDefinition } from './references';
 import type { RevisionResult } from '../../core/session/compiler';
 import type { SyntaxRevision } from '../../core/incremental/revision';
@@ -212,6 +213,44 @@ export function advancePresentation(revision: SyntaxRevision, leaf: LocalNode, d
   return { ...revision, tree: replaceSpan(revision.tree, span.index, replacement) };
 }
 
+/** Mirror a validated literal edit into the unexpanded source, never into a
+ * generated macro instance. The published tree can omit declarations and
+ * contain different IDs, so locate the authored leaf by its exact old span.
+ * If the proof fails, analysis falls back to the ordinary document parser. */
+function retainAuthoredEdit(
+  before: LocalDocument, after: LocalDocument, leaf: LocalNode, changed: LocalNode,
+  edit: { from: number; to: number; inserted: number }, delta: number,
+): void {
+  const syntax = macroSyntax(before);
+  if (!syntax) return;
+  const { start, end } = leaf.range;
+  const contains = (node: LocalNode) => node.range.start <= start && end <= node.range.end;
+  function replace(node: LocalNode): LocalNode | undefined {
+    const range = { start: node.range.start, end: node.range.end + delta };
+    if (node.type === leaf.type && node.range.start === start && node.range.end === end) {
+      if (node.type === 'text' && node.value === leaf.value) return { ...node, range, value: changed.value };
+      if (node.type === 'definition' && node.url === leaf.url && node.title === leaf.title) {
+        return { ...node, range, url: changed.url, title: changed.title };
+      }
+      if (node.name === leaf.name && node.attrs?.label === leaf.attrs?.label && changed.attrs?.label !== undefined) {
+        return { ...node, range, attrs: { ...node.attrs, label: changed.attrs.label } };
+      }
+      return;
+    }
+    const child = node.children?.find(contains);
+    if (!child) return;
+    const next = replace(child);
+    if (!next) return;
+    const children = node.children!.map(item => item === child ? next : delta ? relocate(item, edit, delta) : item);
+    return { ...node, range, children };
+  }
+  const owner = syntax.nodes.find(contains);
+  const replacement = owner && replace(owner);
+  if (!replacement) return;
+  const parsed = retainPresentationEdit(syntax, replacement, edit, delta);
+  if (parsed) retainMacroSyntax(after, parsed);
+}
+
 /** Publish a path copy only for value-only changes in the final grammar. */
 export function editPresentation(
   previous: LocalCompileResult, source: string, change: Change, blocks: number, profile: boolean,
@@ -290,6 +329,7 @@ export function editPresentation(
   const nodes = copy(doc.nodes, 0, next);
   const document = relocateDocument(doc, source, nodes, edit);
   if (root.type === 'heading' && !validNavigation(doc, document, root, next)) return;
+  if (doc.macroConfigKey) retainAuthoredEdit(doc, document, leaf, changedLeaf, edit, delta);
   if (delta && nodes.length > 1) {
     layouts.set(nodes, { leaf: leaf.id, width: leaf.range.end - leaf.range.start,
       layers: [doc.nodes.slice(), ...path.slice(0, -1).map(node => node.children!)] });

@@ -177,16 +177,19 @@ interface LocalBlockProps {
  * changed. `null` depValues means the dependencies could not be decided, so the
  * block keeps the pre-memoization behavior of re-rendering on every revision.
  */
-function sameTranslation(previous: LocalBlockProps, next: LocalBlockProps): boolean {
-  return previous.env === next.env && previous.node !== next.node
-    && (!next.env.stableComponentKeys || previous.index === next.index)
-    && next.env.reuseTranslated?.(previous.node, next.node) === true;
+function sameProjection(previous: LocalBlockProps, next: LocalBlockProps): boolean {
+  const anchorsChanged = previous.env !== next.env;
+  if (!anchorsChanged && previous.node === next.node) return true;
+  if (anchorsChanged && (!next.env.anchorIndependentKey
+    || previous.env.anchorIndependentKey !== next.env.anchorIndependentKey)) return false;
+  return (!next.env.stableComponentKeys || previous.index === next.index)
+    && next.env.reuseTranslated?.(previous.node, next.node, anchorsChanged) === true;
 }
 
 function blockPropsEqual(previous: LocalBlockProps, next: LocalBlockProps): boolean {
   return previous.condition === next.condition
     && previous.subscribeInline === next.subscribeInline
-    && blockInputsEqual(previous, next, sameTranslation(previous, next));
+    && blockInputsEqual(previous, next, sameProjection(previous, next));
 }
 
 const LocalBlock = memo(function LocalBlock({ node, index, visible, env, condition, subscribeInline }: LocalBlockProps) {
@@ -335,8 +338,7 @@ const LocalRootBlock = memo(function LocalRootBlock(props: RootProps) {
   if (!previous.env.blockSubscriptions && !next.env.blockSubscriptions) {
     return blockPropsEqual(previous, next);
   }
-  return previous.env === next.env
-    && (previous.node === next.node || sameTranslation(previous, next))
+  return sameProjection(previous, next)
     && previous.presentation === next.presentation
     && previous.index === next.index
     && previous.visible === next.visible

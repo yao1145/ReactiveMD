@@ -40,7 +40,7 @@ These pre-release candidate measurements were recorded on 2026-12-13:
 
 Precompiled restore stays at 5–6 ms and is not a speedup item. The Node cold-start record from 2026-12-06 (`e50fb09` baseline, default assembly, 5,000 independent controls) adds the runtime side: first compile 1,069.0 → 449.4 ms and a single write 9.5108 → 0.0033 ms.
 
-The full matrices, differential results and verification scope are in the [compiler dispatch and acceptance record](compiler-v3-architecture-en.md). The Demo repository records its Playground run in `docs/compiler-v3-default.md`. The numbers in this section come from pre-release candidates and keep the bases stated above; they do not form a single end-to-end speedup ratio.
+The full matrices, differential results and verification scope are in the [compiler dispatch and acceptance record](compiler-v3-architecture-en.md). The numbers in this section come from pre-release candidates and keep the bases stated above; they do not form a single end-to-end speedup ratio.
 
 ## 3. Current compilation and rendering performance overview
 
