@@ -5,7 +5,7 @@ import { shiftNodes, syntaxFacts, type GreenBlock, type GreenNode } from '../../
 import { RECORD_WORDS } from './wasm';
 
 export const enum Kind {
-  Blank, TextBlock, InlineBlock, Code, Tag, Rule, Interpolation, List, Quote, Item, Table, Cell, Math, Definition, IndentedCode, Attribute,
+  Blank, TextBlock, InlineBlock, Code, Tag, Rule, Interpolation, List, Quote, Item, Table, Cell, Math, Definition, IndentedCode, Attribute, Region,
 }
 
 export function invalid(): never {
@@ -134,7 +134,10 @@ function quoteBody(source: string, words: Uint32Array, owner: number, base: numb
   return children.map(remap);
 }
 
-export function readGroup(source: string, words: Uint32Array, owner: number, base: number, options: BlockOptions) {
+export function readGroup(
+  source: string, words: Uint32Array, owner: number, base: number, options: BlockOptions, depth = 0,
+): { node: GreenNode; cursor: number } | undefined {
+  if (depth > 32 || depth * 2 + 3 > options.maxMarkdownDepth) return;
   const quote = words[owner] === Kind.Quote;
   const start = words[owner + 1];
   const end = words[owner + 2];
@@ -143,25 +146,41 @@ export function readGroup(source: string, words: Uint32Array, owner: number, bas
   let cursor = owner + RECORD_WORDS;
   let offset = start;
   const items: GreenNode[] = [];
-  for (let i = 0; i < count; i++, cursor += RECORD_WORDS) {
+  const marker = words[owner + 4];
+  const indent = marker - start;
+  const limit = cursor + count * RECORD_WORDS;
+  if (limit > words.length || marker > end) invalid();
+  while (cursor < limit) {
     const lineEnd = words[cursor + 2];
-    const next = words[cursor + 3];
+    let next = words[cursor + 3];
     const from = words[cursor + 4];
     const to = words[cursor + 5];
     const task = words[cursor + 6];
-    if (words[cursor] !== Kind.Item || words[cursor + 1] !== offset || lineEnd > end || next < lineEnd
+    if (words[cursor] !== Kind.Item || words[cursor + 1] !== offset + indent || lineEnd > end || next < lineEnd
       || from <= offset || to <= from || to > lineEnd || (quote ? task < 1 || task > 32 || task !== words[owner + RECORD_WORDS + 6] : task > 2)) invalid();
+    cursor += RECORD_WORDS;
     if (!quote) {
       const value = source.slice(from, to);
       const parsed = parseInline(value, 0, value.length, options);
       if (!parsed) return;
-      items.push({ type: 'listItem', from: offset - base, to: lineEnd - base, checked: task ? task === 2 : null,
-        children: [{ type: 'paragraph', from: from - base, to: lineEnd - base, children: shiftNodes(parsed, from - base) }] });
+      const children: GreenNode[] = [
+        { type: 'paragraph', from: from - base, to: lineEnd - base, children: shiftNodes(parsed, from - base) },
+      ];
+      if (cursor < limit && words[cursor] === Kind.List) {
+        if (words[cursor + 1] !== next || words[cursor + 2] > end) invalid();
+        const child = readGroup(source, words, cursor, base, options, depth + 1);
+        if (!child) return;
+        next = words[cursor + 3];
+        children.push(child.node);
+        cursor = child.cursor;
+      }
+      items.push({ type: 'listItem', from: offset + indent - base, to: children.at(-1)!.to,
+        checked: task ? task === 2 : null, children });
     }
     offset = next;
   }
-  if (offset !== words[owner + 3]) invalid();
-  const from = start - base;
+  if (cursor !== limit || offset !== words[owner + 3]) invalid();
+  const from = marker - base;
   const to = end - base;
   let node: GreenNode;
   if (quote) {
@@ -181,7 +200,7 @@ export function readGroup(source: string, words: Uint32Array, owner: number, bas
       node = { type: 'blockquote', from: prefixes[i], to, children: [node] };
     }
   } else {
-    const number = Number.parseInt(source.slice(start, start + 10), 10);
+    const number = Number.parseInt(source.slice(marker, marker + 10), 10);
     const ordered = Number.isFinite(number);
     node = { type: 'list', from, to, ordered, start: ordered ? number : null, children: items };
   }

@@ -5,7 +5,7 @@ import { SourceContext, type LexicalIndex } from '../../../local/source/source-c
 import { SharedCompileSession } from '../../core/session/compile-session';
 import { compileRevision, type CompilerFrontend, type InitialParser } from '../../core/session/compiler';
 import { advancePresentation, editPresentation } from './live-edit';
-import { projectRevision } from './project';
+import { projectRevision, type RegionProjection } from './project';
 import type { compileSdkOneShot } from './sdk-one-shot';
 import { WasmParser, type Fallback } from './wasm';
 
@@ -31,10 +31,11 @@ class IndexedDocumentSession extends LocalParseSession {
 /** Wasm-assisted session. The host can share a compiled module across documents. */
 export class CompilerV3Session extends SharedCompileSession {
   private presentationEdits = 0;
-  private route: 'js' | 'rust-blocks' | 'rust-index' | 'presentation' = 'js';
+  private route: 'js' | 'rust-blocks' | 'rust-hybrid' | 'rust-index' | 'presentation' = 'js';
 
   override compileShared(...args: Parameters<SharedCompileSession['compileShared']>) {
     this.route = 'js';
+    this.regions = [];
     return super.compileShared(...args);
   }
 
@@ -56,6 +57,7 @@ export class CompilerV3Session extends SharedCompileSession {
   private parser?: WasmParser;
   private accepted = 0;
   private indexed = 0;
+  private regions: RegionProjection['regions'] = [];
   private readonly fallbacks: Record<Fallback, number> = { context: 0, fence: 0, capacity: 0, projection: 0 };
 
   constructor(module: WebAssembly.Module, private readonly single?: typeof compileSdkOneShot) {
@@ -69,10 +71,12 @@ export class CompilerV3Session extends SharedCompileSession {
       accepted: this.accepted, indexed: this.indexed, presentationEdits: this.presentationEdits,
       reusedRecords: this.parser?.reusedRecords ?? 0, transferredCodeUnits: this.parser?.transferredCodeUnits ?? 0,
       fallbacks: { ...this.fallbacks },
+      fallbackRegions: this.regions.map(region => ({ ...region })),
+      fallbackCodeUnits: this.regions.reduce((sum, region) => sum + region.end - region.start, 0),
     };
   }
 
-  private readonly initial: InitialParser = (source, options, singlePass) => {
+  private readonly initial: InitialParser = (source, options, singlePass, parseRegion) => {
     const stages = this.parserTimings;
     const start = stages ? performance.now() : 0;
     let records = this.parser!.parse(source, stages);
@@ -95,7 +99,8 @@ export class CompilerV3Session extends SharedCompileSession {
         if (typeof records === 'string') return;
       }
     }
-    const revision = projectRevision(source, options, records);
+    const hybrid: RegionProjection = { parse: parseRegion, regions: [] };
+    const revision = projectRevision(source, options, records, false, undefined, hybrid);
     if (stages) stages.projectionMs = performance.now() - scanned;
     if (!revision) {
       this.fallbacks.projection++;
@@ -107,12 +112,14 @@ export class CompilerV3Session extends SharedCompileSession {
       return 'nodes' in revision ? undefined : revision;
     }
     this.accepted++;
-    this.route = 'rust-blocks';
+    this.regions = hybrid.regions;
+    this.route = this.regions.length ? 'rust-hybrid' : 'rust-blocks';
     return revision;
   };
 
   private readonly index = (text: string) => {
     this.indexed++;
+    this.regions = [];
     this.route = 'rust-index';
     return this.parser!.index(text, this.parserTimings);
   };
@@ -132,6 +139,7 @@ export class CompilerV3Session extends SharedCompileSession {
 
   override clear(): void {
     super.clear();
+    this.regions = [];
     this.route = 'js';
     this.parser?.clear();
   }

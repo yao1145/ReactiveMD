@@ -30,7 +30,7 @@ async function publicRoot() {
   if (process.env.RMD_VERIFY_DISPATCH === '1') return import('reactive-md');
 }
 const sdk = await publicRoot();
-const routes = { 'rust-blocks': 0, 'rust-index': 0, js: 0 };
+const routes = { 'rust-blocks': 0, 'rust-hybrid': 0, 'rust-index': 0, js: 0 };
 
 // Check the binary protocol before projecting through either compiler. Each
 // edit starts with a real arena and must reproduce every word of a fresh one.
@@ -51,7 +51,7 @@ function checkArenaEdits() {
   }
   let edits = 0, reused = 0;
   const blocks = ['# Title', 'Text {{ value }}', '<panel title="Test">', control, '</panel>',
-    '- a\n- b', '> quote', '| a | b |\n|---|---|\n| 1 | 2 |', '    code', 'Next',
+    '- a\n  - child\n- b', '> quote\n>> nested', '- x\n\n  more\n\n- y', '| a | b |\n|---|---|\n| 1 | 2 |', '    code', 'Next',
     fence + 'js\nx\n' + fence, '[ref]: /link', '## Last', 'End'];
   for (const newline of ['\n', '\r\n']) {
     const source = blocks.join('\n\n').replaceAll('\n', newline);
@@ -671,6 +671,28 @@ function checkEdits(changes, options, phase = 'final') {
 }
 
 for (const newline of ['\n', '\r\n']) {
+  const wrap = block => ['# Title 🎯', '', block, '', 'After'].join('\n').replaceAll('\n', newline);
+  const nested = wrap('- first\n  1. [x] task\n     - child\n  2. next\n- last');
+  await compare(nested, 'accepted');
+  assert.equal(session.stats.route, 'rust-blocks');
+  const loose = '- item\n\n  next paragraph\n\n- last';
+  const quote = '> simple\n>> nested';
+  const hybrid = wrap(loose + '\n\n' + quote);
+  await compare(hybrid, 'accepted');
+  assert.equal(session.stats.route, 'rust-hybrid');
+  const regions = session.backendStats.fallbackRegions;
+  assert.deepEqual(regions.map(r => r.reason), ['list', 'quote']);
+  assert.deepEqual(regions.map(r => hybrid.slice(r.start, r.end)), [loose, quote].map(t => t.replaceAll('\n', newline)));
+  assert.equal(session.backendStats.fallbackCodeUnits, regions.reduce((n, r) => n + r.end - r.start, 0));
+  for (const block of ['  - c\n\n- end', '- a\n  2. continuation', '| a | b |\n| --- | --- |\n| x |', 'a | b\n--- | ---\nx | y',
+    '  indented', '- a\n\n  {{ 1 + 2 }}', '- a\n\n  {{ missing }}']) {
+    await compare(wrap(block), 'accepted');
+    assert.equal(session.stats.route, 'rust-hybrid');
+  }
+  await compare([control, '- a', '', '    {{ count }}', '', 'After'].join(newline));
+  await compare(wrap('- [a][ref]\n\n  next\n\n[ref]: /url'));
+  await compare(wrap('- a\n\n  next'), undefined, { strict: false });
+  checkEdits([nested, nested.replace('child', 'leaf 🎮'), hybrid, hybrid.replace('next', 'new'), nested]);
   const prefix = '    code' + newline.repeat(2);
   await compare(prefix + '2. x', 'context');
   await compare('    x' + newline + '2) x', 'context');

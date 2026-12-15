@@ -47,7 +47,7 @@ export class WasmParser {
 
   constructor(module: WebAssembly.Module) {
     const api = new WebAssembly.Instance(module).exports as ParserExports;
-    if (!(api.memory instanceof WebAssembly.Memory) || api.abi_version?.() !== 7
+    if (!(api.memory instanceof WebAssembly.Memory) || api.abi_version?.() !== 8
       || api.record_size?.() !== RECORD_WORDS * Uint32Array.BYTES_PER_ELEMENT
       || typeof api.prepare_source !== 'function' || typeof api.parse_document !== 'function'
       || typeof api.prepare_edit !== 'function' || typeof api.parse_edit !== 'function'

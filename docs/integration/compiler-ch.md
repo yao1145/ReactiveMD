@@ -48,6 +48,8 @@ try {
 
 ## 增量会话与源码扫描
 
+启用 `includeAuthorAnalysis` 后，可向 `LocalCompileScheduler` 传入 `onPreview`。支持分阶段响应的 Worker 会先返回成功的最终文档，再单独发送作者分析。预览只用于当前修订，完整结果仍由 `onResult` 交付一次。流式输入、旧版 Worker 和主线程回退直接交付完整结果。
+
 聊天式宿主常驻一份文档并自行绘制标记，可用两个窄入口。`reactive-md/compiler` 与 `reactive-md/compiler/standard` 的单次编译契约保持不变。
 
 ### `reactive-md/compiler/session`

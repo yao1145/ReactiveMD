@@ -35,6 +35,8 @@ The minimal entry keeps CommonMark, RMD structure, expressions, bindings and bud
 
 ## Incremental sessions and source scanning
 
+With `includeAuthorAnalysis` enabled, pass `onPreview` to `LocalCompileScheduler` to receive a successful final document before a compatible Worker sends its author analysis. Use the preview only for the current revision. The scheduler delivers the complete outcome once through `onResult`. Streaming, older Workers and main-thread fallback deliver the complete outcome directly.
+
 Two narrow subpaths serve chat-style hosts that keep one document open and draw their own markers. `reactive-md/compiler` and `reactive-md/compiler/standard` keep their one-shot contracts unchanged.
 
 ### `reactive-md/compiler/session`

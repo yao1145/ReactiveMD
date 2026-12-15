@@ -51,7 +51,22 @@ function proseSnapshot(source: string, words: Uint32Array): ParsedLocal | undefi
   return { nodes, syntaxNodes: id, diagnostics: [], hasSemanticNodes: false };
 }
 
-export function projectRevision(source: string, options: BlockOptions, words: Uint32Array, staticOnly = false, cold?: ColdSyntaxFacts): SyntaxRevision | ParsedLocal | undefined {
+export interface RegionProjection {
+  parse(text: string): ParsedLocal;
+  regions: { start: number; end: number; reason: string }[];
+}
+
+// Region-local IDs cannot escape into a document. Rebase positions into
+// the containing checkpoint and let lowerSyntax allocate IDs in source order.
+function regionNode({ id: _id, range, children, ...fields }: LocalNode, offset: number): GreenNode {
+  return { ...fields, from: range.start + offset, to: range.end + offset,
+    ...(children && { children: children.map(child => regionNode(child, offset)) }) };
+}
+
+// The Wasm RegionReason discriminants occupy slots 1 through 4.
+const reasons = ['', 'list', 'quote', 'table', 'indent'] as const;
+
+export function projectRevision(source: string, options: BlockOptions, words: Uint32Array, staticOnly = false, cold?: ColdSyntaxFacts, hybrid?: RegionProjection): SyntaxRevision | ParsedLocal | undefined {
   if (staticOnly) {
     const prose = proseSnapshot(source, words);
     if (prose) return prose;
@@ -76,6 +91,21 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
   let offset = 0;
   let cursor = 0;
   let previousKind = Kind.Blank;
+
+  function fragment(start: number, end: number, reason: string): GreenNode | undefined {
+    if (!hybrid || !reason) return;
+    const text = source.slice(start, end);
+    if (text.includes('<') || text.includes('[^') || text.includes(']:')
+      || hasDocumentReferences && text.includes('[')) return;
+    // A preceding component can make a four-space continuation literal
+    // code during document-wide shielding of math and interpolations.
+    if (/^(?: {4}|[ \t]*\t)/m.test(text) && /\{\{|\$|\\\(/.test(text)) return;
+    const parsed = hybrid.parse(text);
+    if (parsed.diagnostics.length || parsed.nodes.length !== 1 || parsed.nodes[0].type === 'code' || parsed.hasAuthorOrDeclarations
+      || parsed.versionDeclaration || parsed.themeRange || parsed.checkpointFacts?.hasLegacyFence) return;
+    hybrid.regions.push({ start, end, reason });
+    return regionNode(parsed.nodes[0], start - base);
+  }
 
   function interpolated(start: number, end: number): GreenNode[] {
     const children: GreenNode[] = [];
@@ -163,7 +193,12 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
           const text = source.slice(start, end);
           const parsed = parseInline(text, bodyStart - start, bodyEnd - start, inline)
             ?? (bodyStart === start && bodyEnd === end && text.includes('<') ? inlineComponents(text, inline) : undefined);
-          if (!parsed) return;
+          if (!parsed) {
+            const local = fragment(start, end, 'inline');
+            if (!local) return;
+            node = local;
+            break;
+          }
           children = from ? shiftFresh(parsed, from) : parsed;
         }
         if (!argument && !children.length) return;
@@ -171,12 +206,25 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
           : { type: 'paragraph', from, to, children };
         break;
       }
+      case Kind.Region: {
+        const local = fragment(start, end, reasons[argument]);
+        if (!local) return;
+        node = local;
+        break;
+      }
       case Kind.List:
       case Kind.Quote:
       case Kind.Table: {
-        const read = kind === Kind.Table ? readTable : readGroup;
-        const group = read(source, words, cursor - RECORD_WORDS, base, inline, !!cold);
-        if (!group) return;
+        const group = kind === Kind.Table
+          ? readTable(source, words, cursor - RECORD_WORDS, base, inline, !!cold)
+          : readGroup(source, words, cursor - RECORD_WORDS, base, inline);
+        if (!group) {
+          const local = fragment(start, end, kind === Kind.List ? 'list' : kind === Kind.Quote ? 'quote' : 'table');
+          if (!local) return;
+          node = local;
+          while (cursor < words.length && words[cursor + 1] < next) cursor += RECORD_WORDS;
+          break;
+        }
         node = group.node;
         cursor = group.cursor;
         break;

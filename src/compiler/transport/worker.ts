@@ -48,6 +48,7 @@ export interface LocalCompileRequest {
   flatResults?: typeof FLAT_COMPILED_DATA_PROTOCOL;
   /** Return authoring data from the same compiled document. Off by default. */
   includeAuthorAnalysis?: boolean;
+  previewFirst?: boolean;
   id: number;
   source: string;
   /**
@@ -82,6 +83,7 @@ export interface LocalCompilePatchRequest {
   requestId?: number;
   sourceRevision?: number;
   includeAuthorAnalysis?: boolean;
+  previewFirst?: boolean;
   id: number;
   protocol: LocalCompileProtocol;
   /** Revision of the complete source this edit applies to. */
@@ -153,6 +155,7 @@ export interface LocalCompilePatchResponse {
   requestId?: number;
   sourceRevision?: number;
   analysis?: AuthorAnalysis;
+  analysisPending?: true;
   id: number;
   ok: true;
   protocol: LocalCompileProtocol;
@@ -185,6 +188,7 @@ export type LocalCompileResponse =
       revision?: number;
       metrics?: LocalCompileWorkerMetrics;
       analysis?: AuthorAnalysis;
+      analysisPending?: true;
     }
   | {
       id: number;
@@ -258,6 +262,8 @@ export interface LocalCompileSchedulerOptions extends CompilerSelection {
    * an explicit source phase is passed as the third argument.
    */
   fallbackCompile?(source: string, options?: LocalCompileOptions, sourcePhase?: LocalSourcePhase): LocalCompileResult;
+  /** Opt into early preview delivery. onResult still receives the completed job once. */
+  onPreview?(outcome: LocalCompileOutcome): void;
   onResult(outcome: LocalCompileOutcome): void;
   onPendingChange?(pending: boolean): void;
   onModeChange?(mode: LocalCompileMode, detail?: string): void;
@@ -307,7 +313,19 @@ export interface LocalCompileEditHint {
   edit: LocalSourceEdit;
 }
 
+export interface AnalysisFrame {
+  kind: 'author-analysis';
+  id: number;
+  documentId?: string;
+  traceId?: string;
+  sourceRevision?: number;
+  revision: number;
+  analysis: AuthorAnalysis;
+  analysisMs: number;
+}
+
 interface InFlightJob {
+  preview?: LocalCompileOutcome;
   id: number;
   job: CompileJob;
   startedAt: number;
@@ -761,7 +779,10 @@ export class LocalCompileScheduler {
       this.finishRun();
       return;
     }
-    if (job.includeAuthorAnalysis) request.includeAuthorAnalysis = true;
+    if (job.includeAuthorAnalysis) {
+      request.includeAuthorAnalysis = true;
+      if (this.options.onPreview && job.sourcePhase === 'final') request.previewFirst = true;
+    }
     try {
       worker.postMessage(request);
     } catch (error) {
@@ -881,14 +902,29 @@ export class LocalCompileScheduler {
     return job.sourceRevision <= this.cancelledThroughSourceRevision;
   }
 
-  private receive(wireResponse: LocalCompileWorkerResponse): void {
+  private receive(wireResponse: LocalCompileWorkerResponse | AnalysisFrame): void {
     if (this.disposed) return;
     const inFlight = this.inFlight;
     if (!wireResponse) return;
+    if (typeof wireResponse !== 'object') return;
+    if ('kind' in wireResponse) {
+      if (wireResponse.kind !== 'author-analysis' || !inFlight?.preview || wireResponse.id !== inFlight.id
+        || wireResponse.documentId !== inFlight.job.documentId || wireResponse.revision !== inFlight.revision
+        || wireResponse.traceId !== inFlight.traceId || wireResponse.sourceRevision !== inFlight.sourceRevision) return;
+      const { preview, job } = inFlight;
+      this.releaseFlight();
+      if (this.isCurrentJob(job)) {
+        const analysis = validAnalysis(wireResponse.analysis, job.source, job.options)
+          ? wireResponse.analysis : undefined;
+        const metrics = preview.metrics!;
+        this.deliver(job, { ...preview, analysis, metrics: { ...metrics,
+          worker: { ...metrics.worker, analysisMs: safeDuration(wireResponse.analysisMs) } } });
+      }
+      this.finishRun();
+      return;
+    }
     if (inFlight && wireResponse.id === inFlight.id && this.isCancelled(inFlight.job)) {
-      if (this.timeout !== null) clearTimeout(this.timeout);
-      this.timeout = null;
-      this.inFlight = null;
+      this.releaseFlight();
       this.finishRun();
       return;
     }
@@ -910,8 +946,10 @@ export class LocalCompileScheduler {
       }
       return;
     }
-    if (this.timeout !== null) clearTimeout(this.timeout);
-    this.timeout = null;
+    if (inFlight.preview) {
+      if (!wireResponse.ok) this.handleWorkerFailure(wireResponse.message);
+      return;
+    }
     let response:LocalCompileResponse|LocalCompilePatchResponse;
     let flatApplyMs=0;
     if(wireResponse.ok&&'flatResult'in wireResponse){
@@ -922,7 +960,6 @@ export class LocalCompileScheduler {
         ?{...wireResponse,result:decoded}
         :{id:wireResponse.id,ok:false,retryFull:true,message:'Invalid flat compile result'};
     }else response=wireResponse;
-    this.inFlight = null;
     const job = inFlight.job;
     const receivedAt = now();
     const roundTripMs = safeDuration(receivedAt - inFlight.startedAt);
@@ -990,6 +1027,10 @@ export class LocalCompileScheduler {
 
     const queued = this.queued;
     const superseded = queued !== null && !sameJob(queued, job);
+    const previewFirst = response.ok && response.analysisPending === true && result?.ok && !superseded
+      && job.includeAuthorAnalysis && this.options.onPreview && revision === inFlight.revision
+      && response.protocol === LOCAL_RESULT_PATCH_PROTOCOL && job.sourcePhase === 'final';
+    if (!previewFirst) this.releaseFlight();
     if (this.options.observer?.onTrace) {
       if (failure !== null) {
         this.traceWorker(inFlight, 'worker-error', { durationMs: roundTripMs, queueMs, status: 'failed', code: 'local.worker.compile' });
@@ -1002,6 +1043,7 @@ export class LocalCompileScheduler {
     }
     if (this.disposed) return;
     if (this.isCancelled(job)) {
+      if (this.inFlight === inFlight) this.releaseFlight();
       this.finishRun();
       return;
     }
@@ -1019,7 +1061,7 @@ export class LocalCompileScheduler {
 
     if (result !== null) {
       if (!superseded) {
-        this.deliver(job, {
+        const outcome: LocalCompileOutcome = {
           source: job.source,
           result,
           duration: safeDuration(response.ok ? response.duration : 0),
@@ -1034,7 +1076,16 @@ export class LocalCompileScheduler {
             ...(response.ok && response.metrics ? { worker: response.metrics } : {}),
           },
           ...(revision === undefined ? {} : { revision }),
-        });
+        };
+        if (previewFirst) {
+          inFlight.preview = outcome;
+          if (this.isCurrentJob(job)) {
+            this.options.onPreview!({ ...outcome, documentId: job.documentId,
+              result: this.options.shareResults ? result : cloneLocalCompileResult(result) });
+          }
+          return;
+        }
+        this.deliver(job, outcome);
       }
       this.finishRun();
       return;
@@ -1197,6 +1248,12 @@ export class LocalCompileScheduler {
   private resetProtocol(): void {
     this.baseline = null;
     this.patchState = 'unknown';
+  }
+
+  private releaseFlight(): void {
+    if (this.timeout !== null) clearTimeout(this.timeout);
+    this.timeout = null;
+    this.inFlight = null;
   }
 
   private finishRun(): void {

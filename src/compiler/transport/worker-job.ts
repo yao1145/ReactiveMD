@@ -1,6 +1,7 @@
 import type { LocalCompileOptions, LocalCompileResult } from '../../local/types';
 import { declaresExpressions, declarationOptions, readDocumentExpressionOption } from '../../sdk/document-expressions';
-import { analyzeLocalSource, type AuthorAnalysis } from '../../local/source/authoring';
+import { macroSyntax } from '../core/syntax/authored-syntax';
+import { analyzeAuthoredSource, analyzeLocalSource, type AuthorAnalysis } from '../../local/source/authoring';
 import { MAX_LOCAL_HOST_COMPONENTS, MAX_LOCAL_HOST_ENUM_VALUES } from '../../contracts/limits';
 import { LOCAL_HTML_FLAGS, localCompileOptionsKey } from '../../assemblies/default-options';
 import { snapshotLocalConfig } from '../../assemblies/default-config';
@@ -54,7 +55,14 @@ export function analyzeResult(source: string, options: LocalCompileOptions | und
   if (!result.ok && result.diagnostics.some(d=>d.code.startsWith('local.budget') || d.code.startsWith('local.options.'))) return empty;
   // A temporarily unknown binding must not blank the whole editor. Recover
   // syntax on this worker with the same limits, without another semantic compile.
-  try { return analyzeLocalSource(source, options, { ...(result.ok ? {document:result.document} : {}), diagnostics: false }); }
+  try {
+    const document = result.ok ? result.document : undefined;
+    const settings = { document, diagnostics: false };
+    const syntax = document?.source === source ? macroSyntax(document) : undefined;
+    return syntax
+      ? analyzeAuthoredSource(source, options, settings, syntax)
+      : analyzeLocalSource(source, options, settings);
+  }
   catch { return { tokens: [], bindings: [], diagnostics: [] }; }
 }
 

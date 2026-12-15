@@ -21,6 +21,7 @@ import type { LocalCompileOptions, LocalCompileResult, LocalNode, LocalSourcePha
 import { DocumentContextRequired, type BlockOptions } from '../syntax/block-parser';
 import { parseRevision, unchangedWork, type SourceEdit, type SyntaxRevision, type SyntaxWork } from '../incremental/revision';
 import { isFlatControlSnapshot, publishFlatControls } from '../incremental/control-label';
+import { retainMacroSyntax } from '../syntax/authored-syntax';
 import { parseDocumentSyntax, type ParsedLocal } from '../syntax/document-parser';
 import { DocumentNodePublisher, editDocumentSyntax, editDocumentBlock, preserveDocumentPublication, retainPresentationEdit } from '../incremental/document-edit';
 import { editNestedControlLabel, nestedNumericControls } from '../incremental/nested-control-label';
@@ -126,7 +127,7 @@ export interface SinglePassPublication {
 }
 
 export type InitialParser = (
-  source: string, options: BlockOptions, singlePass?: SinglePassDefaults,
+  source: string, options: BlockOptions, singlePass: SinglePassDefaults | undefined, parseRegion: (text: string) => ParsedLocal,
 ) => SyntaxRevision | ParsedLocal | SinglePassPublication | undefined;
 
 /** Frontends own parser construction. Both use the same edit and publication pipeline. */
@@ -320,6 +321,7 @@ function createSession(
         ...(semanticTasks && { semanticTasks }),
         ...(profile && recovered ? { documentTimings: recovered.timings } : {}) },
     };
+    if (shared && !recovered && parsed && published.ok) retainMacroSyntax(published.document, parsed);
     if (patch && recovered?.attempts === 1 && parsed === patch.parsed) {
       if (!parsed.diagnostics.length && !published.transientDiagnostics?.length) documentSyntax = { source: text, parsed };
       else documentEditWork = undefined;
@@ -384,7 +386,7 @@ function createSession(
         // checkpoints instead of rebuilding the entire Markdown tree in JS.
         const singlePass = !retain && input === undefined && !mark ? checked : undefined;
         const candidate = projection && canProjectDocument && checked.strict && !previous
-          ? projection.initial(source.toString(), blockOptions, singlePass) : undefined;
+          ? projection.initial(source.toString(), blockOptions, singlePass, text => parseDocumentSyntax(text, checked)) : undefined;
         if (candidate && 'publication' in candidate) {
           if (!singlePass || candidate.syntaxNodes > checked.maxSyntaxNodes) return compileDocument(profile);
           const text = source.toString();
@@ -406,6 +408,11 @@ function createSession(
       if (error instanceof DocumentContextRequired) {
         const patch = previous && bridgeCheckpoint(previous, original, edit, profile, publication);
         if (patch) return patch;
+        // A JS checkpoint can reject a nested container that the Wasm arena
+        // can still reparse locally. Retry once without the JS checkpoint.
+        if (previous && projection && canProjectDocument && checked.strict) {
+          return run(undefined, undefined, undefined, undefined, undefined, profile);
+        }
         return compileDocument(profile);
       }
       throw error;
@@ -558,6 +565,7 @@ function createSession(
       ? (documentPublisher ??= new DocumentNodePublisher()).publish(result)
       : plainCompiledData(result);
     if (shared && published.ok) {
+      retainMacroSyntax(published.document, patch.parsed);
       preserveDocumentPublication(previousDocument?.ok ? previousDocument.document : undefined,
         published.document, edit, edit.inserted - (edit.to - edit.from));
     }

@@ -29,6 +29,7 @@ enum Kind {
     Definition = 13,
     IndentedCode = 14,
     Attribute = 15,
+    Region = 16,
 }
 
 pub enum Fallback {
@@ -267,7 +268,12 @@ fn line_group(
     records: &mut Vec<Record>,
     first: Line,
     marker: u16,
+    indent: usize,
+    depth: usize,
 ) -> Result<usize> {
+    if depth > 32 {
+        return Err(Fallback::Context);
+    }
     let quote = marker == 62;
     let mut quote_depth = 0;
     let mut line = first;
@@ -277,8 +283,9 @@ fn line_group(
         first.record(if quote { Kind::Quote } else { Kind::List }),
     )?;
     loop {
-        let text = &source[line.start..line.end];
+        let text = &source[line.start + indent..line.end];
         let mut body;
+        let mut child_indent = 0;
         let mut checked = 0;
         if quote {
             body = line.start;
@@ -301,7 +308,8 @@ fn line_group(
             if text.get(width) != Some(&32) {
                 return Err(Fallback::Context);
             }
-            body = line.start + width + 1;
+            child_indent = indent + width + 1;
+            body = line.start + child_indent;
             let value = &source[body..line.end];
             if let [91, ch @ (32 | 88 | 120), 93, 32, ..] = value {
                 checked = if *ch == 32 { 1 } else { 2 };
@@ -322,7 +330,7 @@ fn line_group(
         let mut part = line.record(Kind::Item);
         part.body_start = body as u32;
         // An unindented continuation belongs to the open item's paragraph.
-        while !quote && line.next < source.len() {
+        while !quote && indent == 0 && line.next < source.len() {
             let next = Line::read(source, line.next);
             let tail = &source[next.start..next.end];
             if tail.is_empty() || contextual(tail) || rule(tail) || heading(tail) > 0
@@ -335,7 +343,26 @@ fn line_group(
         }
         part.body_end = trim_end(source, body, line.end) as u32;
         part.argument = checked;
+        part.start += indent as u32;
         push(records, part)?;
+        // Nested groups follow their parent paragraph in preorder. Only the
+        // outer group is a restart point for incremental scans.
+        if !quote && line.next < source.len() {
+            let child = Line::read(source, line.next);
+            let tail = &source[child.start..child.end];
+            if run(tail, 32) == child_indent {
+                let content = &tail[child_indent..];
+                if let Some((width, style)) = item_marker(content) {
+                    // Only an ordered list starting at one interrupts a paragraph.
+                    if rule(content) || width > 1 && &content[..width - 1] != [49] {
+                        return Err(Fallback::Context);
+                    }
+                    let nested = records.len();
+                    line.next = line_group(source, records, child, style, child_indent, depth + 1)?;
+                    line.end = records[nested].end as usize;
+                }
+            }
+        }
         if line.next == source.len() {
             break;
         }
@@ -365,21 +392,73 @@ fn line_group(
             }
             break;
         }
+        if indent > 0 && run(tail, 32) < indent {
+            break;
+        }
+        let tail = &tail[indent..];
         if rule(tail) || heading(tail) > 0 || tail[0] == 60 {
+            if indent > 0 {
+                return Err(Fallback::Context);
+            }
             break;
         }
         if !same(tail) {
-            if item_marker(tail).is_some() || tail[0] == 62 {
+            if indent == 0 && (item_marker(tail).is_some() || tail[0] == 62) {
                 break;
             }
             return Err(Fallback::Context);
         }
         line = next;
     }
+    records[owner].body_start += indent as u32;
     records[owner].end = line.end as u32;
     records[owner].next = line.next as u32;
     records[owner].argument = (records.len() - owner - 1) as u32;
     Ok(line.next)
+}
+
+#[derive(Clone, Copy)]
+#[repr(u32)]
+enum RegionReason {
+    List = 1,
+    Quote = 2,
+    Table = 3,
+    Indent = 4,
+}
+
+// Bound a Markdown fragment at a blank run. Indented continuations
+// and subsequent items can belong to the same loose list. Reject syntax
+// whose interpretation can extend across this boundary.
+fn markdown_region(source: &[u16], first: Line, reason: RegionReason) -> Result<Record> {
+    let head = &source[first.start..first.end];
+    let marker = item_marker(&head[run(head, 32)..]).map(|(_, style)| style);
+    let mut last = first;
+    let mut at = first.start;
+    let mut gap = false;
+    while at < source.len() {
+        let line = Line::read(source, at);
+        let text = &source[at..line.end];
+        if text.iter().copied().all(space) {
+            gap = true;
+        } else {
+            if gap && !space(text[0])
+                && !item_marker(text).is_some_and(|(_, style)| Some(style) == marker)
+            {
+                break;
+            }
+            if text.contains(&60) || text.windows(3).any(|w| w == [96; 3] || w == [126; 3])
+                || text.windows(2).any(|w| w == [36, 36] || w == [92, 91] || w == [93, 58])
+            {
+                return Err(Fallback::Context);
+            }
+            last = line;
+            gap = false;
+        }
+        at = line.next;
+    }
+    let mut region = Line { start: first.start, ..last }.record(Kind::Region);
+    region.argument = reason as u32;
+    Ok(region)
 }
 
 fn table_row(
@@ -784,7 +863,7 @@ fn scan(
         push(records, Line { start: 0, end: 1, next: 1 }.record(Kind::Blank))?;
         offset = 1;
     }
-    while offset < source.len() {
+    'blocks: while offset < source.len() {
         if aligned(offset) { break; }
         checkpoints.starts.push(records.len());
         let mut line = Line::read(source, offset);
@@ -824,12 +903,26 @@ fn scan(
             push(records, code)?;
         } else if rule(text) {
             push(records, line.record(Kind::Rule))?;
-        } else if text[0] == 124 {
-            line.next = table(source, records, line)?;
-        } else if text[0] == 62 {
-            line.next = line_group(source, records, line, 62)?;
-        } else if let Some((_, marker)) = item_marker(text) {
-            line.next = line_group(source, records, line, marker)?;
+        } else if matches!(text[0], 124 | 62) || item_marker(text).is_some() {
+            let mark = records.len();
+            let (reason, result) = match text[0] {
+                124 => (RegionReason::Table, table(source, records, line)),
+                62 => (RegionReason::Quote, line_group(source, records, line, 62, 0, 0)),
+                _ => {
+                    let (_, marker) = item_marker(text).ok_or(Fallback::Context)?;
+                    (RegionReason::List, line_group(source, records, line, marker, 0, 0))
+                }
+            };
+            line.next = match result {
+                Err(Fallback::Context) => {
+                    records.truncate(mark);
+                    let region = markdown_region(source, line, reason)?;
+                    let next = region.next as usize;
+                    push(records, region)?;
+                    next
+                }
+                other => other?,
+            };
         } else if text.starts_with(&[36, 36]) || text.starts_with(&[92, 91]) {
             let math = display_math(source, line)?;
             line.next = math.next as usize;
@@ -849,6 +942,10 @@ fn scan(
                 end = trim_end(source, start, hashes);
             }
             text_block(source, records, line, start, end, depth)?;
+        } else if text[0] == 32 && !text.contains(&9) {
+            let region = markdown_region(source, line, RegionReason::Indent)?;
+            line.next = region.next as usize;
+            push(records, region)?;
         } else {
             if contextual(text) {
                 return Err(Fallback::Context);
@@ -880,6 +977,13 @@ fn scan(
                 if contextual(tail) || rule(tail) || tail[0] == 45
                     || pipe && (previous_pipe
                         || source[next.next..Line::read(source, next.next).end].contains(&124)) {
+                    if pipe && previous_pipe || tail[0] == 32 {
+                        let reason = if pipe && previous_pipe { RegionReason::Table } else { RegionReason::Indent };
+                        let region = markdown_region(source, Line::read(source, offset), reason)?;
+                        offset = region.next as usize;
+                        push(records, region)?;
+                        continue 'blocks;
+                    }
                     return Err(Fallback::Context);
                 }
                 previous_pipe = pipe;

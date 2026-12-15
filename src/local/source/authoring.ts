@@ -26,7 +26,7 @@ import { localLatexReferences } from '../evaluation/math/latex';
 import { LOCAL_HTML_NAMES } from '../../contracts/html-names';
 import { HTML_TABLE_NAMES } from '../html/html-table-names';
 import { htmlTagEnd } from '../html/html-policy';
-import { parseLocal } from '../parsing/parser';
+import { parseLocal, type ParsedLocal } from '../parsing/parser';
 import { authorFunctions, recordAuthorCall, type AuthorFunction } from './author-functions';
 import { LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2 } from '../../sdk/document-expressions';
 
@@ -415,6 +415,12 @@ function buildAnalysisData(source: string, nodes: LocalNode[], hostComponents: r
  */
 export function analyzeLocalSource(source: string, options?: LocalCompileOptions,
   settings: {document?: LocalDocument; diagnostics?: boolean} = {}): AuthorAnalysis {
+  return analyzeAuthoredSource(source, options, settings);
+}
+
+/** Internal Worker path. Only the compiler can supply a matching pre-expansion tree. */
+export function analyzeAuthoredSource(source: string, options: LocalCompileOptions | undefined,
+  settings: {document?: LocalDocument; diagnostics?: boolean}, authored?: ParsedLocal): AuthorAnalysis {
   if (typeof source !== 'string') {
     return { tokens: [], bindings: [], diagnostics: [] };
   }
@@ -423,7 +429,8 @@ export function analyzeLocalSource(source: string, options?: LocalCompileOptions
     return { tokens: [], bindings: [], diagnostics: settings.diagnostics === false ? [] : compileDiagnostics(source, options) };
   }
   const supplied = settings.document?.source === source ? settings.document : undefined;
-  const document = supplied && !supplied.versionDeclaration?.features?.includes('macros') ? supplied : parseLocal(source, options);
+  const document = authored ?? (supplied && !supplied.versionDeclaration?.features?.includes('macros')
+    ? supplied : parseLocal(source, options));
   const functions = check.documentExpressions && authorFunctions(check.documentExpressions);
   const data = buildAnalysisData(source, document.nodes, [...check.schemaByName.values()], document, functions);
   if (functions) {

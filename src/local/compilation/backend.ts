@@ -3,7 +3,7 @@ export type CompilerBackend = 'auto' | 'v2' | 'v3';
 export interface CompilerReport {
   /** Selected backend and the work done for this revision are distinct. */
   readonly backend: 'v2' | 'v3';
-  readonly route: 'rust-blocks' | 'rust-index' | 'js';
+  readonly route: 'rust-blocks' | 'rust-hybrid' | 'rust-index' | 'js';
   readonly fallbackReason?: 'wasm-load' | 'wasm-init' | 'wasm-session';
 }
 

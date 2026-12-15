@@ -33,6 +33,9 @@ import {
   type LocalCompileWorkerScope,
 } from '../src/compiler/transport/worker';
 
+import { analyzeLocalSource } from '../src/local/source/authoring';
+import * as parser from '../src/local/parsing/parser';
+
 function setup(options: { delay?: number; createWorker?: () => LocalCompileWorker; shareResults?: boolean } = {}) {
   const worker = new FakeWorker();
   const results: LocalCompileOutcome[] = [];
@@ -59,6 +62,96 @@ describe('LocalCompileScheduler', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each(['v2', 'v3'] as const)('publishes %s previews before macro spans without reparsing', backend => {
+    const source = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<macro name="seat-card" params="limit">',
+      'Seats {{ limit }}',
+      '</macro>',
+      '<use macro="seat-card" limit="{{ 8 }}">',
+    ].join('\n');
+    const worker = new FakeWorker();
+    const parse = vi.spyOn(parser, 'parseLocal');
+    const frames: LocalCompileWorkerResponse[] = [];
+    const scope: LocalCompileWorkerScope = {
+      onmessage: null,
+      postMessage(message) {
+        // V2 parses during compilation. Only count work after publication.
+        if (!frames.length) parse.mockClear();
+        frames.push(structuredClone(message));
+      },
+    };
+    const control = startLocalCompileWorker(scope, { backend });
+    const previews: LocalCompileOutcome[] = [];
+    const results: LocalCompileOutcome[] = [];
+    const scheduler = new LocalCompileScheduler({
+      createWorker: () => worker,
+      shareResults: true,
+      includeAuthorAnalysis: true,
+      onPreview: outcome => previews.push(outcome),
+      onResult: outcome => results.push(outcome),
+    });
+    try {
+      for (const [index, text] of [source, source.replace('Seats', 'Available seats')].entries()) {
+        const expected = analyzeLocalSource(text, undefined, { diagnostics: false });
+        expect(expected.macros).toHaveLength(1);
+        scheduler.schedule(text, undefined, undefined, undefined, { documentId: 'A', immediate: true });
+        scope.onmessage!({ data: worker.requests.at(-1)! });
+        expect(parse).not.toHaveBeenCalled();
+        expect(frames).toHaveLength(2);
+        worker.receive(frames.shift()!);
+        expect(previews).toHaveLength(index + 1);
+        expect(previews[index].analysis).toBeUndefined();
+        const analysis = frames.shift()!;
+        worker.receive({ ...analysis, documentId: 'B' });
+        expect(results).toHaveLength(index);
+        worker.receive(analysis);
+        worker.receive(analysis);
+        expect(results).toHaveLength(index + 1);
+        expect(results[index].result).toBe(previews[index].result);
+        expect(results[index].analysis).toStrictEqual(expected);
+      }
+    } finally {
+      vi.restoreAllMocks();
+      scheduler.dispose();
+      control.dispose();
+    }
+  });
+
+  it('retires an incomplete preview when switching documents', () => {
+    const worker = new FakeWorker();
+    const frames: LocalCompileWorkerResponse[] = [];
+    const scope: LocalCompileWorkerScope = {
+      onmessage: null,
+      postMessage(message) { frames.push(structuredClone(message)); },
+    };
+    const control = startLocalCompileWorker(scope);
+    const onResult = vi.fn();
+    const onPreview = vi.fn();
+    const scheduler = new LocalCompileScheduler({
+      createWorker: () => worker, includeAuthorAnalysis: true, onPreview, onResult,
+    });
+    try {
+      scheduler.schedule('First', undefined, undefined, undefined, { documentId: 'A', immediate: true });
+      scope.onmessage!({ data: worker.requests[0] });
+      worker.receive(frames.shift()!);
+      expect(onPreview).toHaveBeenCalledTimes(1);
+      scheduler.schedule('Second', undefined, undefined, undefined, { documentId: 'B', immediate: true });
+      const stale = frames.shift()!;
+      worker.receive(stale);
+      expect(onResult).not.toHaveBeenCalled();
+      scope.onmessage!({ data: worker.requests.at(-1)! });
+      worker.receive(frames.shift()!);
+      worker.receive(stale);
+      expect(onResult).not.toHaveBeenCalled();
+      worker.receive(frames.shift()!);
+      expect(onResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documentId: 'B', source: 'Second' }));
+    } finally {
+      scheduler.dispose();
+      control.dispose();
+    }
   });
 
   it('compiles and edits reactive documents when Worker is unavailable', () => {

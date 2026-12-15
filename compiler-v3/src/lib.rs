@@ -5,7 +5,7 @@ use parser::{parse, reparse, Checkpoints, Record};
 use std::cell::RefCell;
 
 const MAX_SOURCE: usize = 1_000_000;
-const ABI_VERSION: u32 = 7;
+const ABI_VERSION: u32 = 8;
 
 #[derive(Default)]
 struct Workspace {

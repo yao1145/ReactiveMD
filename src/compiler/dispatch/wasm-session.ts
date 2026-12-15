@@ -7,6 +7,9 @@ export interface CompilerV3Stats extends LocalIncrementalStats {
   readonly wasm?: {
     readonly accepted: number;
     readonly indexed: number;
+    /** Local Markdown reparses for this revision, in UTF-16 source coordinates. */
+    readonly fallbackRegions: readonly { readonly start: number; readonly end: number; readonly reason: string }[];
+    readonly fallbackCodeUnits: number;
     readonly presentationEdits: number;
     readonly reusedRecords: number;
     readonly transferredCodeUnits: number;

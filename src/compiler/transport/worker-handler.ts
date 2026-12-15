@@ -3,6 +3,7 @@ import { readLocalPrecompiled } from '../../precompiled';
 import { cacheAuthorAnalysis, translateAuthorAnalysis, compactProsePatch } from './author-translation';
 import type { AuthorAnalysis } from '../../local/source/authoring';
 import type {
+  AnalysisFrame,
   LocalCompileFlatResponse,
   LocalCompilePatchRequest,
   LocalCompilePatchResponse,
@@ -332,6 +333,39 @@ function startCompileContext(
     return candidate > lastRevision ? candidate : lastRevision + 1;
   };
 
+  // Only negotiated clients receive a second frame. Send the compiled
+  // graph once, then compute author data on the same Worker revision.
+  function publish(
+    request: LocalCompileRequest | LocalCompilePatchRequest,
+    response: Extract<LocalCompileResponse, { ok: true }> | LocalCompileFlatResponse | LocalCompilePatchResponse,
+    state: WorkerState,
+    analyze?: () => AuthorAnalysis,
+  ): void {
+    const split = analyze && request.previewFirst && state.result.ok && state.sourcePhase !== 'streaming'
+      && response.protocol === LOCAL_RESULT_PATCH_PROTOCOL && response.revision === request.revision;
+    if (split) {
+      target.postMessage({ ...response, analysisPending: true } as LocalCompileResponse);
+      if (disposed || current !== state) return;
+    }
+    if (analyze) {
+      const started = now();
+      const analysis = analyze();
+      const analysisMs = safeDuration(now() - started);
+      if (split) {
+        const frame: AnalysisFrame = {
+          kind: 'author-analysis', id: request.id, documentId: request.documentId,
+          traceId: request.traceId, sourceRevision: request.sourceRevision,
+          revision: state.revision, analysis, analysisMs,
+        };
+        target.postMessage(frame as unknown as LocalCompileResponse);
+        return;
+      }
+      response.analysis = analysis;
+      response.metrics = { ...response.metrics, analysisMs };
+    }
+    target.postMessage(response as LocalCompileResponse);
+  }
+
   const respondFull = (
     request: LocalCompileRequest | LocalCompilePatchRequest,
     revision: number,
@@ -377,20 +411,19 @@ function startCompileContext(
           };
       const declarations = state.options?.documentExpressionsV2 ?? state.options?.documentExpressions;
       if (declarations) response.documentExpressionKey = declarations.key;
-      if (includeAnalysis && response.ok) {
-        const started = now();
-        response.analysis = analyzeResult(state.source, state.options, state.result);
+      const analyze = includeAnalysis ? () => {
+        const analysis = analyzeResult(state.source, state.options, state.result);
         if (negotiated && metrics.backend === 'v3' && !metrics.fallbackReason && metrics.route !== 'precompiled'
           && !declarations && !state.deep && state.sourcePhase !== 'streaming') {
-          state.analysis = cacheAuthorAnalysis(state.result, response.analysis);
+          state.analysis = cacheAuthorAnalysis(state.result, analysis);
         }
-        response.metrics = { ...response.metrics, analysisMs: safeDuration(now() - started) };
-      }
+        return analysis;
+      } : undefined;
       if(state.deep&&state.flatResults&&response.ok){
         const {result,...header}=response;
         const flat:LocalCompileFlatResponse={...header,flatResult:encodeFlatCompiledData(result)};
-        target.postMessage(flat as unknown as LocalCompileResponse);
-      }else target.postMessage(response);
+        publish(request, flat, state, analyze);
+      } else publish(request, response, state, analyze);
       return true;
     } catch (error) {
       // The result itself may not be cloneable; report the failure instead.
@@ -649,15 +682,15 @@ function startCompileContext(
         };
         const eligible = metrics.backend === 'v3' && !metrics.fallbackReason && !declarations
           && state.documentId === patchRequest.documentId && state.optionsKey === patchRequest.optionsKey;
-        if (patchRequest.includeAuthorAnalysis === true) {
-          const started = now();
+        const next = current;
+        const analyze = patchRequest.includeAuthorAnalysis === true ? () => {
           const projected = eligible && state.analysis && metrics.route === 'presentation'
             ? translateAuthorAnalysis(state.analysis, baseResult, result, patch, edit)
             : undefined;
-          response.analysis = projected ?? analyzeResult(nextSource, state.options, result);
-          if (eligible) current.analysis = cacheAuthorAnalysis(result, response.analysis);
-          metrics.analysisMs = safeDuration(now() - started);
-        }
+          const analysis = projected ?? analyzeResult(nextSource, state.options, result);
+          if (eligible) next.analysis = cacheAuthorAnalysis(result, analysis);
+          return analysis;
+        } : undefined;
         if (eligible && metrics.route === 'presentation' && patchRequest.compactProse === true) {
           const compact = compactProsePatch(baseResult, result, patch, edit);
           if (compact) {
@@ -665,9 +698,7 @@ function startCompileContext(
             metrics.patchNodes = 1;
           }
         }
-        // Patch frames only reach a client that negotiated patch-v1, so this
-        // cast keeps the classic scope contract for every existing caller.
-        target.postMessage(response as unknown as LocalCompileResponse);
+        publish(patchRequest, response, next, analyze);
         schedulePreparation();
       } catch (error) {
       postFailure(target, patchRequest.id, `Could not return the compile result: ${messageOf(error)}`, patchRequest);
