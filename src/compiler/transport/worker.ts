@@ -101,6 +101,8 @@ export interface LocalCompilePatchRequest {
 export type LocalCompileWorkerRequest = LocalCompileRequest | LocalCompilePatchRequest;
 
 export interface LocalCompileWorkerMetrics {
+  syntaxFallback?: LocalIncrementalStats['syntaxFallback'];
+  fallbackCodeUnits?: number;
   backend?: 'v2' | 'v3';
   route?: LocalIncrementalStats['route'];
   fallbackReason?: string;

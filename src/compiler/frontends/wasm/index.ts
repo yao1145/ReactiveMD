@@ -31,11 +31,15 @@ class IndexedDocumentSession extends LocalParseSession {
 /** Wasm-assisted session. The host can share a compiled module across documents. */
 export class CompilerV3Session extends SharedCompileSession {
   private presentationEdits = 0;
+  private retainedBlocks = 0;
+  private latestFallback?: { reason: Fallback; offset: number };
   private route: 'js' | 'rust-blocks' | 'rust-hybrid' | 'rust-index' | 'presentation' = 'js';
 
   override compileShared(...args: Parameters<SharedCompileSession['compileShared']>) {
     this.route = 'js';
     this.regions = [];
+    this.retainedBlocks = 0;
+    this.latestFallback = undefined;
     return super.compileShared(...args);
   }
 
@@ -43,7 +47,10 @@ export class CompilerV3Session extends SharedCompileSession {
     const stats = super.stats;
     const route = stats.route === 'cached' || stats.mode === 'cached' ? 'cached'
       : this.route === 'js' && stats.mode === 'incremental' ? 'shared-edit' : this.route;
-    return { ...stats, backend: 'v3', route };
+    return { ...stats, backend: 'v3', route,
+      ...(this.latestFallback && { syntaxFallback: { ...this.latestFallback } }),
+      ...(this.regions.length && { fallbackCodeUnits: this.regions.reduce((sum, r) => sum + r.end - r.start, 0) }),
+    };
   }
   protected override editPresentation: typeof editPresentation = (...args) => {
     const patch = editPresentation(...args);
@@ -60,9 +67,9 @@ export class CompilerV3Session extends SharedCompileSession {
   private regions: RegionProjection['regions'] = [];
   private readonly fallbacks: Record<Fallback, number> = { context: 0, fence: 0, capacity: 0, projection: 0 };
 
-  constructor(module: WebAssembly.Module, private readonly single?: typeof compileSdkOneShot) {
+  constructor(module: WebAssembly.Module, private readonly single?: typeof compileSdkOneShot, scanned?: WasmParser) {
     super();
-    this.parser = new WasmParser(module);
+    this.parser = scanned ?? new WasmParser(module);
   }
 
   /** Counts accepted block revisions, shared grammar indexes and rejected candidates independently. */
@@ -70,13 +77,15 @@ export class CompilerV3Session extends SharedCompileSession {
     return {
       accepted: this.accepted, indexed: this.indexed, presentationEdits: this.presentationEdits,
       reusedRecords: this.parser?.reusedRecords ?? 0, transferredCodeUnits: this.parser?.transferredCodeUnits ?? 0,
+      retainedBlocks: this.retainedBlocks,
       fallbacks: { ...this.fallbacks },
+      ...(this.latestFallback && { latestFallback: { ...this.latestFallback } }),
       fallbackRegions: this.regions.map(region => ({ ...region })),
       fallbackCodeUnits: this.regions.reduce((sum, region) => sum + region.end - region.start, 0),
     };
   }
 
-  private readonly initial: InitialParser = (source, options, singlePass, parseRegion) => {
+  private readonly initial: InitialParser = (source, options, singlePass, parseRegion, maxParseWork) => {
     const stages = this.parserTimings;
     const start = stages ? performance.now() : 0;
     let records = this.parser!.parse(source, stages);
@@ -84,6 +93,7 @@ export class CompilerV3Session extends SharedCompileSession {
     if (stages) stages.scanMs = scanned - start - (stages.transferMs ?? 0);
     if (typeof records === 'string') {
       this.fallbacks[records]++;
+      this.latestFallback = { reason: records, offset: this.parser!.fallbackOffset };
       return;
     }
     if (singlePass && this.single) {
@@ -96,24 +106,37 @@ export class CompilerV3Session extends SharedCompileSession {
       // Planning may grow Wasm memory, invalidating its borrowed record view.
       if (source.length && !records.byteLength) {
         records = this.parser!.parse(source);
-        if (typeof records === 'string') return;
+        if (typeof records === 'string') {
+          this.fallbacks[records]++;
+          this.latestFallback = { reason: records, offset: this.parser!.fallbackOffset };
+          return;
+        }
       }
     }
-    const hybrid: RegionProjection = { parse: parseRegion, regions: [] };
+    const hybrid: RegionProjection = { parse: parseRegion, regions: [], maxParseWork, retainedBlocks: 0 };
     const revision = projectRevision(source, options, records, false, undefined, hybrid);
     if (stages) stages.projectionMs = performance.now() - scanned;
     if (!revision) {
       this.fallbacks.projection++;
+      this.latestFallback = { reason: 'projection', offset: hybrid.rejectedAt ?? 0 };
       return;
     }
     if ((revision.syntaxNodes ?? 0) > DEFAULT_MAX_LOCAL_SYNTAX_NODES) {
       this.fallbacks.capacity++;
+      this.latestFallback = { reason: 'capacity', offset: 0 };
       // Let the shared budget check enter document parsing directly.
       return 'nodes' in revision ? undefined : revision;
     }
-    this.accepted++;
     this.regions = hybrid.regions;
-    this.route = this.regions.length ? 'rust-hybrid' : 'rust-blocks';
+    this.retainedBlocks = hybrid.retainedBlocks;
+    if (this.regions.length && !this.retainedBlocks) {
+      // Wasm found boundaries but the shared parser supplied all syntax.
+      // Preserve the result and measure it without claiming Rust coverage.
+      this.route = 'js';
+    } else {
+      this.accepted++;
+      this.route = this.regions.length ? 'rust-hybrid' : 'rust-blocks';
+    }
     return revision;
   };
 
@@ -128,7 +151,9 @@ export class CompilerV3Session extends SharedCompileSession {
   compileSingle(source: string, options?: Parameters<typeof compileRevision>[2], mark?: (stage: string) => void) {
     const { result } = compileRevision(this.frontend, source, options, mark);
     const route: CompilerReport['route'] = this.route === 'presentation' ? 'js' : this.route;
-    return { result, route };
+    const { syntaxFallback, fallbackCodeUnits } = this.stats;
+    return { result, route, ...(syntaxFallback && { syntaxFallback }),
+      ...(fallbackCodeUnits !== undefined && { fallbackCodeUnits }) };
   }
 
   protected readonly frontend: CompilerFrontend = {
@@ -140,6 +165,8 @@ export class CompilerV3Session extends SharedCompileSession {
   override clear(): void {
     super.clear();
     this.regions = [];
+    this.retainedBlocks = 0;
+    this.latestFallback = undefined;
     this.route = 'js';
     this.parser?.clear();
   }

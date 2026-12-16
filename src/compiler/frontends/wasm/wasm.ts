@@ -26,6 +26,7 @@ interface ParserExports extends WebAssembly.Exports {
   prepare_edit(length: number): number;
   parse_edit(from: number, to: number): number;
   reused_records(): number;
+  fallback_offset(): number;
   parse_document(): number;
   records(): number;
   index_source(): number;
@@ -39,19 +40,22 @@ export class WasmParser {
   private readonly api: ParserExports;
   private loaded?: string;
   private parsed = false;
+  private lastCount?: number;
   // Presentation and table checkpoints can advance without consulting Wasm.
   // Retain one latest string and a bounded list of consecutive UTF-16 deltas.
   private pending?: { text: string; changes: { from: number; to: number; insert: string }[] };
   reusedRecords = 0;
+  fallbackOffset = 0;
   transferredCodeUnits = 0;
 
   constructor(module: WebAssembly.Module) {
     const api = new WebAssembly.Instance(module).exports as ParserExports;
-    if (!(api.memory instanceof WebAssembly.Memory) || api.abi_version?.() !== 8
+    if (!(api.memory instanceof WebAssembly.Memory) || api.abi_version?.() !== 9
       || api.record_size?.() !== RECORD_WORDS * Uint32Array.BYTES_PER_ELEMENT
       || typeof api.prepare_source !== 'function' || typeof api.parse_document !== 'function'
       || typeof api.prepare_edit !== 'function' || typeof api.parse_edit !== 'function'
       || typeof api.reused_records !== 'function'
+      || typeof api.fallback_offset !== 'function'
       || typeof api.records !== 'function' || typeof api.index_source !== 'function'
       || typeof api.prepare_forms !== 'function' || typeof api.plan_components !== 'function'
       || typeof api.component_ops !== 'function' || typeof api.lexical_index !== 'function') {
@@ -91,6 +95,7 @@ export class WasmParser {
     this.write(source, this.api.prepare_source(source.length), timings);
     this.loaded = source;
     this.parsed = false;
+    this.lastCount = undefined;
   }
 
   private write(source: string, address: number, timings?: Record<string, number>): void {
@@ -145,15 +150,22 @@ export class WasmParser {
   clear(): void {
     this.loaded = undefined;
     this.parsed = false;
+    this.lastCount = undefined;
     this.pending = undefined;
   }
 
   /** Borrowed until the next parse. Materialize the tree before returning to the caller. */
   parse(source: string, timings?: Record<string, number>): Uint32Array | Fallback {
+    this.fallbackOffset = 0;
     if (source.length > MAX_LOCAL_DOCUMENT_LENGTH) return 'capacity';
     const api = this.api;
+    const sameScan = this.loaded === source && this.lastCount !== undefined;
     let count: number;
-    if (this.parsed && this.loaded !== undefined && this.loaded !== source) {
+    if (sameScan) {
+      this.pending = undefined;
+      count = this.lastCount!;
+    }
+    else if (this.parsed && this.loaded !== undefined && this.loaded !== source) {
       const pending = this.pending;
       this.pending = undefined;
       if (pending?.text === source) {
@@ -183,13 +195,19 @@ export class WasmParser {
       count = api.parse_document();
     }
     this.parsed = count >= 0;
+    this.lastCount = count;
+    if (count < 0) {
+      const offset = api.fallback_offset();
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset > source.length) throw new Error('Invalid V3 fallback offset');
+      this.fallbackOffset = offset;
+    }
     if (count === -1) return 'context';
     if (count === -2) return 'fence';
     if (count === -3) return 'capacity';
     if (count < 0 || count > MAX_RECORDS) throw new Error('Invalid V3 record count');
     const reused = api.reused_records();
     if (reused < 0 || reused > count) throw new Error('Invalid V3 checkpoint count');
-    this.reusedRecords += reused;
+    if (!sameScan) this.reusedRecords += reused;
     // Growing the output arena can detach the input buffer.
     const start = api.records();
     return new Uint32Array(api.memory.buffer, start, count * RECORD_WORDS);

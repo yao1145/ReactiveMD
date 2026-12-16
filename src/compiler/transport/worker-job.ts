@@ -38,6 +38,8 @@ export function compilePhaseMetrics(stats: Partial<LocalIncrementalStats>) {
     ...(stats.backend && { backend: stats.backend }),
     ...(stats.route && { route: stats.route }),
     ...(stats.fallbackReason && { fallbackReason: stats.fallbackReason }),
+    ...(stats.syntaxFallback && { syntaxFallback: stats.syntaxFallback }),
+    ...(stats.fallbackCodeUnits === undefined ? {} : { fallbackCodeUnits: stats.fallbackCodeUnits }),
     ...(stats.compiledBlocks === undefined ? {} : { compiledBlocks: stats.compiledBlocks }),
     ...(stats.reusedBlocks === undefined ? {} : { reusedBlocks: stats.reusedBlocks }),
     ...(parseMs === undefined ? {} : { parseMs: safeDuration(parseMs) }),

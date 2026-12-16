@@ -92,11 +92,34 @@ export interface CheckpointNodeFacts {
 }
 
 /** Project source coordinates and compatibility IDs only at the existing semantic boundary. */
+export interface LoweringFragment {
+  readonly nodes: readonly LocalNode[];
+  readonly regionNodes: number;
+  readonly syntaxNodes: number;
+  readonly facts: Readonly<CheckpointNodeFacts>;
+}
+
 export function lowerSyntax(blocks: Sequence<GreenBlock> | FlatBlock[], hasLexical: boolean, window?: {
   firstSpan: number; from: number; to: number; firstId: number;
-}, markStatic = false, output?: { ownedAttrs?: Record<string, string>[]; facts: CheckpointNodeFacts; regionNodes?: number; syntaxNodes?: number }): LocalNode[] {
+}, markStatic = false, output?: { ownedAttrs?: Record<string, string>[]; facts: CheckpointNodeFacts; regionNodes?: number; syntaxNodes?: number },
+  fragments?: ReadonlyMap<FlatBlock, LoweringFragment>,
+): LocalNode[] {
   let serial = window?.firstId ?? 0;
   const reserved = hasLexical ? new Map<GreenNode, LocalNode>() : undefined;
+  // Shared parsing allocates HTML/token subtrees before converting root
+  // Markdown. Keep both allocation phases, including discarded IDs.
+  const fragmentBases = fragments && new Map<FlatBlock, number>();
+  function lowerFragment(fragment: LoweringFragment, lexicalBase: number, base: number): LocalNode[] {
+    const markdownBase = serial - fragment.regionNodes;
+    serial += fragment.syntaxNodes - fragment.regionNodes;
+    function place(node: LocalNode): LocalNode {
+      const n = Number(node.id.slice(6));
+      return { ...node, id: 'local-' + (n + (n < fragment.regionNodes ? lexicalBase : markdownBase)),
+        range: { start: node.range.start + base, end: node.range.end + base },
+        ...(node.children && { children: node.children.map(place) }) };
+    }
+    return fragment.nodes.map(place);
+  }
   const nextId = () => 'local-' + serial++;
   function copyAttrs(node: GreenNode): Record<string, string> {
     const attrs = Object.assign(Object.create(null), node.attrs) as Record<string, string>;
@@ -179,10 +202,14 @@ export function lowerSyntax(blocks: Sequence<GreenBlock> | FlatBlock[], hasLexic
     if (isLexical(node)) reserved!.set(node, materialize(node, base));
   }
 
-  if (hasLexical && !Array.isArray(blocks)) {
+  if ((hasLexical || fragments) && !Array.isArray(blocks)) {
     let start = 0;
     for (const block of sequenceItems(blocks)) {
-      if (block.node && block.hasLexical) reserve(block.node, start);
+      const fragment = fragments?.get(block);
+      if (fragment) {
+        fragmentBases!.set(block, serial);
+        serial += fragment.regionNodes;
+      } else if (block.node && block.hasLexical) reserve(block.node, start);
       start += block.width;
     }
   }
@@ -193,7 +220,15 @@ export function lowerSyntax(blocks: Sequence<GreenBlock> | FlatBlock[], hasLexic
   const items = Array.isArray(blocks) ? blocks : sequenceItems(blocks, window?.firstSpan);
   for (const block of items) {
     if (window && start >= window.to) break;
-    if (block.node) {
+    const fragment = fragments?.get(block);
+    if (fragment) {
+      if (output) {
+        output.facts.hasElse ||= fragment.facts.hasElse;
+        output.facts.hasLegacyFence ||= fragment.facts.hasLegacyFence;
+        output.facts.hasDisplayMath ||= fragment.facts.hasDisplayMath;
+      }
+      result.push(...lowerFragment(fragment, fragmentBases!.get(block)!, start));
+    } else if (block.node) {
       const node = materialize(block.node, start);
       if (markStatic) markStaticBlock(node, block);
       result.push(node);

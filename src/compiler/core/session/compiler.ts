@@ -127,7 +127,7 @@ export interface SinglePassPublication {
 }
 
 export type InitialParser = (
-  source: string, options: BlockOptions, singlePass: SinglePassDefaults | undefined, parseRegion: (text: string) => ParsedLocal,
+  source: string, options: BlockOptions, singlePass: SinglePassDefaults | undefined, parseRegion: (text: string) => ParsedLocal, maxParseWork: number,
 ) => SyntaxRevision | ParsedLocal | SinglePassPublication | undefined;
 
 /** Frontends own parser construction. Both use the same edit and publication pipeline. */
@@ -386,7 +386,7 @@ function createSession(
         // checkpoints instead of rebuilding the entire Markdown tree in JS.
         const singlePass = !retain && input === undefined && !mark ? checked : undefined;
         const candidate = projection && canProjectDocument && checked.strict && !previous
-          ? projection.initial(source.toString(), blockOptions, singlePass, text => parseDocumentSyntax(text, checked)) : undefined;
+          ? projection.initial(source.toString(), blockOptions, singlePass, text => parseDocumentSyntax(text, checked), checked.maxParseWork) : undefined;
         if (candidate && 'publication' in candidate) {
           if (!singlePass || candidate.syntaxNodes > checked.maxSyntaxNodes) return compileDocument(profile);
           const text = source.toString();

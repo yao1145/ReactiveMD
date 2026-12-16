@@ -14,6 +14,10 @@ export interface LocalIncrementalStats {
   reusedBlocks: number;
   compiledCharacters: number;
   fallbackReason?: string;
+  /** Rejected syntax candidate in this invocation; the session can remain V3. */
+  syntaxFallback?: { readonly reason: string; readonly offset: number };
+  /** UTF-16 length delegated to the shared grammar in a hybrid revision. */
+  fallbackCodeUnits?: number;
   /** Reason for opening or reconfiguring a revision session, when tracked. */
   sessionReason?: 'initial' | 'declarations' | 'options' | 'invalid-options' | 'observer';
   /** Block-index construction attempts during a call when tracked by the session. */

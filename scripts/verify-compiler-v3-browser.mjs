@@ -203,6 +203,17 @@ try {
     await up.click();
     await expect(value).toHaveText('5');
     assert.equal(await page.evaluate(() => window.fixture.count), 1);
+    if (mode === 'default' || mode === 'wasm' || mode === 'external') {
+      const hybrid = await page.evaluate(() => window.fixture.checkHybrid());
+      for (const row of hybrid) assert.deepStrictEqual(row.result, row.expected);
+      assert.equal(hybrid[0].metrics.backend, 'v3');
+      assert.equal(hybrid[0].metrics.route, 'rust-hybrid');
+      assert.equal(hybrid[0].metrics.fallbackCodeUnits, '<p id="note">Hello</p>'.length + 'Text\n- one\n\n- two'.length);
+      assert.equal(hybrid[0].metrics.syntaxFallback, undefined);
+      assert.ok(hybrid.slice(1).every(row => ['presentation', 'rust-hybrid', 'shared-edit'].includes(row.stats.route)),
+        JSON.stringify(hybrid.slice(1).map(row => row.stats)));
+    }
+
     // WebKit does not focus buttons on pointer click. Establish the same
     // keyboard focus before testing that a source edit preserves it.
     await up.focus();

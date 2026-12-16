@@ -10,10 +10,14 @@ export interface CompilerV3Stats extends LocalIncrementalStats {
     /** Local Markdown reparses for this revision, in UTF-16 source coordinates. */
     readonly fallbackRegions: readonly { readonly start: number; readonly end: number; readonly reason: string }[];
     readonly fallbackCodeUnits: number;
+    /** Root syntax blocks retained by the block projector in this invocation. */
+    readonly retainedBlocks: number;
     readonly presentationEdits: number;
     readonly reusedRecords: number;
     readonly transferredCodeUnits: number;
     readonly fallbacks: Readonly<Record<string, number>>;
+    /** The rejected candidate for this invocation, not a V2 backend switch. */
+    readonly latestFallback?: { readonly reason: string; readonly offset: number };
   };
 }
 

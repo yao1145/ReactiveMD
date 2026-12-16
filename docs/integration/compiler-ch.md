@@ -96,6 +96,8 @@ session.dispose();
 
 `compile` 返回独立快照，`compileShared` 的结果按只读数据使用。Wasm 被 CSP 禁用、初始化失败或执行异常时，会话自动用 V2 编译当前完整源码。通过 `stats.backend` 或调度结果的 `metrics.worker.backend` 查看所选后端。V3 按语法特性调用共享解析器时，所选后端不变。
 
+在成功的混合版本（`route: 'rust-hybrid'`）里，Wasm 提供不受影响的块，共享语法只接管边界明确的区间，包括独立的原生 HTML。`fallbackCodeUnits` 按 UTF-16 码元统计这些区间的长度，会话的 `wasm.fallbackRegions` 还提供具体范围。若所有语法块均由共享语法生成，即使 Wasm 已确定边界，路线也会标为 `js`。Wasm 候选方案被拒绝时，`syntaxFallback` 可给出原因和 UTF-16 偏移，即使当前仍是 V3 会话。这与表示后端切换的 `fallbackReason` 不同。
+
 默认会话和 `startLocalCompileWorker` 优先使用内嵌的 Rust/Wasm 后端（V3）。如需固定使用 JavaScript（V2），可在会话选项中指定 `backend: 'v2'`，或使用 `reactive-md/compiler/v2` 提供的 `startCompilerV2Worker`。
 
 ### `reactive-md/compiler/v3-external`（实验）

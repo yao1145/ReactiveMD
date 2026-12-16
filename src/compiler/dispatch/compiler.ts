@@ -12,8 +12,8 @@ export function compileOnce(source: string, options?: LocalCompileOptions, selec
     let compiler: CompilerV3Session | undefined;
     try {
       compiler = new CompilerV3Session(module, compileSdkOneShot);
-      const { result, route } = compiler.compileSingle(source, options, mark);
-      reportBackend(selection, { backend: 'v3', route });
+      const { result, route, ...fallback } = compiler.compileSingle(source, options, mark);
+      reportBackend(selection, { backend: 'v3', route, ...fallback });
       return result;
     } catch {
       fallbackReason = compiler ? 'wasm-session' : 'wasm-init';

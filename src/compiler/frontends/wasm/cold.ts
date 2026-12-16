@@ -30,8 +30,9 @@ export function coldCompiler(componentConfigKey: string, parserCapabilities: rea
     module: WebAssembly.Module, source: string, options?: LocalCompileOptions, phase?: LocalSourcePhase,
   ): Promise<ColdResult> {
     const start = performance.now();
+    let parser: WasmParser | undefined;
     if (typeof source === 'string' && options === undefined && (phase === undefined || phase === 'final')) {
-      const parser = new WasmParser(module);
+      parser = new WasmParser(module);
       const scannedRecords = parser.parse(source);
       if (typeof scannedRecords !== 'string') {
         const scanned = performance.now();
@@ -74,12 +75,14 @@ export function coldCompiler(componentConfigKey: string, parserCapabilities: rea
         }
       }
     }
-    const { createCompilerV3Session } = await import('./index');
-    const session = createCompilerV3Session(module);
+    const { CompilerV3Session } = await import('./index');
+    // The one-shot policy can decline a valid arena (including hybrids).
+    // Keep that scanner/input rather than transferring and scanning again.
+    const session = new CompilerV3Session(module, undefined, parser);
     try {
       const result = session.compileShared(source, options, phase, true);
-      const { accepted, indexed, fallbacks } = session.backendStats;
-      const route = accepted ? 'accepted' : indexed ? 'indexed'
+      const { accepted, indexed, fallbacks, fallbackCodeUnits } = session.backendStats;
+      const route = accepted ? 'accepted' : indexed ? 'indexed' : fallbackCodeUnits ? 'js'
         : Object.keys(fallbacks).find(key => fallbacks[key as keyof typeof fallbacks]) ?? 'bypass';
       return { result, route, semanticRoute: 'session', stages: session.stats.stages ?? {} };
     } finally {

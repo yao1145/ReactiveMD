@@ -5,7 +5,7 @@ use parser::{parse, reparse, Checkpoints, Record};
 use std::cell::RefCell;
 
 const MAX_SOURCE: usize = 1_000_000;
-const ABI_VERSION: u32 = 8;
+const ABI_VERSION: u32 = 9;
 
 #[derive(Default)]
 struct Workspace {
@@ -13,6 +13,7 @@ struct Workspace {
     records: Vec<Record>,
     checkpoints: Checkpoints,
     insertion: Vec<u16>,
+    fallback_offset: usize,
     lexical: Vec<u32>,
     forms: Vec<u8>,
     ops: Vec<parser::plan::Op>,
@@ -48,7 +49,7 @@ pub extern "C" fn prepare_source(length: usize) -> *mut u16 {
     })
 }
 
-/// A negative result requests a complete parse by the compatibility backend.
+/// A negative result rejects the block arena; the host can still index this source.
 #[no_mangle]
 pub extern "C" fn parse_document() -> i32 {
     WORKSPACE.with_borrow_mut(|work| {
@@ -60,8 +61,12 @@ pub extern "C" fn parse_document() -> i32 {
 impl Workspace {
     fn finish(&mut self, result: Result<(), parser::Fallback>) -> i32 {
         match result {
-            Ok(()) => self.records.len() as i32,
+            Ok(()) => {
+                self.fallback_offset = 0;
+                self.records.len() as i32
+            }
             Err(reason) => {
+                self.fallback_offset = self.checkpoints.active_offset;
                 self.records.clear();
                 self.checkpoints.clear();
                 -(reason as i32)
@@ -98,6 +103,12 @@ pub extern "C" fn parse_edit(from: usize, to: usize) -> i32 {
 #[no_mangle]
 pub extern "C" fn reused_records() -> usize {
     WORKSPACE.with_borrow(|work| work.checkpoints.reused)
+}
+
+/// Start of the top-level candidate that could not be bounded.
+#[no_mangle]
+pub extern "C" fn fallback_offset() -> usize {
+    WORKSPACE.with_borrow(|work| work.fallback_offset)
 }
 
 /// Borrowed until the next arena mutation.

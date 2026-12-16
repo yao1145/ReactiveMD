@@ -36,6 +36,9 @@ interface Projection {
 export function projectOneShot(
   parser: WasmParser, source: string, records: Uint32Array, direct: DirectCompiler | undefined,
 ): Projection | undefined {
+  for (let at = 0; at < records.length; at += RECORD_WORDS) {
+    if (records[at] === Kind.Region) return;
+  }
   const staticOnly = !direct && !source.includes('{{') && !source.includes('$') && !source.includes('\\(') && !source.includes('\\[')
     && !/reactive-md/i.test(source);
   const options = direct ? { ...markdown, components: direct.options.schemaByName } : markdown;

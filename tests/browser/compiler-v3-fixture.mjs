@@ -147,8 +147,30 @@ async function edit(from, to) {
     workerMs: received - started, commitMs: committed - started };
 }
 
+
+async function checkHybrid() {
+  let result;
+  let previous;
+  const observations = [];
+  const source = '# Before 🎯\n\n<p id="note">Hello</p>\n\nText\n- one\n\n- two\n\n# After';
+  for (const [index, text] of [source, source.replace('After', 'Afterwards'), source.replace('Hello', 'Hi')].entries()) {
+    const response = await request({ documentId: 'hybrid-probe', revision: index + 1, ...(index === 0
+      ? { source: text, sourcePhase: 'final' }
+      : { baseRevision: index, edit: diffSourceEdit(previous, text), targetLength: text.length }) });
+    if (!response.ok) throw new Error('Hybrid worker failed: ' + response.message);
+    result = response.patch ? applyLocalResultPatch(result, response.patch) : response.result;
+    if (!result) throw new Error('Bad hybrid worker result patch');
+    const oracle = createCompilerV2CompileSession();
+    const expected = oracle.compileShared(text, undefined, 'final');
+    oracle.dispose();
+    observations.push({ expected, result, metrics: response.metrics, stats: response.incremental });
+    previous = text;
+  }
+  return observations;
+}
+
 window.fixture = {
-  edit, request, lifecycle, switchDocument, reload, unload, reset: () => runtime.reset(runtime.document.nodes.find(node => node.attrs?.['state-key'] === 'one')),
+  edit, request, checkHybrid, lifecycle, switchDocument, reload, unload, reset: () => runtime.reset(runtime.document.nodes.find(node => node.attrs?.['state-key'] === 'one')),
   save: () => runtime.services.state.snapshot(),
   stateDiagnostics: () => runtime.services.state.diagnostics(),
   get count() { return serial; },

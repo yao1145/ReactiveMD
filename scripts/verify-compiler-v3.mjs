@@ -223,7 +223,25 @@ for (const formula of [
   await compare(control + '\n\n$$ ' + formula + ' $$\n\n$$ ' + formula + ' $$');
   await compare('Inline $' + formula + '$ with $x^2$.');
 }
-await compare(fence + 'js\nbody', 'fence');
+const justFence = fence + 'js\nbody';
+await compare(justFence, 'bypass');
+assert.equal(session.stats.route, 'js');
+assert.equal(session.stats.fallbackCodeUnits, justFence.length);
+assert.equal(session.backendStats.retainedBlocks, 0);
+for (const html of ['<span>word</span>', '<u>word</u>', '<mark>word</mark>', '<sup>word</sup>']) {
+  await compare(html, 'accepted');
+  assert.equal(session.stats.route, 'rust-blocks');
+  assert.equal(session.stats.fallbackCodeUnits, undefined);
+  if (sdk) {
+    const reports = [];
+    sdk.compileLocal(html, undefined, { onBackend: r => reports.push(r) });
+    assert.equal(reports[0].route, 'rust-blocks');
+  }
+}
+await compare('<p>Standalone text</p>', 'bypass');
+assert.equal(session.stats.route, 'js');
+assert.equal(session.backendStats.retainedBlocks, 0);
+assert.equal(session.stats.fallbackCodeUnits, '<p>Standalone text</p>'.length);
 await compare(fence + 'js\u2028extra\nbody\n' + fence, 'fence');
 await compare('<number label="unfinished>', 'projection');
 await compare('<panel>\nParagraph\n</card>', 'projection');
@@ -668,6 +686,72 @@ function checkEdits(changes, options, phase = 'final') {
     assert.equal(expected.diagnostics.length === 0, config === options);
     comparisons++;
   }
+}
+
+// A local syntax boundary should not discard the remainder of the Wasm arena.
+for (const nl of ['\n', '\r\n']) {
+  const wrap = middle => ['# Before 🎯', '', '<number bind="n" initial="2">', '',
+    middle, '', '# After', '', 'Final {{ n }}'].join('\n').replaceAll('\n', nl);
+  const islands = [
+    ['<p id="note">hello {{ n }}</p>', 'html'],
+    ['Lead <strong>stays strong</strong> and <u>underlined</u>.', 'html'],
+    ['<div>\n\n**Inside**\n\n</div>', 'html'],
+    ['<details open>\n<summary>Details</summary>\n\n**Body**\n</details>', 'html'],
+    ['<pre><code>&lt;span&gt;</code></pre>', 'html'],
+    ['<p>Bad \\(\\notacommand\\)</p>', 'html'],
+    ['<table>\n<tr><td>\\(x^2\\)</td><td>{{ n }}</td></tr>\n</table>', 'html'],
+    ['<p>First</p>\n\n<strong>Second</strong>', 'html'],
+    ['Text\n- first\n- second', 'context'],
+    ['Text\n- first\n\n- second', 'context'],
+    ['Text\n1. first\n\n2. second', 'context'],
+    ['Text\n> first\n\n> second', 'context'],
+    ['Text\n> blockquote', 'context'],
+  ];
+  for (const [fragment, reason] of islands) {
+    const text = wrap(fragment);
+    await compare(text, 'accepted');
+    assert.equal(session.stats.route, 'rust-hybrid');
+    assert.equal(session.stats.syntaxFallback, undefined);
+    const spans = session.backendStats.fallbackRegions;
+    assert.equal(spans[0].reason, reason);
+    assert.equal(session.stats.fallbackCodeUnits, spans.reduce((n, s) => n + s.end - s.start, 0));
+    assert.ok(spans.every(span => span.start > 0 && span.end < text.length));
+    checkEdits([wrap('Plain'), text, text.replace('After', 'Afterwards'), wrap('Plain'), text]);
+  }
+
+  for (const [body, types] of [
+    ['body\n___', ['paragraph', 'thematicBreak']],
+    ['body\n* * *', ['paragraph', 'thematicBreak']],
+    ['body\n- - -', ['paragraph', 'thematicBreak']],
+    ['body\n---', ['heading']],
+  ]) {
+    const text = body.replaceAll('\n', nl);
+    await compare(text, 'accepted');
+    assert.equal(session.stats.route, 'rust-blocks');
+    assert.deepEqual(session.compileShared(text).document.nodes.map(n => n.type), types);
+  }
+  const fenced = ['Start', '', fence + 'js', 'body', '</div>', '', ''].join(nl);
+  await compare(fenced, 'accepted');
+  assert.equal(session.stats.route, 'rust-hybrid');
+  assert.equal(session.backendStats.fallbackRegions[0].end, fenced.length);
+
+  // Rejected, nonlocal, and policy-sensitive input still uses the oracle.
+  const referenceMarkup = wrap('<p>[Link][ref]</p>') + nl + nl + '[ref]: /dest';
+  for (const source of [
+    wrap('<p onclick="run()">Unsafe attribute</p>'),
+    wrap('<a href="javascript:example">Unsafe URL</a>'),
+    wrap('<div>\n\n<pre>\n</div>'),
+    referenceMarkup,
+  ]) {
+    await compare(source);
+    assert.notEqual(session.stats.route, 'rust-hybrid');
+    assert.ok(session.stats.syntaxFallback || session.stats.route === 'rust-blocks');
+  }
+  const malformed = wrap('unfinished {{');
+  await compare(malformed, 'context');
+  assert.equal(session.stats.syntaxFallback.reason, 'context');
+  assert.equal(session.stats.syntaxFallback.offset, malformed.indexOf('unfinished'));
+  assert.equal(session.stats.fallbackReason, undefined);
 }
 
 for (const newline of ['\n', '\r\n']) {

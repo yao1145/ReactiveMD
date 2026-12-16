@@ -424,6 +424,8 @@ enum RegionReason {
     Quote = 2,
     Table = 3,
     Indent = 4,
+    Context = 5,
+    Fence = 6,
 }
 
 // Bound a Markdown fragment at a blank run. Indented continuations
@@ -441,7 +443,13 @@ fn markdown_region(source: &[u16], first: Line, reason: RegionReason) -> Result<
         if text.iter().copied().all(space) {
             gap = true;
         } else {
-            if gap && !space(text[0])
+            // Context can start in an ordinary paragraph and include a
+            // list or quote that interrupts it. The first line then has no
+            // marker, so a blank followed by another marker is not proof
+            // the owner ended. Retain the whole possible continuation.
+            let contextual_continuation = matches!(reason, RegionReason::Context)
+                && (item_marker(text).is_some() || text[0] == 62);
+            if gap && !space(text[0]) && !contextual_continuation
                 && !item_marker(text).is_some_and(|(_, style)| Some(style) == marker)
             {
                 break;
@@ -772,12 +780,14 @@ fn paired_text(source: &[u16], line: Line, token: usize, records: &mut Vec<Recor
 pub struct Checkpoints {
     starts: Vec<usize>,
     pub reused: usize,
+    pub active_offset: usize,
 }
 
 impl Checkpoints {
     pub fn clear(&mut self) {
         self.starts.clear();
         self.reused = 0;
+        self.active_offset = 0;
     }
 }
 
@@ -823,7 +833,7 @@ pub fn reparse(
     let delta = new_end as i32 - old_end as i32;
     let mut cursor = tail;
     let mut resume = starts.len();
-    scan(source, &mut window, &mut local, offset, |at| {
+    let outcome = scan(source, &mut window, &mut local, offset, |at| {
         if at < new_end { return false; }
         let old_at = at - new_end + old_end;
         while cursor < starts.len() {
@@ -835,7 +845,9 @@ pub fn reparse(
             cursor += 1;
         }
         false
-    })?;
+    });
+    checkpoints.active_offset = local.active_offset;
+    outcome?;
     let old_suffix = starts.get(resume).copied().unwrap_or(records.len());
     let new_suffix = first + window.len();
     let retained = records.len() - old_suffix;
@@ -864,6 +876,7 @@ fn scan(
         offset = 1;
     }
     'blocks: while offset < source.len() {
+        checkpoints.active_offset = offset;
         if aligned(offset) { break; }
         checkpoints.starts.push(records.len());
         let mut line = Line::read(source, offset);
@@ -898,9 +911,32 @@ fn scan(
                 paired_text(source, line, header - 1, records);
             }
         } else if matches!(text[0], 96 | 126) && run(text, text[0]) >= 3 {
-            let code = fence(source, line, run(text, text[0]))?;
-            line.next = code.next as usize;
-            push(records, code)?;
+            let width = run(text, text[0]);
+            let record = match fence(source, line, width) {
+                Ok(code) => code,
+                // A verified opening delimiter still owns its body even if
+                // the shared grammar must decode the info or close at EOF.
+                Err(Fallback::Fence) if !text[width..].iter().any(|&c|
+                    matches!(c, 0x2028 | 0x2029) || text[0] == 96 && c == 96) => {
+                    let mut at = line.next;
+                    let mut last = line;
+                    while at < source.len() {
+                        last = Line::read(source, at);
+                        let tail = &source[at..last.end];
+                        let indent = run(tail, 32);
+                        let count = run(&tail[indent..], text[0]);
+                        if indent <= 3 && count >= width
+                            && tail[indent + count..].iter().copied().all(space) { break; }
+                        at = last.next;
+                    }
+                    let mut region = Line { start: offset, ..last }.record(Kind::Region);
+                    region.argument = RegionReason::Fence as u32;
+                    region
+                }
+                Err(reason) => return Err(reason),
+            };
+            line.next = record.next as usize;
+            push(records, record)?;
         } else if rule(text) {
             push(records, line.record(Kind::Rule))?;
         } else if matches!(text[0], 124 | 62) || item_marker(text).is_some() {
@@ -973,8 +1009,11 @@ fn scan(
                     line.next = next.next;
                     break;
                 }
+                // Setext was checked above. A thematic break interrupts
+                // this paragraph, including underscore and spaced markers.
+                if rule(tail) { break; }
                 let pipe = tail.contains(&124);
-                if contextual(tail) || rule(tail) || tail[0] == 45
+                if contextual(tail) || tail[0] == 45
                     || pipe && (previous_pipe
                         || source[next.next..Line::read(source, next.next).end].contains(&124)) {
                     if pipe && previous_pipe || tail[0] == 32 {
@@ -984,7 +1023,10 @@ fn scan(
                         push(records, region)?;
                         continue 'blocks;
                     }
-                    return Err(Fallback::Context);
+                    let region = markdown_region(source, Line::read(source, offset), RegionReason::Context)?;
+                    offset = region.next as usize;
+                    push(records, region)?;
+                    continue 'blocks;
                 }
                 previous_pipe = pipe;
                 content_end = next.end;

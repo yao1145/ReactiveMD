@@ -83,6 +83,8 @@ session.dispose();
 
 `compile` returns an independent snapshot. Treat `compileShared` results as read-only. If CSP blocks Wasm, initialization fails or the instance traps, the session recompiles the current source with V2. Check `stats.backend` or the scheduler outcome's `metrics.worker.backend` for the selected backend. Using the shared grammar for a revision does not switch the backend.
 
+On a successful hybrid revision (`route: 'rust-hybrid'`), Wasm supplies the unaffected blocks and the shared grammar handles bounded source regions, including isolated native HTML. `fallbackCodeUnits` counts UTF-16 code units parsed in these regions; session stats also provide their ranges in `wasm.fallbackRegions`. If the shared grammar supplies all syntax blocks, the route is `js` even if Wasm found their boundaries. A declined Wasm candidate can report `syntaxFallback` with its reason and UTF-16 offset, even when the V3 session remains active. This is separate from `fallbackReason`, which indicates a backend switch.
+
 The default session and `startLocalCompileWorker` prefer the bundled Rust/Wasm backend (V3). To pin JavaScript (V2), set `backend: 'v2'` in session options or use `startCompilerV2Worker` from `reactive-md/compiler/v2`.
 
 ### `reactive-md/compiler/v3-external` (experimental)

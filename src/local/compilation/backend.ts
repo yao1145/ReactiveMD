@@ -5,6 +5,10 @@ export interface CompilerReport {
   readonly backend: 'v2' | 'v3';
   readonly route: 'rust-blocks' | 'rust-hybrid' | 'rust-index' | 'js';
   readonly fallbackReason?: 'wasm-load' | 'wasm-init' | 'wasm-session';
+  /** Syntax fallback does not imply a V2 backend switch. Offset is UTF-16. */
+  readonly syntaxFallback?: { readonly reason: string; readonly offset: number };
+  /** UTF-16 length delegated to the shared grammar in a hybrid revision. */
+  readonly fallbackCodeUnits?: number;
 }
 
 export interface CompilerSelection {

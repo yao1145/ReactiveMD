@@ -4,12 +4,16 @@ import { indexDefinitions, parseInline } from './references';
 import type { SyntaxRevision } from '../../core/incremental/revision';
 import { sequenceOf } from '../../core/syntax/sequence';
 import { coldLowering, type ColdSyntaxFacts } from './lower';
-import { lowerSyntax, syntaxFacts, type GreenBlock, type GreenNode } from '../../core/syntax/syntax';
+import { lowerSyntax, syntaxFacts, type GreenBlock, type GreenNode, type LoweringFragment } from '../../core/syntax/syntax';
 import type { LocalNode } from '../../../local/types';
 import type { ParsedLocal } from '../../core/syntax/document-parser';
 import { componentKind, inlineComponents, readHeader, shiftFresh, singleLineComponent, type Prologue } from './tags';
 import { plannedNodes } from './planned';
 import { RECORD_WORDS } from './wasm';
+import { LOCAL_HTML_NAMES } from '../../../contracts/html-names';
+import { HTML_RAW_TEXT_ELEMENTS, HTML_VOID_ELEMENTS, htmlTagEnd } from '../../../local/html/html-policy';
+import { HTML_TABLE_NAMES } from '../../../local/html/html-table-names';
+import { mathTokenEnd, scanInterpolationEnd } from '../../../local/parsing/lexical';
 
 import { invalid, Kind, readGroup, readTable } from './structured';
 
@@ -54,6 +58,9 @@ function proseSnapshot(source: string, words: Uint32Array): ParsedLocal | undefi
 export interface RegionProjection {
   parse(text: string): ParsedLocal;
   regions: { start: number; end: number; reason: string }[];
+  rejectedAt?: number;
+  maxParseWork: number;
+  retainedBlocks: number;
 }
 
 // Region-local IDs cannot escape into a document. Rebase positions into
@@ -63,8 +70,70 @@ function regionNode({ id: _id, range, children, ...fields }: LocalNode, offset: 
     ...(children && { children: children.map(child => regionNode(child, offset)) }) };
 }
 
-// The Wasm RegionReason discriminants occupy slots 1 through 4.
-const reasons = ['', 'list', 'quote', 'table', 'indent'] as const;
+// These indices match the Rust RegionReason discriminants.
+const reasons = ['', 'list', 'quote', 'table', 'indent', 'context', 'fence'] as const;
+
+// This only certifies boundaries; parseDocumentSyntax owns meaning and HTML
+// policy. Do not guess at raw bodies, Markdown fences or ambiguous closes.
+const fastNative = /^<(?:br|hr|span|u|mark|sub|sup)(?=[ \t/>])/;
+const nativeTag = /<(\/?)([A-Za-z][A-Za-z0-9]*)(?=[ \t\r\n/>])/y;
+const opaqueStart = /[`\\$]|\{\{/g;
+function exposedTag(source: string, start: number, to: number, limit: number): boolean {
+  const text = source.slice(start, to);
+  if (/(?:^|\n)(?:[ \t]*~{3}| {4}|[ \t]*>)/.test(text)) return false;
+  opaqueStart.lastIndex = 0;
+  let token: RegExpExecArray | null;
+  while ((token = opaqueStart.exec(text))) {
+    const at = start + token.index;
+    const unit = token[0];
+    if (unit === '`') return false;
+    const end = unit === '{{' ? scanInterpolationEnd(source, at, limit)
+      : mathTokenEnd(source, at, limit) ?? (unit === '\\' ? at + 2 : at + 1);
+    if (end < 0 || end > to) return false;
+    opaqueStart.lastIndex = end - start;
+  }
+  return true;
+}
+function nativeBoundary(source: string, start: number, end: number, inline: boolean, options: BlockOptions): number | undefined {
+  const stack: string[] = [];
+  let at = inline ? source.indexOf('<', start) : start;
+  while (at >= start && at < end) {
+    nativeTag.lastIndex = at;
+    const tag = nativeTag.exec(source);
+    if (!tag) return;
+    const name = tag[2].toLowerCase();
+    const parent = stack.at(-1);
+    if ((parent === 'pre' || parent === 'code') &&
+      (tag[1] ? parent !== name : parent !== 'pre' || name !== 'code')) return;
+    const html = LOCAL_HTML_NAMES.has(name) || HTML_TABLE_NAMES.has(name);
+    const component = options.components.get(tag[2]);
+    const root = !inline && !stack.length;
+    if (HTML_RAW_TEXT_ELEMENTS.has(name) && name !== 'pre' && name !== 'code') return;
+    if (!html && (root || !component || options.externalNames.has(tag[2])
+      || component.structure.rule === 'raw-body')) return;
+    const stop = htmlTagEnd(source, nativeTag.lastIndex, end);
+    if (stop < 0) return;
+    const attrs = source.slice(nativeTag.lastIndex, stop - 1);
+    // `table` may be the interactive Markdown component. Let its existing
+    // retained table-row path win unless the body starts with native markup.
+    if (root && name === 'table' && component
+      && !/^[ \t\r\n]*<(?:caption|colgroup|col|thead|tbody|tfoot|tr)(?=[ \t\r\n/>])/i
+        .test(source.slice(stop, end))) return;
+    if (tag[1]) {
+      if (attrs.trim() || stack.pop() !== name) return;
+    } else if (html ? !HTML_VOID_ELEMENTS.has(name) : component!.form !== 'leaf') {
+      if (attrs.trimEnd().endsWith('/')) return;
+      stack.push(name);
+      if (stack.length > 32) return;
+    }
+    if (!inline && !stack.length) return stop;
+    const next = source.indexOf('<', stop);
+    // A tag-shaped delimiter in an opaque body must not close the island.
+    if (!exposedTag(source, stop, next < 0 || next > end ? end : next, end)) return;
+    at = next;
+  }
+  return inline && !stack.length ? end : undefined;
+}
 
 export function projectRevision(source: string, options: BlockOptions, words: Uint32Array, staticOnly = false, cold?: ColdSyntaxFacts, hybrid?: RegionProjection): SyntaxRevision | ParsedLocal | undefined {
   if (staticOnly) {
@@ -79,6 +148,20 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
   const header: Prologue = { reserved: 0 };
   let inHeader = true;
   const blocks: GreenBlock[] = [];
+  let fragments: Map<GreenBlock, LoweringFragment> | undefined;
+  let fragmentWork = 0;
+  let lastFragment: { start: number; end: number; result: ParsedLocal } | undefined;
+  function parseFragment(text: string, start: number, end: number): ParsedLocal | undefined {
+    if (!hybrid || fragmentWork + source.length > hybrid.maxParseWork) return;
+    // A region whose root count needs the general splice still uses the
+    // exact parse we already read for the one-root checkpoint path.
+    if (lastFragment?.start === start && lastFragment.end === end) return lastFragment.result;
+    const result = hybrid.parse(text);
+    fragmentWork += result.work?.parseWork ?? text.length;
+    if (fragmentWork + source.length > hybrid.maxParseWork) return;
+    lastFragment = { start, end, result };
+    return result;
+  }
   const flat = cold && coldLowering(cold, header);
   const planned = cold?.plan && plannedNodes(source, words, cold.plan, cold);
   const staticTree = staticOnly && !hasDocumentReferences;
@@ -100,11 +183,42 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
     // A preceding component can make a four-space continuation literal
     // code during document-wide shielding of math and interpolations.
     if (/^(?: {4}|[ \t]*\t)/m.test(text) && /\{\{|\$|\\\(/.test(text)) return;
-    const parsed = hybrid.parse(text);
-    if (parsed.diagnostics.length || parsed.nodes.length !== 1 || parsed.nodes[0].type === 'code' || parsed.hasAuthorOrDeclarations
+    const parsed = parseFragment(text, start, end);
+    if (!parsed || parsed.diagnostics.length || parsed.nodes.length !== 1 || parsed.nodes[0].type === 'code' || parsed.hasAuthorOrDeclarations
       || parsed.versionDeclaration || parsed.themeRange || parsed.checkpointFacts?.hasLegacyFence) return;
     hybrid.regions.push({ start, end, reason });
     return regionNode(parsed.nodes[0], start - base);
+  }
+
+  // Preserve the authoritative syntax subtree's allocation phases, not its
+  // local IDs. Ordinary one-root Markdown regions keep editable checkpoints.
+  function island(start: number, end: number, next: number, reason: string): boolean {
+    if (!hybrid || stack.length || flat || staticTree || end - start > 65_536 || end <= start) return false;
+    const text = source.slice(start, end);
+    if (reason !== 'fence' && (text.includes('[^') || text.includes(']:')
+      || hasDocumentReferences && text.includes('['))) return false;
+    const parsed = parseFragment(text, start, end);
+    if (!parsed || parsed.diagnostics.length || parsed.recoveries?.length || !parsed.nodes.length
+      || parsed.versionDeclaration || parsed.themeRange || parsed.hasAuthorOrDeclarations
+      || parsed.checkpointFacts?.hasLegacyFence || parsed.checkpointFacts?.hasElse
+      || parsed.syntaxNodes === undefined || parsed.regionNodes === undefined || !parsed.checkpointFacts) return false;
+    if (reason === 'fence' && (parsed.nodes.length !== 1 || parsed.nodes[0].type !== 'code')) return false;
+    if (reason === 'html') {
+      const pending = [...parsed.nodes];
+      while (pending.length) {
+        const n = pending.pop()!;
+        if (n.fallback || n.synthetic || n.macroUseRange || n.type === 'hostComponent') return false;
+        if (n.children) pending.push(...n.children);
+      }
+    }
+    const block: GreenBlock = { width: next - start, syntaxNodes: parsed.syntaxNodes,
+      hasLexical: parsed.regionNodes > 0, hasSemantics: true, hasAuthorOrDeclarations: false };
+    (fragments ??= new Map()).set(block, { nodes: parsed.nodes, syntaxNodes: parsed.syntaxNodes,
+      regionNodes: parsed.regionNodes, facts: parsed.checkpointFacts });
+    syntaxNodes += parsed.syntaxNodes;
+    blocks.push(block);
+    hybrid.regions.push({ start, end, reason });
+    return true;
   }
 
   function interpolated(start: number, end: number): GreenNode[] {
@@ -130,6 +244,7 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
     const kind = words[cursor];
     previousKind = kind;
     const start = words[cursor + 1];
+    if (hybrid) hybrid.rejectedAt = start;
     const end = words[cursor + 2];
     const next = words[cursor + 3];
     const bodyStart = words[cursor + 4];
@@ -175,6 +290,33 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
       continue;
     }
     if (kind !== Kind.Blank) inHeader = false;
+    const regionsBefore = hybrid?.regions.length;
+    if (hybrid && !stack.length && (start === 0 || precededByBlank)
+      && kind === Kind.Tag && /^<[A-Za-z]/.test(source.slice(start, start + 2))) {
+      const line = source.slice(start, end);
+      const existing = fastNative.test(line) && (
+        /^<hr[ \t]*\/?>[ \t]*$/.test(line)
+        || !!inlineComponents(line.replace(/[ \t]+$/, ''), inline)?.some(child => child.lexical)
+      );
+      const stop = existing ? undefined : nativeBoundary(source, start, Math.min(source.length, start + 65_536), false, options);
+      if (stop !== undefined) {
+        // Only a whole physical line with a proven following block break
+        // can be spliced. A Tag record may also own inline token records.
+        const lf = source.indexOf('\n', stop);
+        const after = lf < 0 ? source.length : lf + 1;
+        const last = lf < 0 ? after : source.charCodeAt(lf - 1) === 13 ? lf - 1 : lf;
+        if (last >= stop && /^[ \t]*$/.test(source.slice(stop, last))) {
+          let resume = cursor;
+          while (resume < words.length && words[resume + 1] < after) resume += RECORD_WORDS;
+          if ((after === source.length || words[resume + 1] === after && words[resume] === Kind.Blank)
+            && island(start, last, after, 'html')) {
+            cursor = resume;
+            offset = after;
+            continue;
+          }
+        }
+      }
+    }
     switch (kind) {
       case Kind.Blank:
         if (argument) invalid();
@@ -194,6 +336,9 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
           const parsed = parseInline(text, bodyStart - start, bodyEnd - start, inline)
             ?? (bodyStart === start && bodyEnd === end && text.includes('<') ? inlineComponents(text, inline) : undefined);
           if (!parsed) {
+            if ((start === 0 || precededByBlank) && (next === source.length || words[cursor] === Kind.Blank)
+              && text.includes('<') && nativeBoundary(source, start, end, true, options) === end
+              && island(start, end, next, 'html')) continue;
             const local = fragment(start, end, 'inline');
             if (!local) return;
             node = local;
@@ -207,8 +352,14 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
         break;
       }
       case Kind.Region: {
-        const local = fragment(start, end, reasons[argument]);
-        if (!local) return;
+        const reason = reasons[argument];
+        if (!reason) invalid();
+        if (reason === 'fence' && island(start, next, next, reason)) continue;
+        const local = fragment(start, end, reason);
+        if (!local) {
+          if (reason === 'context' && island(start, end, next, reason)) continue;
+          return;
+        }
         node = local;
         break;
       }
@@ -372,6 +523,7 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
     semanticSpans += Number(facts.hasSemantics);
     authorSpans += Number(facts.hasAuthorOrDeclarations);
     blocks.push({ width: next - base, node, ...facts });
+    if (hybrid && hybrid.regions.length === regionsBefore) hybrid.retainedBlocks++;
   }
   if (offset !== source.length) invalid();
   if (stack.length) return;
@@ -385,14 +537,14 @@ export function projectRevision(source: string, options: BlockOptions, words: Ui
       hasAuthorOrDeclarations: cold.hasAuthorOrDeclarations };
   }
   const tree = sequenceOf(blocks, block => block.width);
-  if (header.reserved) {
+  if (header.reserved || fragments) {
     // The lexical scanner consumes one ID per dropped header token. Keep
     // metadata in the document edit path so an edit can invalidate the prefix.
     const { reserved, ...metadata } = header;
     const facts = { hasElse: false, hasLegacyFence: false, hasDisplayMath: false };
     const output = { facts, regionNodes: 0 };
     const nodes = lowerSyntax(tree, lexicalSpans > 0,
-      { firstSpan: 0, firstId: reserved, from: 0, to: source.length }, false, output);
+      { firstSpan: 0, firstId: reserved, from: 0, to: source.length }, false, output, fragments);
     return { ...metadata, nodes, diagnostics: [], syntaxNodes: syntaxNodes + reserved,
       regionNodes: output.regionNodes, hasAuthorOrDeclarations: authorSpans > 0, checkpointFacts: facts };
   }
