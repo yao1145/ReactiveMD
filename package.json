@@ -294,6 +294,10 @@
     },
     "./styles.css": "./dist-library/reactive-md.css",
     "./styles/minimal.css": "./dist-library/reactive-md-minimal.css",
+    "./react/code-highlights": {
+      "types": "./dist-library/types/react/rendering/code/code-preparation.d.ts",
+      "import": "./dist-library/reactive-md-code-highlights.js"
+    },
     "./react/unstyled": {
       "types": "./dist-library/types/react/index.d.ts",
       "import": "./dist-library/reactive-md-react-unstyled.js"

@@ -25,6 +25,7 @@
 | `reactive-md/scan` | ESM | 否 | 否 | 只读源码分析，返回标记、绑定与 UTF-16 范围 |
 | `reactive-md/worker-pool` | ESM | 否 | 否 | 通过有界 Worker 队列编译多份文档 |
 | `reactive-md/react` | ESM | 是 | 否 | React 文档渲染器与组件开发接口 |
+| `reactive-md/react/code-highlights` | ESM | 否 | 否 | 可选的 Worker 代码块高亮预处理，仅供渲染器使用 |
 | `reactive-md/react/unstyled` | ESM | 是 | 否 | 同一渲染器，但不产生样式表副作用 |
 | `reactive-md/react/minimal` | ESM | 是 | 否 | 基于 19 个组件精简预设的渲染器 |
 | `reactive-md/react/packed` | ESM | 是 | 否 | 组合和渲染宿主选定的 React 预设 |
@@ -197,6 +198,12 @@ for (const token of analysis.tokens) console.log(token.kind, token.range);
 ### `reactive-md/react/unstyled`
 
 React 接口完全相同，但不导入 `styles.css`。宿主自行注入样式表，或在 Shadow DOM 内渲染时使用。
+
+### `reactive-md/react/code-highlights`
+
+若要让代码高亮与编辑器布局并行，在 Worker **发出正常编译结果后**调用 `prepareLocalCodeHighlights(document.nodes)`。逐批迭代返回结果，发送每批 `LocalCodeHighlights` 对象时用 `[hints.tape.buffer]` 转移缓冲区。每批之后让出事件循环，收到新修订时停止迭代。主线程只对**同一文档的同一修订**调用 `acceptLocalCodeHighlights(document.nodes, hints)`，两端须使用同一包版本。请使用独立消息通道，或在编译协议处理器之前消费这类消息。
+
+消息只含源码偏移和标记类别表，不含 HTML。渲染器会对本地源码做转义。预处理只覆盖显式指定受支持语言的根级代码块，每批最多 256 块、20 万字符，每块最多 2 万字符。视图不等待预处理；提示缺失、迟到或格式有误时，同步路径照常工作。二进制布局属于内部实现，不可用作持久化格式。
 
 ### `reactive-md/react/minimal`
 

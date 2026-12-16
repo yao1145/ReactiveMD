@@ -13,15 +13,78 @@
    Screen-only containment leaves printing fully laid out. Remember measured
    heights; two lines estimate an unseen paragraph in the split editor. */
 @media screen {
-  .local-document[data-rmd-long-prose] > p:nth-child(n + 40) {
+  .local-document[data-rmd-long-prose] > p:nth-child(n + 40),
+  .local-document[data-rmd-long-prose]:not([data-rmd-snapshot-css]) > p:nth-child(n + 5),
+  .local-document[data-rmd-long-prose]:not([data-rmd-snapshot-css])
+    > .md-list:nth-child(n + 5) .md-list-item:not(.md-task-item) > p {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 2lh;
   }
 
   .local-document[data-rmd-long-prose]:not([data-rmd-snapshot-css])
-    > :is(.md-code-block, .md-table-scroll):nth-child(n + 24) {
+    > p[data-rmd-prose-lines]:nth-child(n + 5) {
+    contain-intrinsic-block-size: auto calc(attr(data-rmd-prose-lines type(<number>), 2) * 1lh);
+  }
+
+  .local-document[data-rmd-long-prose]:not([data-rmd-snapshot-css])
+    > :is(.md-code-block, .md-table-scroll):nth-child(n + 5) {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 10lh;
+  }
+
+  /* A long reference document can have hundreds of off-screen headings.
+     Keep their real anchors and text in source order for search and jumps. */
+  .local-document[data-rmd-long-prose]:not([data-rmd-snapshot-css])
+    > :is(h2, h3, h4, h5, h6):nth-child(n + 5) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 1lh;
+    overflow-clip-margin: 1rem;
+  }
+
+  /* Native search, keyboard focus and scrolling reveal distant blocks.
+     Never skip mounting the controls or give containment to a host-defined
+     element, active popover, focused control, custom stylesheet or print. */
+  .local-document[data-rmd-long-prose][data-render-mode="interactive"]:not([data-rmd-snapshot-css])
+    > :is(.md-control, .local-counter, .local-progress, .local-timer,
+      .local-quiz, .local-checklist, .local-multi-select, .local-card, .local-tabs,
+      .local-alert, .local-accordion, .local-section):nth-child(n + 12):not(:hover, :focus-within, :has([aria-expanded="true"])) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 4lh;
+    overflow-clip-margin: 1rem;
+  }
+
+  .local-document[data-rmd-long-prose][data-render-mode="interactive"]:not([data-rmd-snapshot-css])
+    > div:nth-child(n + 12) > :is(.local-visual-table-block, .local-visual-timeline):not(:hover, :focus-within) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 14lh;
+    overflow-clip-margin: 1rem;
+  }
+
+  /* Preserve the observed width of plots and galleries, including when
+     either is inside a larger component. */
+  .local-document[data-rmd-long-prose][data-render-mode="interactive"]:not([data-rmd-snapshot-css])
+    > :is(.local-grid, .local-panel, .local-if, .local-math-display, blockquote):nth-child(n + 12):not(
+      :hover, :focus-within, :has([aria-expanded="true"], .local-visual-plot, .local-coordinate, .rmd-gallery)) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 5lh;
+    overflow-clip-margin: 1rem;
+  }
+
+  .local-document[data-rmd-long-prose][data-render-mode="interactive"]:not([data-rmd-snapshot-css])
+    .rmd-diagram:not(:hover, :focus-within) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 14lh;
+    overflow-clip-margin: 1rem;
+  }
+
+  /* Containing the chart root itself stops the legend and readout margins
+     from collapsing. Keep their own boxes in normal flow instead. */
+  .local-document[data-rmd-long-prose][data-render-mode="interactive"]:not([data-rmd-snapshot-css])
+    :is(.rmd-chart-legend, .rmd-chart-readout, .local-coordinate-fields,
+      .local-visual-title, .local-visual-caption):not(:hover, :focus-within) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 2lh;
+    overflow-clip-margin: 1rem;
   }
 
   /* Keep the outer field and its spacing laid out. The stock slider's

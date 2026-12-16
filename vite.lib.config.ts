@@ -50,6 +50,7 @@ export default defineConfig({
         'reactive-md-react-runtime': fileURLToPath(new URL('./src/react/runtime/index.ts', import.meta.url)),
         'reactive-md-runtime': fileURLToPath(new URL('./src/runtime-services/index.ts', import.meta.url)),
         'reactive-md-runtime-browser': fileURLToPath(new URL('./src/runtime-services/browser/index.ts', import.meta.url)),
+        'reactive-md-code-highlights': fileURLToPath(new URL('./src/react/rendering/code/code-preparation.ts', import.meta.url)),
         'reactive-md-react-unstyled': fileURLToPath(new URL('./src/react/index.ts', import.meta.url)),
         'reactive-md-react-minimal': fileURLToPath(new URL('./src/react/minimal.tsx', import.meta.url)),
         'reactive-md-react-packed': fileURLToPath(new URL('./src/react/packed.tsx', import.meta.url)),

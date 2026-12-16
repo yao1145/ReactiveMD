@@ -217,6 +217,24 @@ const LocalInlineInterpolation = memo(function LocalInlineInterpolation({ env, n
   return renderInterpolation(env, node, 'interpolation');
 });
 
+// A paragraph with hundreds of hard breaks must not collapse to the
+// generic two-line placeholder. Estimate only plain, long prose in the
+// split view; the browser remembers its real height after first layout.
+function intrinsicProseLines(env: ProjectionEnv, node: LocalNode): number | undefined {
+  if (node.range.end - node.range.start < 512 || env.mode !== 'interactive'
+    || !('runtime' in env) || env.runtime.document.nodes.length < 200) return;
+  let lines = 0;
+  for (const child of node.children ?? []) {
+    if (child.type === 'break') continue;
+    if (child.type !== 'text') return;
+    const text = child.value ?? '';
+    // Typical split columns fit around 32 ideographs or 64 Latin glyphs.
+    const columns = /[\u3000-\u9fff\uac00-\ud7af]/.test(text) ? 32 : 64;
+    lines += Math.ceil(text.length / columns);
+  }
+  return lines > 2 ? Math.min(lines, 8192) : undefined;
+}
+
 function renderProseChildren(env: ProjectionEnv, nodes: LocalNode[] | undefined, visible: boolean, subscribeInline?: boolean): ReactNode {
   if (!subscribeInline || !('runtime' in env)) return renderNodes(env, nodes, visible, false);
   return nodes?.map((node, index) => node.type === 'interpolation'
@@ -929,7 +947,8 @@ function renderNode(
       );
 
     case 'paragraph':
-      return <p key={key} {...safeHtmlProps(env, node)} {...sourceProps(env, node)}>{renderProseChildren(env, node.children, visible, subscribeInline)}</p>;
+      return <p key={key} {...safeHtmlProps(env, node)} {...sourceProps(env, node)}
+        data-rmd-prose-lines={intrinsicProseLines(env, node)}>{renderProseChildren(env, node.children, visible, subscribeInline)}</p>;
 
     case 'text':
       return <span key={key}>{node.value ?? ''}</span>;

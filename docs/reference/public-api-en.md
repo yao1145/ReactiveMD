@@ -25,6 +25,7 @@ The engine ships ESM only and targets Node.js 22.12 or newer in Node builds. Rea
 | `reactive-md/scan` | ESM | No | No | Read-only source analysis returning tokens, bindings and UTF-16 ranges |
 | `reactive-md/worker-pool` | ESM | No | No | Compile multiple documents with a bounded Worker queue |
 | `reactive-md/react` | ESM | Yes | No | React document renderer and component development API |
+| `reactive-md/react/code-highlights` | ESM | No | No | Optional, renderer-only Worker hints for fenced code |
 | `reactive-md/react/unstyled` | ESM | Yes | No | The same renderer without the stylesheet side effect |
 | `reactive-md/react/minimal` | ESM | Yes | No | Renderer built on the 19-component minimal preset |
 | `reactive-md/react/packed` | ESM | Yes | No | Compose and render explicitly selected React presets |
@@ -197,6 +198,12 @@ The entry returns data only: completion, rename, formatting, insertion templates
 ### `reactive-md/react/unstyled`
 
 The identical React surface without importing `styles.css`. Hosts that inject the stylesheet themselves, or render inside a shadow root, use this entry.
+
+### `reactive-md/react/code-highlights`
+
+To overlap highlighting with editor layout, call `prepareLocalCodeHighlights(document.nodes)` in a Worker **after** posting the ordinary compile result. Iterate the returned batches. Transfer each `LocalCodeHighlights` packet with `[hints.tape.buffer]` as the transfer list. Yield between batches and stop iterating when a newer revision arrives. On the main thread, call `acceptLocalCodeHighlights(document.nodes, hints)` only for the **same document and revision**, using the same package version. Send hints on a separate message channel or consume them before the compiler protocol handler.
+
+The payload contains source offsets and a table of token classes, not HTML. The renderer escapes the local source. Preparation covers only explicit, supported root-level code blocks (up to 256 blocks and 200,000 characters per batch; 20,000 per block). No view waits for this optional cache: late, missing or malformed entries use the synchronous path. The binary layout is internal, not a storage format.
 
 ### `reactive-md/react/minimal`
 

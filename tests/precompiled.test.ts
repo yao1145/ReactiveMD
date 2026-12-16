@@ -111,6 +111,28 @@ describe('progressive rendering boundaries', () => {
     expect(indexProgressiveRoots(doc, deps, 1440).first!.has(10)).toBe(true);
   });
 
+  it.each([
+    ['paragraph', Array.from({length: 60}, () => '多行  ').join('\n')],
+    ['code', ['~~~ts', ...Array.from({length: 60}, () => 'let x = 1;'), '~~~'].join('\n')],
+    ['table', ['| key |', '| --- |', ...Array.from({length: 60}, () => '| value |')].join('\n')],
+    ['list', Array.from({length: 60}, () => '- entry').join('\n')],
+  ])('bounds the opening batch when one %s fills the viewport', (type, block) => {
+    const doc = compile(['# Title', block, ...Array.from({length: 60}, (_, i) => '## Section ' + i)].join('\n\n')).document;
+    expect(doc.nodes[1].type).toBe(type);
+    const deps = new Map(Object.entries(doc.dependencies!));
+    expect([...indexProgressiveRoots(doc, deps, 720).first!]).toEqual([0, 1]);
+  });
+
+  it('estimates long plain paragraphs without trusting source attributes or changing print output', () => {
+    const long = '文'.repeat(1024);
+    const source = ['# Title', long, 'short', ...Array.from({ length: 220 }, () => 'ordinary')].join('\n\n');
+    const view = (mode: 'interactive' | 'static') =>
+      renderToStaticMarkup(createElement(LocalReactiveDocument, { source, mode, progressive: true }));
+    const html = view('interactive');
+    expect(html.match(/data-rmd-prose-lines="\d+"/g)).toEqual(['data-rmd-prose-lines="32"']);
+    expect(view('static')).not.toContain('data-rmd-prose-lines');
+  });
+
   it('keeps full static and server trees even when progression is requested', () => {
     for (const mode of ['static', 'interactive'] as const) {
       const markup = (progressive: boolean) =>

@@ -3,6 +3,37 @@ import type { RenderEnv } from './view-render-context';
 
 export const PAGE = 16;
 
+// The budget uses roughly 36px per unit. Count literal lines, not bytes:
+// long links and markup need not consume any visible space. Stop scanning
+// once this block alone has covered the remaining viewport.
+function openingCost(node: LocalNode, remaining: number): number {
+  switch (node.type) {
+    case 'component':
+      return node.name === 'validation' ? 0 : 2 + 2 * Math.min(6, node.children?.length ?? 0);
+    case 'table':
+      return Math.max(1, node.children?.length ?? 0);
+    case 'list':
+      return Math.max(1, Math.ceil((node.children?.length ?? 0) / 2));
+    case 'paragraph':
+    case 'code': {
+      let lines = 1;
+      if (node.type === 'paragraph') {
+        for (const child of node.children ?? []) {
+          if (child.type === 'break' && ++lines >= remaining * 2) break;
+        }
+      } else {
+        const value = node.value ?? '';
+        for (let at = value.indexOf('\n'); at >= 0; at = value.indexOf('\n', at + 1)) {
+          if (++lines >= remaining * 2) break;
+        }
+      }
+      return Math.ceil(lines / 2);
+    }
+    default:
+      return 1;
+  }
+}
+
 /**
  * Declarations and runtime values are global; only their visual projections
  * can wait. Index nested control owners once, without assuming source order.
@@ -41,9 +72,7 @@ export function indexProgressiveRoots(document: LocalDocument, dependencies: Ren
   };
   for (let index = 0; budget > 0 && index < document.nodes.length; index++) {
     add(index);
-    const root = document.nodes[index];
-    if (root.type !== 'component') budget--;
-    else if (root.name !== 'validation') budget -= 2 + 2 * Math.min(6, root.children?.length ?? 0);
+    budget -= openingCost(document.nodes[index], budget);
   }
 
   // Resolve forward declarations, computed reads, and cycles without

@@ -37,10 +37,11 @@ export interface LocalComponentSeedInput {
 /** FNV-1a over UTF-8 bytes. Integrity helper only, never a signature. */
 export function fnv1a32(value: string): number {
   const bytes = textEncoder.encode(value);
-  let hash = FNV_OFFSET_BASIS;
+  // Keep the accumulator in signed 32-bit form through the hot loop.
+  // Only the public result, not each intermediate product, is unsigned.
+  let hash = FNV_OFFSET_BASIS | 0;
   for (let index = 0; index < bytes.length; index += 1) {
-    hash ^= bytes[index];
-    hash = Math.imul(hash, FNV_PRIME) >>> 0;
+    hash = Math.imul(hash ^ bytes[index], FNV_PRIME);
   }
   return hash >>> 0;
 }

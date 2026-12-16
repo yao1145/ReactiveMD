@@ -12,6 +12,7 @@
     "src/observability.ts",
     "src/local/transport/worker-pool.ts",
     "src/react/index.ts",
+    "src/react/rendering/code/code-preparation.ts",
     "src/react/minimal.tsx",
     "src/react/packed.tsx",
     "src/react/runtime/index.ts",

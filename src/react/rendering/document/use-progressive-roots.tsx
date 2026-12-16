@@ -52,10 +52,8 @@ export function useProgressiveRoots(env: RenderEnv, doc: LocalDocument, enabled:
     // article does not re-run style/layout and reconcile every previous page
     // on every animation frame. A reveal or print still takes priority.
     frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        if (!active) return;
-        startTransition(() => setCompleted(doc));
-      });
+      if (!active) return;
+      startTransition(() => setCompleted(doc));
     });
     window.addEventListener('beforeprint', finish);
     window.addEventListener('hashchange', finish);
