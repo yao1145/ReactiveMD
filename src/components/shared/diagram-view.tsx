@@ -3,10 +3,12 @@ import {
   useId,
   useMemo,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import { DiagramInspector, useDiagramInspector } from '../diagram/diagram-inspector';
+import { INTERACTIVE_CARD, tryOrderedDiagramLayout } from '../diagram/ordered-layout';
 import { localCodeUnitPrefix } from '../../local/source/source-context';
 import { VisualFrame } from './visual-frame';
 import { VisualMessage, Notes, VisualShell } from './visual-helpers';
@@ -24,6 +26,9 @@ import {
   type DiagramLayoutResult,
 } from '../../react/component-utils';
 import type { LocalComponentContext, LocalComponentContent } from '../../react/component-api';
+
+// A local server snapshot avoids pulling the plotting pack's hydration chunk.
+const subscribeNone = () => () => {};
 
 const DIAGRAM_NODE_WIDTH = 120;
 const DIAGRAM_NODE_HEIGHT = 46;
@@ -82,6 +87,7 @@ interface DiagramModelEdge {
   from: string;
   to: string;
   label: string;
+  metrics: DiagramLabelMetrics | null;
 }
 
 const DIAGRAM_WIDE_CHAR =
@@ -112,6 +118,12 @@ function wrapDiagramLabel(label: string, maxWidth = DIAGRAM_EDGE_LABEL_MAX_WIDTH
   let line = '';
   for (const char of label) {
     if (line && estimateDiagramTextWidth(line + char) * fontScale > maxWidth) {
+      // Once the final line overflows, none of the remaining characters
+      // can fit alongside the ellipsis. Keep the full accessible label below.
+      if (lines.length === DIAGRAM_EDGE_LABEL_MAX_LINES - 1) {
+        lines.push(fitDiagramLabelLine(line + char, maxWidth, fontScale));
+        return lines;
+      }
       lines.push(line);
       line = char;
     } else {
@@ -119,14 +131,7 @@ function wrapDiagramLabel(label: string, maxWidth = DIAGRAM_EDGE_LABEL_MAX_WIDTH
     }
   }
   if (line) lines.push(line);
-  if (lines.length <= DIAGRAM_EDGE_LABEL_MAX_LINES) return lines;
-  const kept = lines.slice(0, DIAGRAM_EDGE_LABEL_MAX_LINES);
-  kept[DIAGRAM_EDGE_LABEL_MAX_LINES - 1] = fitDiagramLabelLine(
-    lines.slice(DIAGRAM_EDGE_LABEL_MAX_LINES - 1).join(''),
-    maxWidth,
-    fontScale,
-  );
-  return kept;
+  return lines;
 }
 
 interface DiagramLabelMetrics {
@@ -174,7 +179,7 @@ export function DiagramView(context: LocalComponentContext) {
 
   const notes: string[] = [];
   const nodes: DiagramModelNode[] = [];
-  const seenIds = new Set<string>();
+  const nodesById = new Map<string, DiagramModelNode>();
   for (const child of componentChildren) {
     if (child.name !== 'node') continue;
     const id = (child.attrs.id ?? '').trim();
@@ -182,17 +187,18 @@ export function DiagramView(context: LocalComponentContext) {
       notes.push(t('Ignored a node without an id.', '已忽略缺少 id 的节点。'));
       continue;
     }
-    if (seenIds.has(id)) {
+    if (nodesById.has(id)) {
       notes.push(t(`Duplicate node id ${id}; ignored the later node.`, `节点 id 重复（${id}），已忽略后一个节点。`));
       continue;
     }
-    seenIds.add(id);
     const toneRaw = String(child.props.tone ?? 'neutral').trim();
     const tone: DiagramTone = toneRaw === 'success' || toneRaw === 'warning' ? toneRaw : 'neutral';
     const label = typeof child.props.label === 'string'
       ? child.props.label
       : (child.attrs.label ?? id);
-    nodes.push({ id, label: label || id, tone, children: child.children });
+    const node = { id, label: label || id, tone, children: child.children };
+    nodes.push(node);
+    nodesById.set(id, node);
   }
 
   const edges: DiagramModelEdge[] = [];
@@ -201,7 +207,7 @@ export function DiagramView(context: LocalComponentContext) {
     if (child.name !== 'edge') continue;
     const from = (child.attrs.from ?? '').trim();
     const to = (child.attrs.to ?? '').trim();
-    if (!from || !to || !seenIds.has(from) || !seenIds.has(to)) {
+    if (!from || !to || !nodesById.has(from) || !nodesById.has(to)) {
       notes.push(t(`Edge ${from || '?'} → ${to || '?'} references a missing endpoint; ignored.`, `连线 ${from || '?'} → ${to || '?'} 缺少端点，已忽略。`));
       continue;
     }
@@ -212,29 +218,36 @@ export function DiagramView(context: LocalComponentContext) {
       continue;
     }
     edgeKeys.add(key);
-    edges.push({ key, from, to, label });
+    edges.push({ key, from, to, label, metrics: label ? diagramLabelMetrics(label) : null });
   }
 
   const layoutInput: DiagramLayoutInput = {
     direction,
-    nodes: nodes.map((entry) => ({ id: entry.id, width: interactive ? 164 : DIAGRAM_NODE_WIDTH, height: interactive ? 64 : DIAGRAM_NODE_HEIGHT })),
-    edges: edges.map((edge) => {
-      const metrics = edge.label ? diagramLabelMetrics(edge.label) : null;
-      return {
-        id: edge.key,
-        from: edge.from,
-        to: edge.to,
-        label: edge.label,
-        labelWidth: metrics?.width,
-        labelHeight: metrics?.height,
-      };
-    }),
+    nodes: nodes.map((entry) => ({
+      id: entry.id,
+      width: interactive ? INTERACTIVE_CARD.width : DIAGRAM_NODE_WIDTH,
+      height: interactive ? INTERACTIVE_CARD.height : DIAGRAM_NODE_HEIGHT,
+    })),
+    edges: edges.map((edge) => ({
+      id: edge.key,
+      from: edge.from,
+      to: edge.to,
+      label: edge.label,
+      labelWidth: edge.metrics?.width,
+      labelHeight: edge.metrics?.height,
+    })),
   };
   const layoutKey = diagramLayoutKey(layoutInput);
-  const fallbackLayout = useMemo(() => createDiagramLayoutFallback(layoutInput), [layoutKey]);
+  // Keep SSR and the hydration pass identical. Only a client-side interactive
+  // diagram can skip the provisional geometry and mount final paths directly.
+  const hydrated = useSyncExternalStore(subscribeNone, () => true, () => false);
+  const initial = useMemo(() => {
+    const ordered = interactive && hydrated ? tryOrderedDiagramLayout(layoutInput) : null;
+    return { layout: ordered ?? createDiagramLayoutFallback(layoutInput), ready: !!ordered };
+  }, [interactive, hydrated, layoutKey]);
   const [resolvedLayout, setResolvedLayout] = useState<{ key: string; layout: DiagramLayoutResult } | null>(null);
   useEffect(() => {
-    if (layoutInput.nodes.length === 0) return undefined;
+    if (!hydrated || initial.ready || layoutInput.nodes.length === 0) return undefined;
     let active = true;
     layoutDiagram(layoutInput)
       .then((result) => {
@@ -246,8 +259,8 @@ export function DiagramView(context: LocalComponentContext) {
     return () => {
       active = false;
     };
-  }, [layoutKey]);
-  const layout = resolvedLayout && resolvedLayout.key === layoutKey ? resolvedLayout.layout : fallbackLayout;
+  }, [hydrated, initial.ready, layoutKey]);
+  const layout = !initial.ready && resolvedLayout?.key === layoutKey ? resolvedLayout.layout : initial.layout;
 
   if (nodes.length === 0) {
     return (
@@ -267,16 +280,15 @@ export function DiagramView(context: LocalComponentContext) {
   } catch {
     runtimeSelected = null;
   }
-  const ids = new Set(nodes.map((entry) => entry.id));
   const initialAttr = (content.attrs.initial ?? '').trim();
-  const fallbackId = initialAttr && ids.has(initialAttr) ? initialAttr : nodes[0].id;
+  const fallbackId = initialAttr && nodesById.has(initialAttr) ? initialAttr : nodes[0].id;
   const selectedId =
-    runtimeSelected && ids.has(runtimeSelected)
+    runtimeSelected && nodesById.has(runtimeSelected)
       ? runtimeSelected
-      : localSelected && ids.has(localSelected)
+      : localSelected && nodesById.has(localSelected)
         ? localSelected
         : fallbackId;
-  const inspectedNode = interactive ? nodes.find(entry => entry.id === inspector.active?.id) : undefined;
+  const inspectedNode = interactive && inspector.active ? nodesById.get(inspector.active.id) : undefined;
   const relatedIds = new Set<string>();
   if (inspectedNode) {
     relatedIds.add(inspectedNode.id);
@@ -287,9 +299,9 @@ export function DiagramView(context: LocalComponentContext) {
     }
   }
   const staticSelectedId =
-    runtimeSelected && ids.has(runtimeSelected)
+    runtimeSelected && nodesById.has(runtimeSelected)
       ? runtimeSelected
-      : initialAttr && ids.has(initialAttr)
+      : initialAttr && nodesById.has(initialAttr)
         ? initialAttr
         : null;
 
@@ -322,10 +334,9 @@ export function DiagramView(context: LocalComponentContext) {
         />
       </g>,
     );
-    if (!edge.label) continue;
+    const label = edge.metrics;
     const labelBox = edgeLayout.label;
-    if (!labelBox) continue;
-    const label = diagramLabelMetrics(edge.label);
+    if (!label || !labelBox) continue;
     const labelX = labelBox.x + labelBox.width / 2;
     const labelY = labelBox.y + labelBox.height / 2;
     edgeLabels.push(
@@ -490,8 +501,8 @@ export function DiagramView(context: LocalComponentContext) {
             <li key={`description-node-${entry.id}`}>{entry.label}</li>
           ))}
           {edges.map((edge) => {
-            const from = nodes.find((entry) => entry.id === edge.from);
-            const to = nodes.find((entry) => entry.id === edge.to);
+            const from = nodesById.get(edge.from);
+            const to = nodesById.get(edge.to);
             return (
               <li key={`description-edge-${edge.key}`}>
                 {from?.label ?? edge.from} → {to?.label ?? edge.to}

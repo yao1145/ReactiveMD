@@ -1,4 +1,4 @@
-import type { ELK as ElkApi, ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk.bundled.js';
+import { LAYER_GAP, NODE_GAP, rememberLayout } from './layout-options';
 
 /* Layered diagram geometry.
 
@@ -113,12 +113,12 @@ export interface DiagramLayoutResult {
   source: 'elk' | 'fallback';
 }
 
+/** Internal geometry has no solver status. Only the public async API reports ELK vs fallback. */
+export type DiagramGeometry = Omit<DiagramLayoutResult, 'source'>;
+
 const LAYOUT_MARGIN = 22;
-const NODE_GAP = 40;
-const LAYER_GAP = 72;
 const LOOP_OFFSET = 28;
 const BACK_ROUTE_OFFSET = 26;
-const LAYOUT_CACHE_LIMIT = 24;
 
 /* ------------------------------------------------------------------ */
 /* Stable input key and async cache                                    */
@@ -139,51 +139,7 @@ export function diagramLayoutKey(input: DiagramLayoutInput): string {
   ]);
 }
 
-let elkInstance: Promise<ElkApi> | undefined;
-
-type ElkConstructor = new () => ElkApi;
-
-/**
- * ELK is about 1.4 MB of generated code that only a mounted diagram needs, and
- * the synchronous fallback already covers SSR and first paint. Load it on the
- * first layout so documents without diagrams never download or parse it.
- *
- * Bundlers resolve the UMD default export directly, while Node's CJS interop
- * can hand back the module namespace. Support both so the same build works in
- * browsers, SSR and tests.
- */
-function getElk(): Promise<ElkApi> {
-  return elkInstance ??= import('elkjs/lib/elk.bundled.js').then(module => {
-    const imported = module as unknown as ElkConstructor & { default?: ElkConstructor & { default?: ElkConstructor } };
-    const constructor = imported.default?.default ?? imported.default ?? imported;
-    return new constructor();
-  }).catch(error => {
-    elkInstance = undefined;
-    throw error;
-  });
-}
-
 const layoutCache = new Map<string, Promise<DiagramLayoutResult>>();
-const geometryCache = new Map<string, Promise<ElkNode>>();
-
-function rememberLayout<T>(cache: Map<string, Promise<T>>, key: string, pending: Promise<T>): Promise<T> {
-  cache.set(key, pending);
-  if (cache.size > LAYOUT_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-  return pending;
-}
-
-function layeredGeometry(graph: ElkNode): Promise<ElkNode> {
-  // ELK sees positional IDs. Diagrams with identical geometry can share
-  // an in-flight layout even when their authored node and edge IDs differ.
-  const key = JSON.stringify(graph);
-  const cached = geometryCache.get(key);
-  if (cached) return cached;
-  const pending = getElk().then(elk => elk.layout(graph)).catch(error => {
-    if (geometryCache.get(key) === pending) geometryCache.delete(key);
-    throw error;
-  });
-  return rememberLayout(geometryCache, key, pending);
-}
 
 /**
  * Resolves the layered layout. Failures (including an unsupported runtime)
@@ -193,126 +149,18 @@ export function layoutDiagram(input: DiagramLayoutInput): Promise<DiagramLayoutR
   const key = diagramLayoutKey(input);
   const cached = layoutCache.get(key);
   if (cached) return cached;
-  const pending = runElk(input).catch(() => createDiagramLayoutFallback(input));
-  return rememberLayout(layoutCache, key, pending);
-}
-
-async function runElk(input: DiagramLayoutInput): Promise<DiagramLayoutResult> {
-  const elkNodeIds = new Map<string, string>();
-  const nodeIds = new Map<string, string>();
-  input.nodes.forEach((node, index) => {
-    const id = `n${index}`;
-    elkNodeIds.set(node.id, id);
-    nodeIds.set(id, node.id);
-  });
-
-  const elkEdgeIds = new Map<string, string>();
-  const edgeIds = new Map<string, string>();
-  input.edges.forEach((edge, index) => {
-    if (!elkNodeIds.has(edge.from) || !elkNodeIds.has(edge.to)) return;
-    const id = `e${index}`;
-    elkEdgeIds.set(edge.id, id);
-    edgeIds.set(id, edge.id);
-  });
-
-  const children = input.nodes.map((node) => ({
-    id: elkNodeIds.get(node.id)!,
-    width: Math.max(1, node.width),
-    height: Math.max(1, node.height),
-  }));
-
-  const edges: ElkExtendedEdge[] = [];
-  for (const edge of input.edges) {
-    const id = elkEdgeIds.get(edge.id);
-    const source = elkNodeIds.get(edge.from);
-    const target = elkNodeIds.get(edge.to);
-    if (!id || !source || !target) continue;
-    const elkEdge: ElkExtendedEdge = { id, sources: [source], targets: [target] };
-    if (edge.labelWidth && edge.labelHeight) {
-      // ELK skips empty text labels even when explicit dimensions are supplied.
-      elkEdge.labels = [{ text: edge.label || 'label', width: edge.labelWidth, height: edge.labelHeight }];
-    }
-    edges.push(elkEdge);
-  }
-
-  const graph: ElkNode = {
-    id: 'diagram',
-    layoutOptions: {
-      'elk.algorithm': 'layered',
-      'elk.direction': input.direction === 'down' ? 'DOWN' : 'RIGHT',
-      'elk.edgeRouting': 'SPLINES',
-      'elk.padding': '[top=0,left=0,bottom=0,right=0]',
-      'elk.spacing.nodeNode': String(NODE_GAP),
-      'elk.layered.spacing.nodeNodeBetweenLayers': String(LAYER_GAP),
-      'elk.spacing.edgeNode': '20',
-      'elk.spacing.edgeEdge': '14',
-      'elk.spacing.edgeLabel': '8',
-      /* Declaration order marks the primary chain; edges that close a cycle
-         become reverse edges and are routed around the outside. */
-      'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER',
-      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-      'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
-      'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
-    },
-    children,
-    edges,
+  // The converter itself is lazy. Pin the request to the geometry used by
+  // its cache key even if a caller reuses mutable arrays while ELK loads.
+  const snapshot = {
+    direction: input.direction,
+    nodes: input.nodes.map(node => ({ ...node })),
+    edges: input.edges.map(edge => ({ ...edge })),
   };
-
-  const result = await layeredGeometry(graph);
-
-  const inputSizes = new Map(input.nodes.map((node) => [node.id, node]));
-  const nodes = new Map<string, DiagramNodeLayout>();
-  for (const child of result.children ?? []) {
-    const id = nodeIds.get(child.id);
-    if (!id) continue;
-    const expected = inputSizes.get(id);
-    const width = child.width ?? expected?.width ?? 0;
-    const height = child.height ?? expected?.height ?? 0;
-    nodes.set(id, {
-      x: (child.x ?? 0) + width / 2,
-      y: (child.y ?? 0) + height / 2,
-      width,
-      height,
-    });
-  }
-  if (nodes.size !== input.nodes.length) return createDiagramLayoutFallback(input);
-
-  const edgeLayouts = new Map<string, DiagramEdgeLayout>();
-  for (const edge of result.edges ?? []) {
-    const id = edgeIds.get(edge.id ?? '');
-    if (!id) continue;
-    const sections: DiagramEdgeSection[] = (edge.sections ?? []).map((section) => ({
-      startPoint: { ...section.startPoint },
-      endPoint: { ...section.endPoint },
-      bendPoints: (section.bendPoints ?? []).map((point) => ({ ...point })),
-      cubic: true,
-    }));
-    const label = edge.labels?.[0];
-    let labelRect: DiagramLabelRect | undefined;
-    if (
-      label &&
-      typeof label.x === 'number' &&
-      typeof label.y === 'number' &&
-      typeof label.width === 'number' &&
-      typeof label.height === 'number'
-    ) {
-      labelRect = {
-        x: label.x,
-        y: label.y,
-        width: label.width,
-        height: label.height,
-      };
-    }
-    edgeLayouts.set(id, { sections, label: labelRect });
-  }
-
-  return finalizeLayout(input, {
-    width: result.width ?? 0,
-    height: result.height ?? 0,
-    nodes,
-    edges: edgeLayouts,
-    source: 'elk',
-  });
+  const pending = import('./elk-layout')
+    .then(({ runElk }) => runElk(snapshot))
+    .then(layout => ({ ...finalizeLayout(snapshot, layout), source: 'elk' as const }))
+    .catch(() => createDiagramLayoutFallback(snapshot));
+  return rememberLayout(layoutCache, key, pending);
 }
 
 /* ------------------------------------------------------------------ */
@@ -428,13 +276,10 @@ export function createDiagramLayoutFallback(input: DiagramLayoutInput): DiagramL
     cursor += layerWidths[layerIndex] + primaryGap;
   });
 
-  return finalizeLayout(input, {
-    width: 0,
-    height: 0,
-    nodes,
-    edges: new Map(),
+  return {
+    ...finalizeLayout(input, { width: 0, height: 0, nodes, edges: new Map() }),
     source: 'fallback',
-  });
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -446,39 +291,27 @@ interface EdgeRoute {
   labelAnchor: DiagramPoint;
 }
 
-function finalizeLayout(
+/** Takes ownership of fresh maps and points; never pass cached ELK objects. */
+export function finalizeLayout(
   input: DiagramLayoutInput,
-  layout: DiagramLayoutResult,
-): DiagramLayoutResult {
-  const nodes = new Map(layout.nodes);
-  const edges = new Map(layout.edges);
-  const outer = outerExtent(nodes, input.direction);
+  layout: DiagramGeometry,
+): DiagramGeometry {
+  const { nodes, edges } = layout;
+  let outer: number | undefined;
 
   for (const edge of input.edges) {
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
     if (!from || !to) continue;
     const current = edges.get(edge.id);
-    let sections = current?.sections ?? [];
-    let anchor: DiagramPoint | null = null;
-    if (sections.length === 0) {
-      const route = routeEdge(input.direction, from, to, edge.from === edge.to, outer,
-        edge.labelWidth ?? 0, edge.labelHeight ?? 0);
-      sections = route.sections;
-      anchor = route.labelAnchor;
-    }
-    let label = current?.label;
-    if (!label && edge.labelWidth && edge.labelHeight) {
-      const centre = anchor ?? routeMidpoint(sections);
-      if (centre) {
-        label = {
-          x: centre.x - edge.labelWidth / 2,
-          y: centre.y - edge.labelHeight / 2,
-          width: edge.labelWidth,
-          height: edge.labelHeight,
-        };
-      }
-    }
+    if (current?.sections.length) continue;
+    outer ??= outerExtent(nodes, input.direction);
+    const { sections, labelAnchor } = routeEdge(input.direction, from, to, edge.from === edge.to, outer,
+      edge.labelWidth ?? 0, edge.labelHeight ?? 0);
+    const label = current?.label ?? (edge.labelWidth && edge.labelHeight ? {
+      x: labelAnchor.x - edge.labelWidth / 2, y: labelAnchor.y - edge.labelHeight / 2,
+      width: edge.labelWidth, height: edge.labelHeight,
+    } : undefined);
     edges.set(edge.id, { sections, label });
   }
 
@@ -535,7 +368,6 @@ function finalizeLayout(
     height: maxY - minY + LAYOUT_MARGIN * 2,
     nodes,
     edges,
-    source: layout.source,
   };
 }
 
@@ -562,179 +394,44 @@ function routeEdge(
   labelWidth: number,
   labelHeight: number,
 ): EdgeRoute {
-  if (self) {
-    if (direction === 'right') {
-      const top = from.y - from.height / 2;
-      const loopY = top - Math.max(LOOP_OFFSET, labelHeight / 2 + 12);
-      const left = from.x - 18;
-      const right = from.x + 18;
-      return {
-        sections: [
-          {
-            startPoint: { x: right, y: top },
-            bendPoints: [
-              { x: right, y: loopY },
-              { x: left, y: loopY },
-            ],
-            endPoint: { x: left, y: top },
-          },
-        ],
-        labelAnchor: { x: from.x, y: loopY },
-      };
-    }
-    const right = from.x + from.width / 2;
-    const loopX = right + Math.max(LOOP_OFFSET, labelWidth / 2 + 12);
-    const top = from.y - 18;
-    const bottom = from.y + 18;
+  // Work along/cross the layer axis. Only self-loops have an asymmetric
+  // convention: above a horizontal card, to the right of a vertical one.
+  const right = direction === 'right';
+  const point = (along: number, cross: number): DiagramPoint =>
+    right ? { x: along, y: cross } : { x: cross, y: along };
+  const start = right ? from.x : from.y;
+  const end = right ? to.x : to.y;
+  const a = right ? from.y : from.x;
+  const b = right ? to.y : to.x;
+  if (!self && end > start + 1) {
+    const near = start + (right ? from.width : from.height) / 2;
+    const far = end - (right ? to.width : to.height) / 2;
+    const mid = (near + far) / 2;
+    const straight = Math.abs(b - a) < 0.5;
     return {
-      sections: [
-        {
-          startPoint: { x: right, y: top },
-          bendPoints: [
-            { x: loopX, y: top },
-            { x: loopX, y: bottom },
-          ],
-          endPoint: { x: right, y: bottom },
-        },
-      ],
-      labelAnchor: { x: loopX, y: from.y },
+      sections: [{
+        startPoint: point(near, a),
+        bendPoints: straight ? [] : [point(mid, a), point(mid, b)],
+        endPoint: point(far, b),
+      }],
+      labelAnchor: point(mid, straight ? a : (a + b) / 2),
     };
   }
 
-  const forward =
-    direction === 'right' ? to.x > from.x + 1 : to.y > from.y + 1;
-
-  if (direction === 'right') {
-    if (forward) {
-      const x1 = from.x + from.width / 2;
-      const y1 = from.y;
-      const x2 = to.x - to.width / 2;
-      const y2 = to.y;
-      if (Math.abs(y2 - y1) < 0.5) {
-        return {
-          sections: [
-            {
-              startPoint: { x: x1, y: y1 },
-              bendPoints: [],
-              endPoint: { x: x2, y: y2 },
-            },
-          ],
-          labelAnchor: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
-        };
-      }
-      const midX = (x1 + x2) / 2;
-      return {
-        sections: [
-          {
-            startPoint: { x: x1, y: y1 },
-            bendPoints: [
-              { x: midX, y: y1 },
-              { x: midX, y: y2 },
-            ],
-            endPoint: { x: x2, y: y2 },
-          },
-        ],
-        labelAnchor: { x: midX, y: (y1 + y2) / 2 },
-      };
-    }
-    const routeY = outer + Math.max(BACK_ROUTE_OFFSET, labelHeight / 2 + 12);
-    const x1 = from.x;
-    const y1 = from.y + from.height / 2;
-    const x2 = to.x;
-    const y2 = to.y + to.height / 2;
-    return {
-      sections: [
-        {
-          startPoint: { x: x1, y: y1 },
-          bendPoints: [
-            { x: x1, y: routeY },
-            { x: x2, y: routeY },
-          ],
-          endPoint: { x: x2, y: y2 },
-        },
-      ],
-      labelAnchor: { x: (x1 + x2) / 2, y: routeY },
-    };
-  }
-
-  if (forward) {
-    const x1 = from.x;
-    const y1 = from.y + from.height / 2;
-    const x2 = to.x;
-    const y2 = to.y - to.height / 2;
-    if (Math.abs(x2 - x1) < 0.5) {
-      return {
-        sections: [
-          {
-            startPoint: { x: x1, y: y1 },
-            bendPoints: [],
-            endPoint: { x: x2, y: y2 },
-          },
-        ],
-        labelAnchor: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
-      };
-    }
-    const midY = (y1 + y2) / 2;
-    return {
-      sections: [
-        {
-          startPoint: { x: x1, y: y1 },
-          bendPoints: [
-            { x: x1, y: midY },
-            { x: x2, y: midY },
-          ],
-          endPoint: { x: x2, y: y2 },
-        },
-      ],
-      labelAnchor: { x: (x1 + x2) / 2, y: midY },
-    };
-  }
-  const routeX = outer + Math.max(BACK_ROUTE_OFFSET, labelWidth / 2 + 12);
-  const x1 = from.x + from.width / 2;
-  const y1 = from.y;
-  const x2 = to.x + to.width / 2;
-  const y2 = to.y;
+  const sign = self && right ? -1 : 1;
+  const startSide = a + sign * (right ? from.height : from.width) / 2;
+  const endSide = b + sign * (right ? to.height : to.width) / 2;
+  const offset = Math.max(self ? LOOP_OFFSET : BACK_ROUTE_OFFSET,
+    (right ? labelHeight : labelWidth) / 2 + 12);
+  const lane = (self ? startSide : outer) + sign * offset;
+  const near = self ? start - sign * 18 : start;
+  const far = self ? end + sign * 18 : end;
   return {
-    sections: [
-      {
-        startPoint: { x: x1, y: y1 },
-        bendPoints: [
-          { x: routeX, y: y1 },
-          { x: routeX, y: y2 },
-        ],
-        endPoint: { x: x2, y: y2 },
-      },
-    ],
-    labelAnchor: { x: routeX, y: (y1 + y2) / 2 },
+    sections: [{
+      startPoint: point(near, startSide),
+      bendPoints: [point(near, lane), point(far, lane)],
+      endPoint: point(far, endSide),
+    }],
+    labelAnchor: point((start + end) / 2, lane),
   };
-}
-
-function routeMidpoint(sections: DiagramEdgeSection[]): DiagramPoint | null {
-  const segments: { start: DiagramPoint; end: DiagramPoint; length: number }[] = [];
-  let total = 0;
-  for (const section of sections) {
-    const points = [section.startPoint, ...section.bendPoints, section.endPoint];
-    for (let index = 1; index < points.length; index += 1) {
-      const start = points[index - 1];
-      const end = points[index];
-      const length = Math.hypot(end.x - start.x, end.y - start.y);
-      if (length > 0) {
-        segments.push({ start, end, length });
-        total += length;
-      }
-    }
-  }
-  if (segments.length === 0) return null;
-  let remaining = total / 2;
-  for (const segment of segments) {
-    if (remaining <= segment.length) {
-      const ratio = segment.length === 0 ? 0 : remaining / segment.length;
-      return {
-        x: segment.start.x + (segment.end.x - segment.start.x) * ratio,
-        y: segment.start.y + (segment.end.y - segment.start.y) * ratio,
-      };
-    }
-    remaining -= segment.length;
-  }
-  return segments[segments.length - 1].end;
 }
