@@ -47,8 +47,8 @@ function localValueKey(value: LocalValue | undefined): string {
   return `${typeof value}:${JSON.stringify(value)}`;
 }
 
-/** Signature of document metadata that can change an anchor's rendered id. */
-export function anchorMetadataKey(document: LocalDocument, installed?: readonly LocalComponentDefinition[]): string {
+/** Only a heading containing an interpolation reads these values. */
+function dynamicAnchorValues(document: LocalDocument): string {
   let initial = '';
   const initialState = document.initialState ?? {};
   for (const key of Object.keys(initialState).sort()) {
@@ -61,21 +61,49 @@ export function anchorMetadataKey(document: LocalDocument, installed?: readonly 
     if (!computation) continue;
     computations += `${key}\u0000${computation.kind}\u0000${computation.source}\u0000${localValueKey(computation.value)}\u0002`;
   }
-  const anchorRules = JSON.stringify([...anchorRuleAttributes(document, installed)].sort(([a], [b]) => a.localeCompare(b)));
-  return `${initial}\u0003${computations}\u0003${anchorRules}`;
+  return `${initial}\u0003${computations}`;
+}
+
+/** Collect both document-wide projections before React starts mounting roots. */
+export function projectDocumentStructure(
+  document: LocalDocument,
+  installed?: readonly LocalComponentDefinition[],
+): { anchors: AnchorProjection; footnotes: FootnoteProjection } {
+  const anchors: LocalNode[] = [];
+  const footnotes: LocalNode[] = [];
+  const attributes = anchorRuleAttributes(document, installed);
+  let dynamicHeading = false;
+  for (const node of walkLocalNodes(document.nodes)) {
+    if (node.type === 'heading') {
+      anchors.push(node);
+      if (!dynamicHeading && node.children) {
+        for (const child of walkLocalNodes(node.children)) {
+          if (child.type === 'interpolation') {
+            dynamicHeading = true;
+            break;
+          }
+        }
+      }
+    } else if (node.type === 'component' || node.type === 'hostComponent') {
+      const attribute = attributes.get(node.name ?? '');
+      if (attribute !== undefined && typeof node.attrs?.[attribute] === 'string') anchors.push(node);
+    } else if (typeof node.attrs?.id === 'string') {
+      anchors.push(node);
+    }
+    if (node.type === 'footnoteDefinition' || node.type === 'footnoteReference') footnotes.push(node);
+  }
+  // Changing anchor rules still invalidates explicit ids. Ordinary headings
+  // don't need to stringify every component binding on document open.
+  const rules = anchors.length ? JSON.stringify([...attributes].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : '';
+  const values = dynamicHeading ? dynamicAnchorValues(document) : '';
+  return {
+    anchors: { nodes: anchors, metadata: values + '\u0003' + rules },
+    footnotes: { nodes: footnotes },
+  };
 }
 
 export function projectAnchors(document: LocalDocument, installed?: readonly LocalComponentDefinition[]): AnchorProjection {
-  const nodes: LocalNode[] = [];
-  const attributes = anchorRuleAttributes(document, installed);
-    for (const node of walkLocalNodes(document.nodes)) {
-      const component = node.type === 'component' || node.type === 'hostComponent';
-      const explicitHtmlId = !component && typeof node.attrs?.id === 'string';
-      const attribute = component ? attributes.get(node.name ?? '') : undefined;
-      const explicitAnchor = attribute !== undefined && typeof node.attrs?.[attribute] === 'string';
-      if (node.type === 'heading' || explicitHtmlId || explicitAnchor) nodes.push(node);
-    }
-  return { nodes, metadata: nodes.length ? anchorMetadataKey(document, installed) : '' };
+  return projectDocumentStructure(document, installed).anchors;
 }
 
 export function sameAnchorProjection(previous: AnchorProjection, next: AnchorProjection): boolean {
@@ -94,11 +122,7 @@ export function sameAnchorProjection(previous: AnchorProjection, next: AnchorPro
 }
 
 export function projectFootnotes(document: LocalDocument): FootnoteProjection {
-  const nodes: LocalNode[] = [];
-    for (const node of walkLocalNodes(document.nodes)) {
-      if (node.type === 'footnoteDefinition' || node.type === 'footnoteReference') nodes.push(node);
-    }
-  return { nodes };
+  return projectDocumentStructure(document).footnotes;
 }
 
 export function sameFootnoteProjection(previous: FootnoteProjection, next: FootnoteProjection): boolean {
@@ -288,6 +312,7 @@ interface DependencyIndexCache {
   document: LocalDocument | null;
   installed: readonly LocalComponentDefinition[] | null;
   index: DependencyIndex;
+  persisted?: LocalDocument['dependencies'];
   lookup: DependencyLookup;
 }
 
@@ -307,7 +332,13 @@ export function useDependencyIndex(
       document: null,
       installed: null,
       index: EMPTY_DEPENDENCY_INDEX,
-      lookup: { get: (nodeId) => cache.current?.index.get(nodeId) },
+      lookup: { get(nodeId) {
+        const data = cache.current?.persisted;
+        // Match Object.entries' own enumerable keys, including for a document
+        // deserialized from a host. No second copy is needed just for lookup.
+        if (data) return Object.prototype.propertyIsEnumerable.call(data, nodeId) ? data[nodeId] : undefined;
+        return cache.current?.index.get(nodeId);
+      } },
     };
     cache.current = entry;
   }
@@ -316,8 +347,9 @@ export function useDependencyIndex(
     entry.document = document;
   } else if (entry.document !== document || entry.installed !== installed) {
     let index: DependencyIndex;
+    entry.persisted = document.dependencies;
     try {
-      index = collectNodeDependencies(document, installed);
+      index = entry.persisted ? EMPTY_DEPENDENCY_INDEX : collectNodeDependencies(document, installed);
     } catch {
       index = EMPTY_DEPENDENCY_INDEX;
     }

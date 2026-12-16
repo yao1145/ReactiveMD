@@ -68,8 +68,7 @@ import {
   composeDiagnostics,
 } from './view-revision';
 import {
-  projectAnchors,
-  projectFootnotes,
+  projectDocumentStructure,
   sameAnchorProjection,
   sameFootnoteProjection,
   validationDiagnosticKey,
@@ -441,9 +440,11 @@ function LocalDocumentViewLocal({
   // Anchor ids, footnote numbering and dependency analysis are projections of
   // the document: a prose-only edit keeps their identity, so the render
   // environment (and every memoized block) stays stable.
+  let structure: ReturnType<typeof projectDocumentStructure> | undefined;
+  const projectStructure = (value: LocalDocument) => structure ??= projectDocumentStructure(value, registry);
   const projectedAnchors = useProjectedMemo(
     renderDocument,
-    value => projectAnchors(value, registry),
+    value => projectStructure(value).anchors,
     sameAnchorProjection,
     ({ nodes }) => createHeadingAnchors(renderDocument, `local-heading-${instanceId}`, true, registry, nodes),
     projectionIdentity,
@@ -453,7 +454,7 @@ function LocalDocumentViewLocal({
   // share footnote targets, and every reference keeps a stable id.
   const footnotes = useProjectedMemo(
     renderDocument,
-    projectFootnotes,
+    value => projectStructure(value).footnotes,
     sameFootnoteProjection,
     ({ nodes }) => nodes.length ? collectLocalFootnotes(renderDocument, instanceId) : EMPTY_FOOTNOTES,
     projectionIdentity,
