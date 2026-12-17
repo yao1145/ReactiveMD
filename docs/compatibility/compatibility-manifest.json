@@ -21,15 +21,15 @@
     "candidates": {
       "engine": {
         "package": "reactive-md",
-        "version": "0.11.2",
-        "tarball": "vendor/reactive-md-0.11.2-a919902c7851.tgz",
-        "sha256": "a919902c785106a841b847313a6412e5421ff9fe5e36f78c7688ae1c645a914c"
+        "version": "0.11.3",
+        "tarball": "vendor/reactive-md-0.11.3-368bbd1d5de4.tgz",
+        "sha256": "368bbd1d5de4438d18577c2a32c080ddf64a74713f6d1c59657763a448a85297"
       },
       "editor": {
         "package": "reactive-md-editor",
-        "version": "0.4.1",
-        "tarball": "vendor/reactive-md-editor-0.4.1-8e4e9c3c515d.tgz",
-        "sha256": "8e4e9c3c515d51605b87d9bf0e746341053cda182414d3580437e6090d0b3d44"
+        "version": "0.4.2",
+        "tarball": "vendor/reactive-md-editor-0.4.2-8f79f48cfd28.tgz",
+        "sha256": "8f79f48cfd285ee3a9483ee83c4331d7a13ecae02f730bac63d725bda3523601"
       }
     }
   },
