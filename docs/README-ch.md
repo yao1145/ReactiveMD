@@ -10,6 +10,7 @@
 | [reference/](reference/) | 公开接口、语法、诊断与主题参考 |
 | [integration/](integration/) | 宿主集成、编辑器、作者工具与导出 |
 | [compatibility/](compatibility/) | 版本兼容、迁移与源码版本标记 |
+| [development/](development/) | 维护者使用的架构、性能与发布校验文档 |
 | [releases/](releases/) | 各版本发布记录 |
 
 0.11.2 改进编译、编辑和预览布局。从 0.11.0 升级时，也请阅读[上一版迁移说明](releases/release-0.11.1-ch.md)。
@@ -75,6 +76,16 @@
 | 组件协议 | [中文](reference/component-protocol-ch.md) |
 | 首屏渐进渲染与预编译文档 | [中文](integration/progressive-precompiled-ch.md) |
 | 发布流程 | [中文](../CONTRIBUTING-ch.md#发布流程) |
+
+## 开发与维护
+
+| 主题 | 中文 |
+| --- | --- |
+| 开发文档索引 | [中文](development/README-ch.md) |
+| 本地模块布局 | [中文](development/local-module-layout-ch.md) |
+| Compiler V3：架构、调度与验收 | [中文](development/compiler-v3-ch.md) |
+| 性能测试总览 | [中文](development/performance-overview-ch.md) |
+| 跨仓库候选版本校验 | [中文](development/release-matrix-ch.md) |
 
 ## 发布记录
 

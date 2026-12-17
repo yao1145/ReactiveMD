@@ -81,18 +81,18 @@ Expressions are deliberately small and safe: no assignment, method calls, proper
 
 ## Performance
 
-Reactive MD is built for long documents and continuous editing. The current measurements (2026-12-06) use Node 22.19 on an Intel Core Ultra 5 125H and headless Edge 135 at 1440×1000. The machine was not frequency-pinned, so these numbers are reproducible evidence, not a guarantee.
+Reactive MD is built for long documents and continuous editing. The current measurements (2026-12-17) use Node 22.19 on an Intel Core Ultra 5 125H and Chromium 135 through the Edge channel in headless mode at 1440×1000. The machine was not frequency-pinned, so these numbers are reproducible evidence, not a guarantee. The full matrix is in the [performance overview](docs/development/performance-overview-en.md).
 
 | Workload | Result |
 | --- | --- |
-| 1,000,000-character plain document | 39.21 ms first compile, 0.01 ms cached repeat |
-| 600-section article | 249.73 ms fresh full compile → 49.08 ms incremental session (1 block compiled, 1,799 reused) |
-| 500-row dynamic table (Node Worker handler) | 66.56 ms compile, 4.85 ms patch application |
-| 1,000-item list, 500 consecutive edits | 0.203 MiB post-GC heap growth |
-| 600-section article through a module Worker | 30.60 ms round-trip |
-| 1,000 controls through a module Worker | 5.60 ms compile, 12.60 ms round-trip |
-| 100-section article, slider write to DOM commit | 15.4 ms median |
-| Parameter write / three-curve plot resample | 0.0009 ms / 0.46 ms |
+| 1,000,000-character plain document | 14.61 ms first compile, 0.01 ms cached repeat |
+| 600-section article | 16.49 ms fresh full compile → 14.82 ms incremental session (3 blocks compiled, 3,598 reused) |
+| 500-row dynamic table (Node Worker handler) | 3.00 ms compile, 0.36 ms patch application |
+| 1,000-item list, 500 consecutive edits | 14.727 MiB retained heap, −0.917 MiB steady-state growth |
+| 600-section article through a module Worker | 17.60 ms round-trip |
+| 1,000 controls through a module Worker | 2.10 ms compile, 5.70 ms round-trip |
+| 100-section article, slider write through forced layout | 5.9 ms median |
+| Parameter write / three-curve plot resample | 0.0003 ms / 0.26 ms |
 
 The compiler runs in a Worker, reuses unchanged blocks, publishes row-level patches and negotiates a flat result format for deep trees. Hard budgets stop pathological input before it can freeze the interface: 10,000 nodes by default, 1,000,000 characters and 100 component nesting levels.
 
@@ -401,7 +401,7 @@ examples/      Copyable local interactive examples and component packages
 docs/          Syntax specification, integration, development and release documentation
 tests/         Language and renderer tests
 ReactiveMD-Demo/  Separate repository: website and plugin integrations
-benchmarks/    Reproducible benchmark runners
+benchmarks/    Benchmark runners and condensed measurement summaries
 ```
 
 ## Documentation
@@ -413,6 +413,7 @@ benchmarks/    Reproducible benchmark runners
 - [React source editor](docs/integration/editor-en.md) and [author tools](docs/integration/author-tools-en.md).
 - [Component protocol](docs/reference/component-protocol-en.md) and [component plugin development guide](docs/integration/component-development-en.md).
 - [Extension tutorial](docs/integration/extension-tutorial-en.md): choose an entry, build a component package and verify it.
+- [Development and maintenance](docs/development/README-en.md): module layout, compiler V3 architecture, performance matrix and cross-repository checks.
 - [Versions and compatibility](docs/compatibility/compatibility-en.md) and [support matrix](docs/compatibility/support-matrix-en.md).
 - [0.11.2 release notes](docs/releases/release-0.11.2-en.md) and [previous releases](docs/releases).
 

@@ -15,7 +15,7 @@ Reactive MD 目前是 0.x 预览版。本页说明包版本、语法版本、可
 | 包版本 | `0.11.2` | 稳定版本，latest 渠道 |
 | 分发标签 | `latest`：`0.11.2` | `next` 独立维护；使用该渠道前请查询 npm |
 | SDK 契约 | `0.7.0` | `LOCAL_SDK_VERSION`；与包版本独立，`0.11.2` 不改变它 |
-| 语法版本 | `local-draft-4` | `LOCAL_SYNTAX_VERSION`；工作区只接受这一修订。`0.10.0` 发布该修订，`0.11.1` 保持；`0.9.3` 仍使用 `local-draft-3` |
+| 语法版本 | `local-draft-4` | `LOCAL_SYNTAX_VERSION`；工作区只接受这一修订。`0.10.0` 发布该修订，`0.11.2` 保持；`0.9.3` 仍使用 `local-draft-3` |
 | 源码修订指令 | 可选 `<!-- reactive-md: local-draft-4 -->` | 文档前导区中的一行；无指令源码继续按当前修订解析 |
 | 组块协议 | `component-protocol-3` | 贡献与验收契约，见[组块协议](../reference/component-protocol-ch.md)；不是运行时版本选择参数 |
 | 主题协议 | `reactive-md-theme-1` | 文档主题与宿主 CSS 接入 |

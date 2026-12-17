@@ -10,6 +10,7 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 | [reference/](reference/) | Public API, syntax, diagnostics and themes |
 | [integration/](integration/) | Integration, editor, author tools and export |
 | [compatibility/](compatibility/) | Compatibility, migration and source versioning |
+| [development/](development/) | Architecture, performance and release checks for maintainers |
 | [releases/](releases/) | Release notes |
 
 ## Start here
@@ -75,6 +76,16 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 | Component protocol | [English](reference/component-protocol-en.md) |
 | Progressive rendering and precompiled documents | [English](integration/progressive-precompiled-en.md) |
 | Publishing | [English](../CONTRIBUTING.md#releasing) |
+
+## Development
+
+| Topic | English |
+| --- | --- |
+| Development index | [English](development/README-en.md) |
+| Local module layout | [English](development/local-module-layout-en.md) |
+| Compiler V3: architecture, dispatch and acceptance | [English](development/compiler-v3-en.md) |
+| Performance overview | [English](development/performance-overview-en.md) |
+| Cross-repository candidate checks | [English](development/release-matrix-en.md) |
 
 ## Releases
 

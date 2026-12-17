@@ -1,0 +1,155 @@
+{
+  "baselineCommit": "e50fb09",
+  "candidate": "cold-start and runtime follow-up",
+  "date": "2026-12-06",
+  "environment": {
+    "node": "v22.19.0",
+    "platform": "win32",
+    "architecture": "x64",
+    "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+    "browser": "Chromium 135.0.3179.66",
+    "viewport": "1440x1000"
+  },
+  "node": {
+    "samplesPerBuild": 15,
+    "writesPerSample": 100,
+    "results": {
+      "plain-10000": {
+        "importMs": {"before":{"medianMs":203.6667,"p95Ms":242.4001},"after":{"medianMs":183.8916,"p95Ms":234.3425}},
+        "firstCompileMs": {"before":{"medianMs":19.9002,"p95Ms":24.7094},"after":{"medianMs":20.5233,"p95Ms":34.0952}},
+        "createRuntimeMs": {"before":{"medianMs":4.5278,"p95Ms":5.6041},"after":{"medianMs":3.4776,"p95Ms":6.6614}}
+      },
+      "article-100": {
+        "importMs": {"before":{"medianMs":206.9823,"p95Ms":213.2201},"after":{"medianMs":181.2156,"p95Ms":191.3083}},
+        "firstCompileMs": {"before":{"medianMs":130.7905,"p95Ms":134.5011},"after":{"medianMs":130.1266,"p95Ms":140.0796}},
+        "createRuntimeMs": {"before":{"medianMs":5.3975,"p95Ms":5.9491},"after":{"medianMs":4.7343,"p95Ms":5.8745}}
+      },
+      "article-600": {
+        "importMs": {"before":{"medianMs":215.8527,"p95Ms":263.0657},"after":{"medianMs":193.5821,"p95Ms":224.7457}},
+        "firstCompileMs": {"before":{"medianMs":430.3891,"p95Ms":522.809},"after":{"medianMs":419.0371,"p95Ms":504.7418}},
+        "createRuntimeMs": {"before":{"medianMs":10.6949,"p95Ms":21.3989},"after":{"medianMs":7.6737,"p95Ms":11.2929}}
+      },
+      "controls-1000": {
+        "importMs": {"before":{"medianMs":206.656,"p95Ms":270.3906},"after":{"medianMs":194.1485,"p95Ms":223.2583}},
+        "firstCompileMs": {"before":{"medianMs":316.2955,"p95Ms":390.3667},"after":{"medianMs":148.5337,"p95Ms":167.1407}},
+        "createRuntimeMs": {"before":{"medianMs":7.516,"p95Ms":9.5097},"after":{"medianMs":6.3026,"p95Ms":13.6996}},
+        "writeMs": {"before":{"medianMs":0.032771,"p95Ms":0.061958},"after":{"medianMs":0.002675,"p95Ms":0.005789}},
+        "writeAndSnapshotMs": {"before":{"medianMs":0.024949,"p95Ms":0.039278},"after":{"medianMs":0.005177,"p95Ms":0.031188}}
+      },
+      "controls-5000": {
+        "importMs": {"before":{"medianMs":224.7474,"p95Ms":298.3436},"after":{"medianMs":196.6191,"p95Ms":334.5238}},
+        "firstCompileMs": {"before":{"medianMs":1068.9614,"p95Ms":1505.4796},"after":{"medianMs":449.3659,"p95Ms":727.4561}},
+        "createRuntimeMs": {"before":{"medianMs":31.2005,"p95Ms":42.6163},"after":{"medianMs":31.277,"p95Ms":46.4394}},
+        "writeMs": {"before":{"medianMs":9.510819,"p95Ms":18.809757},"after":{"medianMs":0.003253,"p95Ms":0.006664}},
+        "writeAndSnapshotMs": {"before":{"medianMs":17.310405,"p95Ms":22.496493},"after":{"medianMs":2.330374,"p95Ms":3.11848}}
+      },
+      "table-1000": {
+        "importMs": {"before":{"medianMs":262.2961,"p95Ms":388.2903},"after":{"medianMs":229.2666,"p95Ms":327.5612}},
+        "firstCompileMs": {"before":{"medianMs":201.4826,"p95Ms":297.9214},"after":{"medianMs":198.0217,"p95Ms":251.8831}},
+        "createRuntimeMs": {"before":{"medianMs":7.944,"p95Ms":11.9776},"after":{"medianMs":6.6489,"p95Ms":21.2211}}
+      }
+    }
+  },
+  "browser": {
+    "startupPagesPerBuild": 15,
+    "updateIterationsPerPass": 25,
+    "results": {
+      "startup:compile": {
+        "total": {"before":{"medianMs":124.7,"p95Ms":139.9},"after":{"medianMs":105.4,"p95Ms":129.9}}
+      },
+      "startup:runtime-create": {
+        "total": {"before":{"medianMs":4.8,"p95Ms":5.9},"after":{"medianMs":3.9,"p95Ms":5.8}}
+      },
+      "startup:react-commit": {
+        "total": {"before":{"medianMs":164.7,"p95Ms":195},"after":{"medianMs":135.5,"p95Ms":163.7}}
+      },
+      "startup:layout": {
+        "total": {"before":{"medianMs":55.8,"p95Ms":82.6},"after":{"medianMs":44.1,"p95Ms":96}}
+      },
+      "startup:total": {
+        "total": {"before":{"medianMs":347.7,"p95Ms":388.4},"after":{"medianMs":290.1,"p95Ms":351}}
+      },
+      "compile:interactive-article": {
+        "total": {"before":{"medianMs":1.6,"p95Ms":2.6},"after":{"medianMs":1,"p95Ms":2.4}}
+      },
+      "update:runtime-set": {
+        "total": {"before":{"medianMs":0.0009,"p95Ms":0.002},"after":{"medianMs":0.0003,"p95Ms":0.0004}}
+      },
+      "plot:3-curves-200-samples": {
+        "total": {"before":{"medianMs":0.555,"p95Ms":0.735},"after":{"medianMs":0.455,"p95Ms":0.705}}
+      },
+      "render:final": {
+        "total": {"before":{"medianMs":8.8,"p95Ms":10.2},"after":{"medianMs":8.6,"p95Ms":10.7}},
+        "reactCommit": {"before":{"medianMs":7.8,"p95Ms":9},"after":{"medianMs":7.6,"p95Ms":9.6}},
+        "forcedLayout": {"before":{"medianMs":1.1,"p95Ms":1.2},"after":{"medianMs":1,"p95Ms":1.5}},
+        "runtimeWrite": {"before":{"medianMs":0.2,"p95Ms":0.4},"after":{"medianMs":0.2,"p95Ms":0.4}}
+      },
+      "interaction:update-plot-render": {
+        "total": {"before":{"medianMs":18.1,"p95Ms":38.5},"after":{"medianMs":19.3,"p95Ms":24.5}},
+        "reactCommit": {"before":{"medianMs":16,"p95Ms":36.2},"after":{"medianMs":17.5,"p95Ms":23.1}},
+        "forcedLayout": {"before":{"medianMs":1.9,"p95Ms":5.1},"after":{"medianMs":1.8,"p95Ms":2.7}},
+        "runtimeWrite": {"before":{"medianMs":0.2,"p95Ms":0.4},"after":{"medianMs":0.2,"p95Ms":0.3}}
+      },
+      "render:footnote-list": {
+        "total": {"before":{"medianMs":12.9,"p95Ms":13.6},"after":{"medianMs":5.9,"p95Ms":7.1}},
+        "reactCommit": {"before":{"medianMs":11.8,"p95Ms":12.4},"after":{"medianMs":4.9,"p95Ms":5.9}},
+        "forcedLayout": {"before":{"medianMs":1.1,"p95Ms":1.3},"after":{"medianMs":1,"p95Ms":1.2}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.1},"after":{"medianMs":0.1,"p95Ms":0.1}}
+      },
+      "locality:100-sections": {
+        "total": {"before":{"medianMs":18.6,"p95Ms":20.1},"after":{"medianMs":16.5,"p95Ms":19.6}},
+        "reactCommit": {"before":{"medianMs":16.2,"p95Ms":17.5},"after":{"medianMs":14.1,"p95Ms":16.6}},
+        "forcedLayout": {"before":{"medianMs":2.3,"p95Ms":2.7},"after":{"medianMs":2.3,"p95Ms":2.7}},
+        "runtimeWrite": {"before":{"medianMs":0.3,"p95Ms":0.4},"after":{"medianMs":0.3,"p95Ms":0.4}}
+      },
+      "locality:1-section": {
+        "total": {"before":{"medianMs":7.4,"p95Ms":8.5},"after":{"medianMs":6.6,"p95Ms":8.4}},
+        "reactCommit": {"before":{"medianMs":5.1,"p95Ms":6.2},"after":{"medianMs":4.7,"p95Ms":6.1}},
+        "forcedLayout": {"before":{"medianMs":2.2,"p95Ms":2.5},"after":{"medianMs":2.1,"p95Ms":2.4}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.3},"after":{"medianMs":0.1,"p95Ms":0.2}}
+      },
+      "locality:unreferenced": {
+        "total": {"before":{"medianMs":6.7,"p95Ms":7.8},"after":{"medianMs":6,"p95Ms":8.1}},
+        "reactCommit": {"before":{"medianMs":4.6,"p95Ms":6},"after":{"medianMs":4.4,"p95Ms":5.8}},
+        "forcedLayout": {"before":{"medianMs":1.8,"p95Ms":2.5},"after":{"medianMs":1.7,"p95Ms":2.7}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.2},"after":{"medianMs":0.1,"p95Ms":0.2}}
+      },
+      "visuals:10-tables": {
+        "total": {"before":{"medianMs":42.1,"p95Ms":55.3},"after":{"medianMs":41.3,"p95Ms":49.8}},
+        "reactCommit": {"before":{"medianMs":38.5,"p95Ms":53},"after":{"medianMs":38.6,"p95Ms":48.4}},
+        "forcedLayout": {"before":{"medianMs":2.4,"p95Ms":3.3},"after":{"medianMs":2.4,"p95Ms":3.6}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.2},"after":{"medianMs":0.1,"p95Ms":0.2}}
+      },
+      "visuals:1-table": {
+        "total": {"before":{"medianMs":9.2,"p95Ms":11.9},"after":{"medianMs":9.7,"p95Ms":11.8}},
+        "reactCommit": {"before":{"medianMs":7.6,"p95Ms":10.1},"after":{"medianMs":7.8,"p95Ms":9.8}},
+        "forcedLayout": {"before":{"medianMs":1.6,"p95Ms":2.1},"after":{"medianMs":1.8,"p95Ms":2.1}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.2},"after":{"medianMs":0.1,"p95Ms":0.2}}
+      },
+      "visuals:unreferenced": {
+        "total": {"before":{"medianMs":4.5,"p95Ms":6.6},"after":{"medianMs":4.6,"p95Ms":6.2}},
+        "reactCommit": {"before":{"medianMs":3.3,"p95Ms":4.8},"after":{"medianMs":3.3,"p95Ms":4.7}},
+        "forcedLayout": {"before":{"medianMs":1.2,"p95Ms":2.1},"after":{"medianMs":1.2,"p95Ms":1.7}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.1},"after":{"medianMs":0.1,"p95Ms":0.2}}
+      },
+      "charts:4-charts": {
+        "total": {"before":{"medianMs":39.4,"p95Ms":43},"after":{"medianMs":28.6,"p95Ms":33.5}},
+        "reactCommit": {"before":{"medianMs":38.1,"p95Ms":41.6},"after":{"medianMs":27.7,"p95Ms":32.5}},
+        "forcedLayout": {"before":{"medianMs":1.1,"p95Ms":1.6},"after":{"medianMs":0.9,"p95Ms":1.5}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.2},"after":{"medianMs":0.1,"p95Ms":0.2}}
+      },
+      "charts:1-chart": {
+        "total": {"before":{"medianMs":13.9,"p95Ms":14.7},"after":{"medianMs":10.4,"p95Ms":13.9}},
+        "reactCommit": {"before":{"medianMs":13.4,"p95Ms":14.2},"after":{"medianMs":9.9,"p95Ms":13.4}},
+        "forcedLayout": {"before":{"medianMs":0.5,"p95Ms":0.7},"after":{"medianMs":0.5,"p95Ms":0.8}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.2},"after":{"medianMs":0.1,"p95Ms":0.1}}
+      },
+      "charts:unreferenced": {
+        "total": {"before":{"medianMs":3.7,"p95Ms":5.3},"after":{"medianMs":3.7,"p95Ms":5.1}},
+        "reactCommit": {"before":{"medianMs":3.4,"p95Ms":5},"after":{"medianMs":3.3,"p95Ms":4.8}},
+        "forcedLayout": {"before":{"medianMs":0.3,"p95Ms":0.4},"after":{"medianMs":0.3,"p95Ms":0.4}},
+        "runtimeWrite": {"before":{"medianMs":0.1,"p95Ms":0.2},"after":{"medianMs":0.1,"p95Ms":0.2}}
+      }
+    }
+  }
+}

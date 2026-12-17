@@ -81,18 +81,18 @@ Reactive MD 把普通 Markdown 变成一个小型应用：命名输入、实时�
 
 ## 性能
 
-Reactive MD 面向长文档和连续编辑。当前测量日期为 2026-12-06，环境为 Node 22.19、Intel Core Ultra 5 125H 与 Edge 135 headless、1440×1000。机器未固定频率，以下数字是可复现的实验证据，不是性能保证。
+Reactive MD 面向长文档和连续编辑。当前测量日期为 2026-12-17，环境为 Node 22.19、Intel Core Ultra 5 125H 与经 Edge 通道启动的 Chromium 135 headless、1440×1000。机器未固定频率，以下数字是可复现的实验证据，不是性能保证。完整矩阵见[性能测试总览](docs/development/performance-overview-ch.md)。
 
 | 工作负载 | 结果 |
 | --- | --- |
-| 100 万字符纯文本文档 | 首次编译 39.21 ms，缓存重复 0.01 ms |
-| 600 节文章 | fresh 完整编译 249.73 ms → 增量会话 49.08 ms（仅编译 1 块，复用 1,799 块） |
-| 500 行动态表格（Node Worker handler） | 编译 66.56 ms，补丁应用 4.85 ms |
-| 1,000 项列表连续编辑 500 次 | GC 后堆增长 0.203 MiB |
-| 600 节文章经模块 Worker | 往返 30.60 ms |
-| 1,000 个控件经模块 Worker | 编译 5.60 ms，往返 12.60 ms |
-| 100 节文章，滑块写入到 DOM 提交 | 中位 15.4 ms |
-| 参数写入 / 三条曲线重采样 | 0.0009 ms / 0.46 ms |
+| 100 万字符纯文本文档 | 首次编译 14.61 ms，缓存重复 0.01 ms |
+| 600 节文章 | fresh 完整编译 16.49 ms → 增量会话 14.82 ms（编译 3 块，复用 3,598 块） |
+| 500 行动态表格（Node Worker handler） | 编译 3.00 ms，补丁应用 0.36 ms |
+| 1,000 项列表连续编辑 500 次 | 保留堆 14.727 MiB，稳态增长 −0.917 MiB |
+| 600 节文章经模块 Worker | 往返 17.60 ms |
+| 1,000 个控件经模块 Worker | 编译 2.10 ms，往返 5.70 ms |
+| 100 节文章，滑块写入到强制布局 | 中位 5.9 ms |
+| 参数写入 / 三条曲线重采样 | 0.0003 ms / 0.26 ms |
 
 编译器在 Worker 中运行，复用未变化的块，发布行级补丁，并为深层结构协商扁平结果格式。硬性预算会在异常输入冻结界面之前拒绝它：默认 10,000 个节点、1,000,000 个字符、100 层组件嵌套。
 
@@ -403,7 +403,7 @@ examples/      可复制的本地交互示例与组件包
 docs/          语法规范、集成、开发和发布文档
 tests/         语言与渲染器测试
 ReactiveMD-Demo/  独立仓库：Playground 应用与插件集成
-benchmarks/    可复现的基准脚本
+benchmarks/    基准运行器与浓缩测量摘要
 ```
 
 ## 文档
@@ -415,6 +415,7 @@ benchmarks/    可复现的基准脚本
 - [React 源码编辑器](docs/integration/editor-ch.md)与[作者工具](docs/integration/author-tools-ch.md)。
 - [组块协议](docs/reference/component-protocol-ch.md)与[组件插件开发指南](docs/integration/component-development-ch.md)。
 - [扩展开发教程](docs/integration/extension-tutorial-ch.md)：选择入口、编写组件包并验证。
+- [开发与维护](docs/development/README-ch.md)：模块布局、Compiler V3 架构、性能矩阵与跨仓库校验。
 - [版本与兼容性](docs/compatibility/compatibility-ch.md)与[支持矩阵](docs/compatibility/support-matrix-ch.md)。
 - [0.11.2 发布说明](docs/releases/release-0.11.2-ch.md)和[历史发布记录](docs/releases)。
 

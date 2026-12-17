@@ -17,7 +17,7 @@ npm install reactive-md@0.11.2 reactive-md-editor@0.4.1
 npm install react@19 react-dom@19
 ```
 
-For initial 0.11 versions, Editor 0.4.0 declares `reactive-md@^0.11.0` and works with engines 0.11.0 and 0.11.1. Editor 0.3.1 targets the 0.10.x engine line. Check both packages when upgrading across minor versions. Tooling and server rendering require Node.js 22.12 or later. Both packages ship ESM only.
+Editor 0.4.1 declares `reactive-md@^0.11.2` and pairs with engine 0.11.2. Editor 0.4.0 works with engines 0.11.0 and 0.11.1; Editor 0.3.1 works with the 0.10.x engine line. Check both packages when upgrading across minor versions. Tooling and server rendering require Node.js 22.12 or later. Both packages ship ESM only.
 
 ## Minimal controlled editor
 

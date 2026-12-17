@@ -2,7 +2,7 @@
 
 **English** · [中文](p4-plugins-ch.md)
 
-Start with the [discount selector](../../examples/p4-discount-selector/README.md). At a price of 200 and a discount of 15%, the total is 170. Click 20% to change it to 160, then **Compare · 15%** to return to 170. Use matching local engine and plugin archives. The plugin is private. This fixture requires 0.11.1. Upgrade the host rather than overriding its peer constraint. Check archive digests when version numbers match.
+Start with the [discount selector](../../examples/p4-discount-selector/README.md). At a price of 200 and a discount of 15%, the total is 170. Click 20% to change it to 160, then **Compare · 15%** to return to 170. Use matching local engine and plugin archives. The plugin is private. This fixture requires 0.11.2. Upgrade the host rather than overriding its peer constraint. Check archive digests when version numbers match.
 
 ## Compiler and host responsibilities
 
@@ -25,11 +25,11 @@ mkdir artifacts
 npm run build
 npm pack --ignore-scripts --pack-destination artifacts
 cd examples/p4-discount-selector
-npm install --no-save --package-lock=false --strict-peer-deps --ignore-scripts ../../artifacts/reactive-md-0.11.1.tgz react@19.3.1 react-dom@19.3.1
+npm install --no-save --package-lock=false --strict-peer-deps --ignore-scripts ../../artifacts/reactive-md-0.11.2.tgz react@19.3.1 react-dom@19.3.1
 npm run check
 npm pack --ignore-scripts --pack-destination ../../artifacts
 cd ../..
-node scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.1.tgz artifacts/reactive-md-discount-selector-0.1.0.tgz
+node scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.2.tgz artifacts/reactive-md-discount-selector-0.1.0.tgz
 ```
 
 The script installs both archives in an independent directory with strict peers. It compares JS, Wasm and real Worker documents, diagnostics and author analysis. It checks no-script content, takeover, reorders, duplicates, deletion and restoration, document isolation and StrictMode. See `artifacts/p4-plugins/report.json`.
@@ -38,8 +38,8 @@ For prolonged checks replace the path below with a consumer that has strictly in
 
 ```powershell
 $env:RMD_SELECTOR_EDITS = '10000'
-node --expose-gc scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.1.tgz artifacts/reactive-md-discount-selector-0.1.0.tgz
+node --expose-gc scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.2.tgz artifacts/reactive-md-discount-selector-0.1.0.tgz
 $env:RMD_V3_CONSUMER = (Resolve-Path ../installed-consumer).Path
 node scripts/verify-compiler-stability.mjs artifacts/p4-soak lifecycle churn distinct repeat browser shift long
-node scripts/summarize-p4-soak.mjs artifacts/p4-soak artifacts/p4-plugins/report.json artifacts/reactive-md-0.11.1.tgz
+node scripts/summarize-p4-soak.mjs artifacts/p4-soak artifacts/p4-plugins/report.json artifacts/reactive-md-0.11.2.tgz
 ```

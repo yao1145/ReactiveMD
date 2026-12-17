@@ -14,7 +14,7 @@ Security vulnerabilities, data corruption and mandatory upstream platform change
 
 ## Current host migrations
 
-Use the published editor `0.4.0` (peer `reactive-md@^0.11.0`) with engine 0.11.x. Editor `0.3.1` targets 0.10.x; `0.2.1` targets 0.9.x. Check the [version table](compatibility-en.md) when upgrading across minor versions. Existing editor entries and component imports remain available.
+Engine 0.11.2 pairs with editor `0.4.1` (peer `reactive-md@^0.11.2`); editor `0.4.0` covers engines 0.11.0 and 0.11.1. Editor `0.3.1` pairs with the 0.10.x line, and `0.2.1` with 0.9.x. Check the [version table](compatibility-en.md) when upgrading across minor versions. Existing editor entries and component imports remain available.
 
 `LocalComponentPropValue` is the deprecated phase-one scalar alias. New extensions can use `LocalComponentValue` and narrow it where a scalar is required. The notice period for the alias starts with its first recorded release under this policy.
 

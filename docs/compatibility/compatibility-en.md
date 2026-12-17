@@ -15,7 +15,7 @@ The manifest install command applies after publication.
 | Package version | `0.11.2` | Stable release, latest channel |
 | Distribution tags | `latest`: `0.11.2` | `next` is maintained independently; query npm when selecting that channel |
 | SDK contract | `0.7.0` | `LOCAL_SDK_VERSION`; independent of the package version and unchanged in `0.11.2` |
-| Syntax version | `local-draft-4` | `LOCAL_SYNTAX_VERSION`; this revision is the only one accepted. `0.10.0` introduced it and `0.11.1` keeps it; `0.9.3` remains `local-draft-3` |
+| Syntax version | `local-draft-4` | `LOCAL_SYNTAX_VERSION`; this revision is the only one accepted. `0.10.0` introduced it and `0.11.2` keeps it; `0.9.3` remains `local-draft-3` |
 | Source revision directive | Optional `<!-- reactive-md: local-draft-4 -->` | One line in the document prologue; unversioned source keeps current-revision behavior |
 | Component protocol | `component-protocol-3` | Contribution and acceptance contract, see [Component protocol](../reference/component-protocol-en.md); not a runtime version selection parameter |
 | Theme protocol | `reactive-md-theme-1` | Document themes and host CSS integration |

@@ -2,7 +2,7 @@
 
 **中文** · [English](p4-plugins-en.md)
 
-先运行[折扣选择器](../../examples/p4-discount-selector/README-ch.md)。单价 200、折扣 15% 时总价为 170。点 20% 后总价变成 160，点「对比 · 15%」后回到 170。把示例带到自己的项目时，用同版候选引擎和本地插件包。插件没有发布到 npm。当前示例要求引擎 0.11.1。请升级宿主，不要跳过 peer 校验。版本号相同时请核对归档摘要。
+先运行[折扣选择器](../../examples/p4-discount-selector/README-ch.md)。单价 200、折扣 15% 时总价为 170。点 20% 后总价变成 160，点「对比 · 15%」后回到 170。把示例带到自己的项目时，用同版候选引擎和本地插件包。插件没有发布到 npm。当前示例要求引擎 0.11.2。请升级宿主，不要跳过 peer 校验。版本号相同时请核对归档摘要。
 
 ## 编译器和宿主各管什么
 
@@ -25,11 +25,11 @@ mkdir artifacts
 npm run build
 npm pack --ignore-scripts --pack-destination artifacts
 cd examples/p4-discount-selector
-npm install --no-save --package-lock=false --strict-peer-deps --ignore-scripts ../../artifacts/reactive-md-0.11.1.tgz react@19.3.1 react-dom@19.3.1
+npm install --no-save --package-lock=false --strict-peer-deps --ignore-scripts ../../artifacts/reactive-md-0.11.2.tgz react@19.3.1 react-dom@19.3.1
 npm run check
 npm pack --ignore-scripts --pack-destination ../../artifacts
 cd ../..
-node scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.1.tgz artifacts/reactive-md-discount-selector-0.1.0.tgz
+node scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.2.tgz artifacts/reactive-md-discount-selector-0.1.0.tgz
 ```
 
 脚本在独立目录严格安装两份归档，比较 JS、Wasm 和真实 Worker 的文档、诊断和作者分析，并检查无脚本内容、接管、重排、重复键、删除恢复、跨文档切换与 StrictMode。结果见 `artifacts/p4-plugins/report.json`。
@@ -38,8 +38,8 @@ node scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.1.tgz artifacts/re
 
 ```powershell
 $env:RMD_SELECTOR_EDITS = '10000'
-node --expose-gc scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.1.tgz artifacts/reactive-md-discount-selector-0.1.0.tgz
+node --expose-gc scripts/verify-p4-plugins.mjs artifacts/reactive-md-0.11.2.tgz artifacts/reactive-md-discount-selector-0.1.0.tgz
 $env:RMD_V3_CONSUMER = (Resolve-Path ../installed-consumer).Path
 node scripts/verify-compiler-stability.mjs artifacts/p4-soak lifecycle churn distinct repeat browser shift long
-node scripts/summarize-p4-soak.mjs artifacts/p4-soak artifacts/p4-plugins/report.json artifacts/reactive-md-0.11.1.tgz
+node scripts/summarize-p4-soak.mjs artifacts/p4-soak artifacts/p4-plugins/report.json artifacts/reactive-md-0.11.2.tgz
 ```
