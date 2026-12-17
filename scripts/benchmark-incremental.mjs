@@ -25,7 +25,8 @@ for (const [kind,size,options] of [['paragraphs',5000],['formatted-paragraphs',1
       assert.ok(result.ok, JSON.stringify(result.diagnostics));
     }
     assert.equal(session.stats.mode,'incremental');
-    assert.ok(session.stats.compiledBlocks<=2,JSON.stringify(session.stats));
+    // The 0.11 checkpoint session has no deferred cache counter; a shared-edit prose append re-parses a bounded window of 3 spans, while plain paragraphs stay on the 1-span presentation route.
+    assert.ok(session.stats.compiledBlocks<=3,JSON.stringify(session.stats));
     if(i>=3){ full.push(timings.full);incremental.push(timings.incremental);stats.push(session.stats); }
   }
   const result={kind,size,sourceCharacters:source.length,options,initialSessionMs,iterations,fullMedianMs:median(full),incrementalMedianMs:median(incremental),speedup:median(full)/median(incremental),fullSamples:full,incrementalSamples:incremental,lastStats:stats.at(-1)};

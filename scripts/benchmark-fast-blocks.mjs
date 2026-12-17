@@ -30,23 +30,23 @@ async function child(spec) {
     const background = Array.from({length:1000},(_,i)=>`Background paragraph ${i}.`).join('\n\n');
     const source = n => `<slider bind="n" label="N" initial="${n}" min="0" max="10000">\n\n${background}\n\nValue {{ n }}`;
     const checkpoints=[], times=[];
-    let result, builds=spec.label==='after'?0:null;
+    let result, maxCompiledBlocks=spec.label==='after'?0:null;
     for (let i=0;i<spec.edits;i++) {
       const text=source(1000+i),start=performance.now();
       result=session.compile(text); const duration=performance.now()-start;
       assert.ok(result.ok); assert.equal(result.diagnostics.length,0);
       assert.equal(result.document.initialState.n,1000+i);
-      if(i>0) {times.push(duration);if(builds!==null)builds+=session.stats.cacheBuilds??0;}
+      if(i>0) {times.push(duration);if(maxCompiledBlocks!==null){assert.equal(session.stats.mode,'incremental');maxCompiledBlocks=Math.max(maxCompiledBlocks,session.stats.compiledBlocks);}}
       if((i+1)%20===0)checkpoints.push({iteration:i+1,...memory()});
     }
-    if(spec.label==='after')assert.equal(builds,0);
+    if(spec.label==='after')assert.ok(maxCompiledBlocks<=1);
     const recoverySource=source(1000+spec.edits-1).replace('Background paragraph 999.','Edited final paragraph.'),start=performance.now();
     const recovered=session.compile(recoverySource),recoveryMs=performance.now()-start;
     assert.ok(recovered.ok);assert.equal(session.stats.mode,'incremental');
-    if(spec.label==='after')assert.equal(session.stats.cacheBuilds,1);
+    if(spec.label==='after')assert.equal(session.stats.compiledBlocks,1);
     const recoveryStats=session.stats;
     result=null; const retained=memory(); session.dispose(); const disposed=memory();
-    return {id:'context',label:spec.label,edits:spec.edits,before,checkpoints,retained,disposed,editTimes:summary(times),builds,recoveryMs,recoveryStats};
+    return {id:'context',label:spec.label,edits:spec.edits,before,checkpoints,retained,disposed,editTimes:summary(times),maxCompiledBlocks,recoveryMs,recoveryStats};
   }
   const times=[];
   let result;
@@ -87,7 +87,7 @@ else {
   for(let i=0;i<cases.length;i++) {
     for(const variant of i%2?[...variants].reverse():variants) {
       const result=await run({...cases[i],...variant,iterations,warmups,edits});report.results.push(result);
-      console.log(JSON.stringify({id:result.id,label:result.label,medianMs:result.timing?.medianMs??result.editTimes?.medianMs,p95Ms:result.timing?.p95Ms,builds:result.builds,recoveryMs:result.recoveryMs}));
+      console.log(JSON.stringify({id:result.id,label:result.label,medianMs:result.timing?.medianMs??result.editTimes?.medianMs,p95Ms:result.timing?.p95Ms,maxCompiledBlocks:result.maxCompiledBlocks,recoveryMs:result.recoveryMs}));
       await writeFile(output,JSON.stringify(report,null,2)+'\n');
     }
   }
