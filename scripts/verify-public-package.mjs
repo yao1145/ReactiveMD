@@ -67,7 +67,7 @@ function verifyPackGraph(entry, forbidden) {
  * JavaScript. Follow static imports alone and reject any chunk of either.
  */
 function verifyDeferredChunks(entries) {
-  const deferred = /^(?:elk\.bundled|author-script\.worker)-[\w-]+\.js$/;
+  const deferred = /^(?:elk-layout|author-script\.worker)-[\w-]+\.js$/;
   const chunks = readdirSync(join(root, 'dist-library')).filter(name => deferred.test(name));
   assert.equal(chunks.length, 2, `Expected separate ELK and author interpreter chunks, found: ${chunks.join(', ') || 'none'}`);
   for (const entry of entries) {
