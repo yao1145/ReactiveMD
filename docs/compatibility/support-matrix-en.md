@@ -2,11 +2,11 @@
 
 **English** · [中文](support-matrix-ch.md)
 
-This matrix defines public support for `reactive-md@0.11.2`, `reactive-md-editor@0.4.1` and the paired Demo candidate. See [Versions and compatibility](compatibility-en.md) for the package pair.
+This matrix defines public support for `reactive-md@0.11.3`, `reactive-md-editor@0.4.2` and the paired Demo candidate. See [Versions and compatibility](compatibility-en.md) for the package pair.
 
 Platform coverage below includes prior release checks.
 
-Editor 0.4.1 declares engine peer ^0.11.2 and builds its analysis Worker against 0.11.2.
+Editor 0.4.2 declares engine peer ^0.11.3 and builds its analysis Worker against 0.11.3.
 
 ## Support levels
 
@@ -43,7 +43,7 @@ The package requires Node 22.12.0 or newer. This release line verifies the liste
 | Editor analysis Worker | CodeMirror analysis Worker | Declared | `editor-pack` | The packed consumer checks the Worker asset and its imports. |
 | Interaction macros | `local-draft-4 + macros` | Verified | `worker-unit` | Worker requests preserve related source ranges and recompile after definition edits. The Demo's `npm run test:export` checks offline state restoration. |
 | PDF | `reactive-md/pdf` (preview) | Verified | `pdf-static` | Preview feature. Tested with bundled Chromium and `pdftotext`. Layout and pagination may change between releases. |
-| Editor package | `reactive-md-editor` 0.4.1 | Declared | `editor-pack` | Peer range `^0.11.2`. Packed-consumer checks cover SSR, the Worker and NodeNext declarations. |
+| Editor package | `reactive-md-editor` 0.4.2 | Declared | `editor-pack` | Peer range `^0.11.3`. Packed-consumer checks cover SSR, the Worker and NodeNext declarations. |
 | Compatibility manifest | Cross-repository release candidates | Declared | `compatibility-manifest` | Checks the versions, recommended install set, tarballs and lockfile integrity. |
 
 ## Verification checks

@@ -195,17 +195,17 @@ Reactive MD requires Node.js 22.12 or newer and ships only ESM entries:
 npm install reactive-md
 ```
 
-The 0.11.2 stable release uses the `latest` channel. Pin the version if your project requires it.
+The 0.11.3 stable release uses the `latest` channel. Pin the version if your project requires it.
 
 ```sh
 npm install reactive-md
 # or pin the version
-npm install reactive-md@0.11.2
+npm install reactive-md@0.11.3
 ```
 
-Read the [0.11.2 release notes](docs/releases/release-0.11.2-en.md), the [compatibility guide](docs/compatibility/compatibility-en.md) and the [support matrix](docs/compatibility/support-matrix-en.md) before upgrading.
+Read the [0.11.3 release notes](docs/releases/release-0.11.3-en.md), the [compatibility guide](docs/compatibility/compatibility-en.md) and the [support matrix](docs/compatibility/support-matrix-en.md) before upgrading.
 
-0.11.2 improves compilation, editing and preview layout. Upgrading from 0.11.0? Read the [previous migration guide](docs/releases/release-0.11.1-en.md).
+0.11.3 is a patch for 0.11.2. Upgrading from 0.11.1 or earlier? Read the [0.11.2 release notes](docs/releases/release-0.11.2-en.md).
 
 ### Upgrade to 0.8.0
 
@@ -364,7 +364,7 @@ export function Article({ source }: { source: string }) {
 
 ## Edit source with React
 
-The reusable source editor lives in the separate `reactive-md-editor` package (`0.4.1`, requiring the `reactive-md@^0.11.2` engine peer), with its own stylesheet. Install it alongside the engine. In 0.7 it shipped as `reactive-md/editor`; it has been a separate package since 0.8. The component is controlled and requires React 19:
+The reusable source editor lives in the separate `reactive-md-editor` package (`0.4.2`, requiring the `reactive-md@^0.11.3` engine peer), with its own stylesheet. Install it alongside the engine. In 0.7 it shipped as `reactive-md/editor`; it has been a separate package since 0.8. The component is controlled and requires React 19:
 
 ```tsx
 import { useState } from 'react';
@@ -415,13 +415,13 @@ benchmarks/    Benchmark runners and condensed measurement summaries
 - [Extension tutorial](docs/integration/extension-tutorial-en.md): choose an entry, build a component package and verify it.
 - [Development and maintenance](docs/development/README-en.md): module layout, compiler V3 architecture, performance matrix and cross-repository checks.
 - [Versions and compatibility](docs/compatibility/compatibility-en.md) and [support matrix](docs/compatibility/support-matrix-en.md).
-- [0.11.2 release notes](docs/releases/release-0.11.2-en.md) and [previous releases](docs/releases).
+- [0.11.3 release notes](docs/releases/release-0.11.3-en.md) and [previous releases](docs/releases).
 
 ## Support and status
 
 - CI runs the engine checks and preset scaffold verification on Node 24. The packed-consumer check covers static SSR. Run `node scripts/verify-shareable.mjs` after building to test single-file hydration in Chromium and measure the standalone bundle.
 - 0.x minor releases may contain breaking changes. Persist the original `.reactive.md` source, not the runtime AST or in-memory state.
-- `0.11.2` is the stable release on `latest`. Security fixes may ship in minor releases.
+- `0.11.3` is the stable release on `latest`. Security fixes may ship in minor releases.
 - The extension SDK contract is `0.7.0`. Component packages, themes, the Vite adapter, offline builds and compliance tools use the public entries.
 
 ## Contributing and security

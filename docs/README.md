@@ -17,9 +17,9 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 
 - **Authors**: read the [beginner guide](guides/local-guide-en.md), then the syntax reference. Runnable examples are in [examples/local](../examples/local/README.md).
 - **Integrators**: check the [public API reference](reference/public-api-en.md) for every entry, then read [local mode integration](integration/local-integration-en.md). Copyable projects are in [examples/integration](../examples/integration/README.md).
-- If you are upgrading, check [compatibility](compatibility/compatibility-en.md) and the release notes for your target version. The main guides cover 0.11.2.
+- If you are upgrading, check [compatibility](compatibility/compatibility-en.md) and the release notes for your target version. The main guides cover 0.11.3.
 
-0.11.2 improves compilation, editing and preview layout. Upgrading from 0.11.0? Read the [previous migration guide](releases/release-0.11.1-en.md).
+0.11.3 preserves Rust block records across local syntax fallbacks, resolves ordered diagrams without loading ELK, and reduces initial React rendering work. Upgrading from 0.11.1 or earlier? Read the [0.11.2 release notes](releases/release-0.11.2-en.md).
 
 ## Guides
 
@@ -91,6 +91,7 @@ Documents are grouped by purpose. Each topic has an English version (`-en.md`); 
 
 | Version | English |
 | --- | --- |
+| 0.11.3 | [English](releases/release-0.11.3-en.md) |
 | 0.11.2 | [English](releases/release-0.11.2-en.md) |
 | 0.11.1 | [English](releases/release-0.11.1-en.md) |
 | 0.11.0 | [English](releases/release-0.11.0-en.md) |

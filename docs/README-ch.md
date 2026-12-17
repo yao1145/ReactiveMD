@@ -13,13 +13,13 @@
 | [development/](development/) | 维护者使用的架构、性能与发布校验文档 |
 | [releases/](releases/) | 各版本发布记录 |
 
-0.11.2 改进编译、编辑和预览布局。从 0.11.0 升级时，也请阅读[上一版迁移说明](releases/release-0.11.1-ch.md)。
+0.11.3 在局部语法回退时保留 Rust 块记录，有序图解不再加载 ELK，并减少 React 首次渲染工作。从 0.11.1 或更早版本升级时，请阅读 [0.11.2 发布说明](releases/release-0.11.2-ch.md)。
 
 ## 从这里开始
 
 - **编写文档**：先读[入门指南](guides/local-guide-ch.md)，再查语法参考；可运行的示例见 [examples/local](../examples/local/README-ch.md)。
 - **接入项目**：先查[公开接口参考](reference/public-api-ch.md)确认入口，再读[本地模式集成](integration/local-integration-ch.md)；独立项目示例见 [examples/integration](../examples/integration/README-ch.md)。
-- 升级前请参阅[兼容性](compatibility/compatibility-ch.md)和目标版本的发布记录。主文档适用于 0.11.2。
+- 升级前请参阅[兼容性](compatibility/compatibility-ch.md)和目标版本的发布记录。主文档适用于 0.11.3。
 
 ## 入门
 
@@ -91,6 +91,7 @@
 
 | 版本 | 中文 |
 | --- | --- |
+| 0.11.3 | [中文](releases/release-0.11.3-ch.md) |
 | 0.11.2 | [中文](releases/release-0.11.2-ch.md) |
 | 0.11.1 | [中文](releases/release-0.11.1-ch.md) |
 | 0.11.0 | [中文](releases/release-0.11.0-ch.md) |

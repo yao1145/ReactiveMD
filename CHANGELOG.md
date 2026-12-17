@@ -2,6 +2,10 @@
 
 **English** · [中文](CHANGELOG-ch.md)
 
+## 0.11.3
+
+Preserves Rust block records across local syntax fallbacks, resolves ordered diagrams without loading ELK, and reduces initial React rendering and document projection work. The companion editor is 0.4.2. See the [release notes](docs/releases/release-0.11.3-en.md).
+
 ## 0.11.2
 
 Reuses Wasm block records and macro-aware syntax, supports preview before author analysis, and reduces synchronous layout work for long documents, charts and galleries. The companion editor is 0.4.1. See the [upgrade notes and performance scope](docs/releases/release-0.11.2-en.md).
