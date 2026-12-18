@@ -54,13 +54,19 @@ Registration validates identities, names, protocol, dependencies and budgets, th
 
 `requires: { kernel: '^0.7.0' }` declares kernel compatibility. Dependencies use `{ id, version }`. Ranges support complete versions, `^`, `~` and whitespace-separated comparisons such as `>=0.7.0 <0.8.0`. Unsupported syntax is rejected.
 
-## Props, bindings and lifecycle
+## Props and children
 
 Props support strings, numbers, booleans and enums, with defaults, required flags, static/dynamic modes, numeric bounds, integer checks and safe patterns. A valid numeric literal and a full numeric interpolation both reach the component as a number. Defaults apply to omitted attributes; invalid explicit values produce diagnostics. Missing optional props without a default resolve to `null`.
 
+Containers render compiled children through `ctx.children.render()`. The context supplies normalized props and source ranges, so components never access the internal AST. The adapter passes parent hidden state.
+
+A prop's `description` accepts a locale map. Editor copy changes do not alter the compilation semantic digest and do not reset parameters.
+
+## Bindings and lifecycle
+
 The main slot is `bindings.value`. Read through `ctx.bindings.value.get()` and write through `.set(next)`, which returns `{ ok, diagnostics }`. The manifest's `bind` and `initial` fields name the authored attributes. Writes use the kernel's shared constraints. A rating can share a parameter with the built-in number control when their bounds and step agree. Declare an explicit initial value only once per shared parameter.
 
-The context also exposes `props`, `children.render()`, `instance`, `mode`, `visible`, `disabled`, `resetToken` and `report`. It contains no internal AST. Components use React effect cleanup for resources and observe `resetToken` for local UI state. Static rendering receives read-only binding handles.
+The context also exposes `instance`, `mode`, `visible`, `disabled`, `resetToken` and `report`. Components use React effect cleanup for resources and observe `resetToken` for local UI state. Static rendering receives read-only binding handles.
 
 React descendant render failures produce a placeholder and diagnostics. `reactive-md/react/server` provides `renderLocalStaticDocument`, a strict adapter that checks SSR capability and returns markup or structured diagnostics. Event and asynchronous failures use the React SDK error-reporting helpers.
 
@@ -96,7 +102,7 @@ The React context exposes public content projections through `content` and `chil
 
 `examples/integration/extension-sdk/advanced.tsx` implements an external coordinate control, collection control and Markdown container.
 
-## Authoring and themes
+## Authoring
 
 Pass `{ config }` to `compileLocal`, `completeLocalSource` and other authoring services. `createLocalComponentCatalog(config, locale)` from `reactive-md/authoring` derives the insertion catalog from the same manifests. Paired components receive closing-tag completion.
 
@@ -113,6 +119,8 @@ const edit = insertLocalComponent(config, 'example/note', source, selection, 'zh
 `insertLocalComponent` resolves insertion tokens and allocates fresh binding names. `validateLocalComponentInsertTemplates` compiles actual insertion output under the same configuration. Props can carry localized descriptions; editor copy and theme changes do not alter the compilation key.
 
 Manifest-derived catalog entries and tag authoring data expose `bodyKind: 'markdown' | 'raw'` from the normalized structure rule; the tag view also covers a legacy host schema with `body: 'raw'`, which does not become a catalog entry. Without `authoring.insertText`, a raw container receives the compilable `<name>\n\n</name>` template; a required body uses a literal `…` placeholder line. The body is plain text, so the template never introduces Markdown or interpolation.
+
+## Theme packages and composition
 
 `defineLocalTheme`, `composeLocalTheme` and `collectLocalThemeCss` define, combine and collect independent theme packages. A theme package is plain data: identity, protocol `reactive-md-theme-1`, both light and dark color schemes, and bounded inline CSS resources. Every selector is scoped to `[data-rmd-theme="name"]`. Component structural styles remain independent of theme enhancements and use shared semantic variables.
 

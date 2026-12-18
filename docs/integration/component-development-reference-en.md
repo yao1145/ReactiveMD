@@ -11,6 +11,17 @@ The SDK has shipped since `reactive-md@0.8.0`. Install the current published pac
 
 Use `defineReactComponentPackage` from `reactive-md/react` for simple components. It accepts an inline manifest, `render`, optional `renderStatic`, inline `css` and explicit `resources`. Defaults are protocol `reactive-md-component/v1`, form `leaf` and empty props. CSS defaults its resource ID to `id + '.css'`; components without CSS acquire no style requirement. Capabilities stay explicit and require compliance evidence.
 
+```tsx
+const componentPackage = defineReactComponentPackage({
+  id: 'acme/score', name: 'acme-score', version: '1.0.0',
+  capabilities: { interactive: true, static: true, ssr: true, offline: true },
+  props: { label: { kind: 'string', default: 'Score' } },
+  css: '.local-document .acme-score { color: var(--ink); }',
+  render: ctx => <span className="acme-score">{String(ctx.props.label)}</span>,
+});
+const host = createReactHost({ packages: [componentPackage] });
+```
+
 The result exposes a serializable `definition`, implementation array `components` and validated `resources`. `createReactHost({ packages, components?, themes?, resources?, notices? })` composes them once and returns matching `config`, `reactConfig`, `compileOptions`, resources, CSS and notices. Existing collision, dependency and resource checks remain in use, with the default preset enabled.
 
 Distributable packages retain a pure manifest entry. A separate manifest can be spread into the convenience factory, with matching style identities. The scaffold derives its style identity from one ID constant so the pure and React entries have the same digest. Single-file authors can emit the normalized `definition` as pure data during their build. Workers receive serialized configuration; implementation code stays in its own entry.

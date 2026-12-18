@@ -424,7 +424,9 @@ IIFE 产物，暴露全局 `ReactiveMD`，加载时对 `application/reactive-md+
 | 运行时服务 | `createLocalRuntimeServices`、`createDetachedRuntimeServices` |
 | 网络契约 | `ComponentNetwork`、`NetworkChannel`、`SubmitAdapter`、`SubscribeAdapter`、`ChannelValidator`、`ChannelError`、`StreamEvent`、`DEFAULT_NETWORK_MAX_BYTES` |
 
-`reactive-md/runtime/browser` 在纯运行时之上补浏览器能力：
+### `reactive-md/runtime/browser`
+
+`reactive-md/runtime/browser` 在纯运行时之上补充浏览器能力：
 
 | 分组 | 导出 |
 | --- | --- |

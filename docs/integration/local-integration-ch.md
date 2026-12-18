@@ -390,9 +390,22 @@ const result = compileLocal(source, { hostComponents });
 
 `form` 为 `leaf`、`inline` 或 `container`；inline 和 container 使用成对标签，正文按普通 Markdown 与 ReactiveMD 规则编译，container renderer 可通过 `ctx.render()` 渲染子节点。`binding` 可选，接受 `string`、`number`、`boolean`，可声明静态 `min`、`max`、`step`、`options`、`initialRule` 和 `exclusive`。带绑定的宿主组件隐式接受 `bind`、`initial` 和动态 `disabled`，并与内置控件共享绑定族；例如宿主评分控件可与 `<number>` 共用同一个值。
 
+```markdown
+<host-rating bind="rating" label="课程评分">
+<number bind="rating" label="数字评分" min="0" max="5" step="1">
+
+当前评分：{{ rating }}
+```
+
 renderer 接收 `(node, data, ctx)`。`ctx` 在渲染上下文之外提供 `value`、经运行时校验的 `setValue(value)`、`disabled`、`resetToken`、解析后的 `props` 和 `report(diagnostics)`。`setValue` 不会绕过共享约束或 reset。只有声明了 `kind`/`ref` 的组件才需要 `hostData`；纯绑定组件和 container 不需要伪造宿主数据。缺少 renderer、缺少其声明的数据或 renderer 抛错时显示可见占位，不会让整个文档失败。schema 是普通数据，可进入 worker；renderer 永远不进入。
 
 编译结果为 `document.requiresRuntime === false` 时，可把同一份文档、`hostData` 和 `hostRenderer` 直接传给无运行时的静态视图或 SSR 入口。参见[静态渲染与异步宿主数据](../reference/public-api-ch.md#嵌入与多文档编译)。
+
+### 外部数据
+
+`<external name="exchangeRate" type="number">` 为表达式和计算声明只读值。通过 `createLocalRuntime(document, { externalValues })` 或 `externalValues` 属性传入初值。`runtime.setExternalValues(partial)` 校验每个条目，提交一次并只递增一次 revision；未知名称、类型错误、非有限数字和超出预算会返回诊断并保留之前的状态。相等的值不递增 revision。`getExternal(name)` 和 `getExternalValues()` 是只读的；external 不会出现在 `getParameters()`、`parameterNames()` 或状态文件中。
+
+缺失 external 只让读取它的表达式局部失败；其他内容继续更新，值到达后这些表达式恢复。缺失值永远不会被强制转换为 `0`、`false` 或空字符串。静态导出与 SSR 规则相同；导出不会抓取或嵌入宿主数据。
 
 ### 版本查看与迁移
 

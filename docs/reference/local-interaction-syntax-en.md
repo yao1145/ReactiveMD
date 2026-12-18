@@ -6,6 +6,8 @@ Syntax identifier: `local-draft-4`, 2026-11-30. If this is your first time with 
 
 ## 1. Positioning and scope
 
+The default document path accepts the [P0 HTML](html-compatibility-en.md#p0-html-in-the-default-mode) subset; see [Partial HTML compatibility](html-compatibility-en.md) for the author CSS, JavaScript and extended HTML switches. When any author capability is enabled, the temporary routing policy sends the entire source to the native HTML path and stops Markdown and ReactiveMD interpretation.
+
 Named values, formatting and date functions, cross-field validation, conditional tones, arrays, bounded table-row generation, generated chart rows, column display formats and dynamic selector options are part of this revision: [5.4 Named values](#54-named-values), [5.5 Formatting, strings and dates](#55-formatting-strings-and-dates), [5.6 Arrays and aggregates](#56-arrays-and-aggregates), [4.4 Cross-field validation](#44-cross-field-validation), [6 Inputs and parameter panels](#6-inputs-and-parameter-panels) for dynamic options, [7.2 Conditional tones](#72-conditional-tones), [9.3 Charts](#93-charts) and [9.5 Generated tables](#95-generated-tables).
 
 `local-draft-4` adds sibling `<else>` branches, keyed Markdown datasets, conversion, collection, rounding and date helpers, and the bounded array transforms `filter`, `map` and `sortBy`. Sources that explicitly declared `local-draft-3` must migrate before this engine accepts them; the new helper and transform names may still be used as binding and declaration names.
@@ -272,6 +274,8 @@ Price: {{ priceCny }} CNY
 `name` follows the same identifier and reserved-name rules as bindings. `type` is one of `string`, `number`, `boolean`, `string-array` or `number-array`. Declarations must be standalone tags at the document top level, cannot repeat a control parameter or another external name, and do not appear in the rendered document or in a state file. Text interpolation, conditions, charts and computations may read them; `setParameter()` cannot write them.
 
 The host supplies values through `externalValues` on `LocalReactiveDocument` or `runtime.setExternalValues()`. Values are validated against the declared type and the usual size budgets. When a value is missing, only expressions that read that name fail locally; independent content keeps working, and the dependent content recalculates when the value arrives. A missing value is never converted to `0`, `false` or an empty string. Static export and SSR behave the same way: pass the values into the host integration; an export does not fetch or embed them.
+
+In interactive documents, a host can also use a named channel's `mapExternalValues` to write one subscription message into several declared external variables. Prose interpolation, computed expressions and conditional blocks can read those values directly. Batch external updates preserve reader input. [Host configuration for named channels](../integration/network-host-en.md)
 
 Top-level `computed` and `const` declarations provide named read-only values; see [5.4 Named values](#54-named-values). Short calculations can still be written in place; use declarations for intermediate results shared by prose, conditions, formulas and charts.
 
@@ -916,6 +920,6 @@ Host components are not part of the portable author tag set. When the host regis
 
 A host schema may declare an optional scalar binding for `string`, `number` or `boolean`. The component then accepts `bind`, `initial` and dynamic `disabled` implicitly and shares the built-in binding families: a `number` binding can pair with `<number>` or `<slider>` when its static `min`, `max` and `step` match. The host renderer receives the current `value`, a validating `setValue`, `disabled`, `resetToken`, resolved `props` and a `report` function. Host schemas remain plain data; the renderer is trusted host code and never enters a worker.
 
-`<external>` read-only declarations and dynamic constraint attributes are part of the current revision; host component forms and bindings are governed by the host component protocol, not by the author syntax revision.
+`<external>` read-only declarations and dynamic constraint attributes are part of the current revision; host component forms and bindings are governed by the [host component protocol](../reference/component-protocol-en.md), not by the author syntax revision.
 
-See [Versions and compatibility](../compatibility/compatibility-en.md) for version mapping and compatibility rules, and [Source revisions and migration](../compatibility/source-versioning-en.md) for the revision directive and migration tools.
+See [Versions and compatibility](../compatibility/compatibility-en.md) for syntax revisions, package versions and migration rules.

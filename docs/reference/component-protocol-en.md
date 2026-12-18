@@ -767,4 +767,4 @@ Portable machine cases remain `examples/conformance/component-protocol-1.json`, 
 `raw-body` containers (CP-MODEL-05) were added after `component-protocol-3` without raising the revision. The declaration is additive SDK and host data, an unknown structure rule is rejected rather than misread, no default component uses it, and the manifest protocol remains `reactive-md-component/v1` (`src/sdk/version.ts`).
 
 
-See the [syntax specification](../reference/local-interaction-syntax-en.md) for tags, colors, slot state and selection rules, and [Versions and compatibility](../compatibility/compatibility-en.md) for version mapping and migration guidance.
+For component tags, color options, slot state and migration rules, see the [local interaction syntax specification](../reference/local-interaction-syntax-en.md); for the upgrade checklist, see [0.4.0 release and migration](../releases/release-0.4.0-en.md).

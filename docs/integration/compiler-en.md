@@ -27,6 +27,19 @@ Factories accept `LocalCompileOptions`, validate them at creation and retain a s
 
 In loose mode, each finalized recovery produces at most one warning at `causeRange` with the same stable `code`, explaining the literal fallback or HTML repair. Warnings use the existing diagnostics budget; when it is full, a warning may be omitted while the record remains in `recoveries`. `valid` has no recovery warning; a `recovered` success includes the program and those warnings. Unrecoverable semantic, type, binding, option, version and budget errors remain errors: invalid factory configuration throws `CompilerConfigurationError`, and compile-time errors return `failed`. A failed result may include warnings from completed recoveries alongside the error that caused failure. Strict mode remains the default with its existing diagnostic shape. Recovery fields and public result types are unchanged, and the recovery strategy identity version is 2.
 
+```ts
+import { createCompiler, CompilerConfigurationError } from 'reactive-md/compiler';
+
+try {
+  const compiler = createCompiler({ limits: { maxSyntaxNodes: 1000 } });
+  const result = compiler.compile('{{ missing }}');
+  console.log(result.ok, result.diagnostics);
+} catch (error) {
+  if (error instanceof CompilerConfigurationError) console.error(error.message);
+  else throw error;
+}
+```
+
 The root `compileLocal(source, options)` entry, editing sessions and Workers keep strict semantics by default and retain their existing result types. Results include `recoveries` and their warnings when present. Pass `strict: false` to enable [local recovery](local-integration-en.md#strict-parsing-and-local-recovery).
 
 One-shot entries always compile a final document: `compileLocal`, `createCompiler().compile` and `createStandardCompiler().compile` do not own a streaming lifecycle, never return `status: 'partial'` or transient diagnostics, and the `sourcePhase` option does not turn them into streaming entries. Submit source that is still being generated through `createLocalCompileSession()`, `LocalCompileScheduler`, a Worker or `LocalReactiveDocument`; see [Streaming source compilation](local-integration-en.md#streaming-source-compilation).
